@@ -7,7 +7,12 @@ import ThermoL10n
 @MainActor protocol CleanScreenDriver: AnyObject {
     var hasAccessibility: Bool { get }
     func begin(_ model: CleanScreenModel) throws
+    func updateTicker()
     func end()
+}
+
+extension CleanScreenDriver {
+    func updateTicker() {}
 }
 
 @MainActor final class CleanScreenModel: ObservableObject {
@@ -38,7 +43,10 @@ import ThermoL10n
     init(driver: CleanScreenDriver? = nil, clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.driver = driver ?? NativeCleanScreenDriver(); self.clock = clock
     }
-    func refreshPermission() { hasAccessibility = driver.hasAccessibility }
+    func refreshPermission() {
+        let trusted = driver.hasAccessibility
+        if hasAccessibility != trusted { hasAccessibility = trusted }
+    }
     func start(_ duration: CleanScreenDuration) {
         guard !active else { return }
         refreshPermission()
@@ -54,13 +62,29 @@ import ThermoL10n
     }
     func key(_ code: Int64, down: Bool, repeated: Bool, modified: Bool) {
         guard active, code == 53 else { return }
-        session?.key(code, down: down, repeated: repeated, modified: modified, now: clock())
+        let instant = clock()
+        guard acceptsInput(at: instant) else { return }
+        let previous = session?.escapeStarted
+        session?.key(code, down: down, repeated: repeated, modified: modified, now: instant)
+        if session?.escapeStarted != previous { driver.updateTicker() }
     }
     func modifiersChanged() {
-        guard session?.escapeStarted != nil else { return }
+        guard session?.escapeStarted != nil, acceptsInput(at: clock()) else { return }
         session?.modifiersChanged()
+        driver.updateTicker()
     }
-    func holdExit(_ pressed: Bool) { session?.pointer(pressed, now: clock()) }
+    func holdExit(_ pressed: Bool) {
+        guard let current = session, pressed != (current.pointerStarted != nil) else { return }
+        let instant = clock()
+        guard acceptsInput(at: instant) else { return }
+        session?.pointer(pressed, now: instant)
+        driver.updateTicker()
+    }
+    private func acceptsInput(at instant: TimeInterval) -> Bool {
+        guard let finish = session?.finish(instant) else { return true }
+        stop(completed: finish)
+        return false
+    }
     func stop(interruption: Interruption? = nil, completed: CleanScreenSession.Finish? = nil) {
         guard active else { return }
         self.interruption = interruption
@@ -165,7 +189,17 @@ private final class CleanScreenWindow: NSWindow {
         observe(NSApplication.willTerminateNotification, center: .default, cause: .termination)
         observe(NSWorkspace.willSleepNotification, center: NSWorkspace.shared.notificationCenter, cause: .sleep)
         observe(NSWorkspace.sessionDidResignActiveNotification, center: NSWorkspace.shared.notificationCenter, cause: .session)
-        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak model] _ in
+        updateTicker()
+    }
+    func updateTicker() {
+        let interval = model?.session?.tickInterval
+        guard interval != timer?.timeInterval else { return }
+        timer?.invalidate()
+        timer = nil
+        guard let interval else { return }
+        let remaining = model?.session?.remaining(ProcessInfo.processInfo.systemUptime) ?? interval
+        let firstFire = Date(timeIntervalSinceNow: min(interval, remaining))
+        let timer = Timer(fire: firstFire, interval: interval, repeats: true) { [weak model] _ in
             MainActor.assumeIsolated { model?.tick() }
         }
         self.timer = timer; RunLoop.main.add(timer, forMode: .common)

@@ -12,9 +12,18 @@ final class BatteryCareModelTests: XCTestCase {
         var value: BatteryChargeState
         var failRead = false, failEnd = false, failBeforeSend = false, failAfterSend = false
         var starts = 0, stops = 0
+        private var nextReadGate: AWDLModelTests.FlushGate?
+        func pauseNextRead(at gate: AWDLModelTests.FlushGate) { nextReadGate = gate }
         init() { var s = BatteryChargeState(); s.phase = .off; s.gate = .allowed; s.support = .smc; s.percent = 90; s.externalPower = true; value = s }
         nonisolated var backend: BatteryCareBackend { .init(read: { try await self.read() }, set: { try await self.set($0, $1) }, reset: {}) }
-        func read() throws -> BatteryChargeState { if failRead { throw BatteryGateError("fixture unavailable") }; return value }
+        func read() async throws -> BatteryChargeState {
+            if let gate = nextReadGate {
+                nextReadGate = nil
+                await gate.wait()
+            }
+            if failRead { throw BatteryGateError("fixture unavailable") }
+            return value
+        }
         func set(_ policy: BatteryChargePolicy, _ id: String) throws {
             if failBeforeSend { failRead = true; throw BatteryChargeClientError.notStarted("old helper") }
             if policy == .off {
@@ -58,6 +67,24 @@ final class BatteryCareModelTests: XCTestCase {
         let starts = await rig.starts; XCTAssertEqual(starts, 1); XCTAssertTrue(model.needsQuitRecovery)
         model.change(.off); await settle(model); model.close()
     }
+    @MainActor func testQuitDuringBackgroundReadRestoresOwnedChargingPolicy() async {
+        let rig = Rig(), entered = expectation(description: "background status read")
+        let gate = AWDLModelTests.FlushGate(entered)
+        var exits = 0
+        let model = BatteryCareModel(backend: rig.backend, preferences: Preference().io, exit: { exits += 1 })
+        model.open(); await settle(model)
+        model.change(.limit80); await settle(model)
+        await rig.pauseNextRead(at: gate)
+        await fulfillment(of: [entered], timeout: 4)
+        XCTAssertTrue(model.requestQuit())
+        await gate.release(); await settle(model)
+        XCTAssertFalse(model.needsQuitRecovery)
+        XCTAssertEqual(exits, 1)
+        let stops = await rig.stops
+        XCTAssertEqual(stops, 1)
+        model.close()
+    }
+
     @MainActor func testQuitBlocksUntilRecoveryAndKeepsStartupPreference() async {
         let rig = Rig(), pref = Preference(); var exits = 0
         let model = BatteryCareModel(backend: rig.backend, preferences: pref.io, exit: { exits += 1 })

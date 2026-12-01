@@ -22,6 +22,10 @@ struct CleanScreenSession {
     private(set) var escapeStarted: TimeInterval?
     private(set) var pointerStarted: TimeInterval?
     static let holdDuration: TimeInterval = 3
+    var tickInterval: TimeInterval? {
+        if escapeStarted != nil || pointerStarted != nil { return 0.1 }
+        return duration.seconds == nil ? nil : 1
+    }
     mutating func key(_ code: Int64, down: Bool, repeated: Bool, modified: Bool, now: TimeInterval) {
         guard code == 53 else { return }
         if !down || modified { escapeStarted = nil }

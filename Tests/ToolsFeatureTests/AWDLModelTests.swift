@@ -47,6 +47,21 @@ final class AWDLModelTests: XCTestCase {
         XCTAssertTrue(model.needsQuitRecovery);XCTAssertFalse(model.canStart);XCTAssertTrue(model.canStop)
         model.stop();await settle(model);XCTAssertFalse(model.needsQuitRecovery);model.close()
     }
+    @MainActor func testQuitDuringStatusRefreshRestoresBeforeExit() async {
+        let rig = Rig()
+        var exits = 0
+        let model = AWDLModel(backend: rig.backend, exit: { exits += 1 })
+        model.open(); await settle(model)
+        model.start(seconds: 300); await settle(model)
+        model.refresh()
+        XCTAssertTrue(model.busy)
+        XCTAssertTrue(model.requestQuit())
+        await settle(model)
+        XCTAssertEqual(exits, 1)
+        XCTAssertFalse(model.needsQuitRecovery)
+        model.close()
+    }
+
     @MainActor func testQuitWaitsForConfirmedRecoveryAndOnlyExitsOnce() async {
         let rig=Rig();var exits=0
         let model=AWDLModel(backend:rig.backend,exit:{ exits+=1 })

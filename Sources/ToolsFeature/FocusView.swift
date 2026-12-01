@@ -87,11 +87,17 @@ struct FocusPanel: View {
             Text(tr("Breaks cover every display with its desktop picture. You can end a break at any time; this does not lock your Mac."))
                 .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let remaining = model.remaining(at: context.date).map { " · " + FocusTimerModel.countdownText($0) } ?? ""
-                Text(model.phase.title + remaining).font(Theme.rowTitle.weight(.semibold)).monospacedDigit()
-                    .foregroundStyle(model.phase.isActive ? Theme.good : Theme.textSecondary)
+            Group {
+                if let end = model.ends {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(model.phase.title + " · " + FocusTimerModel.countdownText(max(0, end.timeIntervalSince(context.date))))
+                    }
+                } else {
+                    Text(model.phase.title)
+                }
             }
+            .font(Theme.rowTitle.weight(.semibold)).monospacedDigit()
+            .foregroundStyle(model.phase.isActive ? Theme.good : Theme.textSecondary)
             Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: Theme.Space.s) {
                 minutes(tr("Focus length"), $focus)
                 minutes(tr("Short break length"), $shortBreak)

@@ -50,15 +50,20 @@ enum WebApp: String, CaseIterable, Sendable {
     }
     func page(_ route: NativeFeatureRoute, navigation: NativeNavigation) -> AnyView? {
         guard availability.acceptsWork, route.entry == "home" else { return nil }
+        if let host { return AnyView(WebAppPage(host: host)) }
         guard let root = WebAppResources.root(for: app) else { return AnyView(WebAppMissingView(app: app)) }
-        let host = self.host ?? WebAppHost(app: app, root: root)
+        let host = WebAppHost(app: app, root: root)
         self.host = host
         return AnyView(WebAppPage(host: host))
     }
     var status: NativeFeatureStatus { .init(modelLoaded: host != nil, snapshotReady: true) }
     func retireVisibility() {}
-    func quitBlocker() -> NativeFeatureBlocker? { nil }
+    func quitBlocker() -> NativeFeatureBlocker? {
+        guard host?.exporting == true else { return nil }
+        return .init(reason: tr("Wait for the file export to finish."), route: app.route)
+    }
     func prepareStop() throws -> NativeFeatureDrain {
+        if let blocker = quitBlocker() { throw NativeFeatureBusy(blocker.reason) }
         let host = self.host
         self.host = nil
         host?.close()

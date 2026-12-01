@@ -47,6 +47,7 @@ struct CleanScreenSetupView: View {
                 }.disabled(!model.hasAccessibility || model.active).keyboardShortcut(.defaultAction)
             }
         }.padding(24).frame(width:480).onAppear { model.refreshPermission();CleanScreenShortcutModel.enableLive() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.refreshPermission() }
             .onChange(of:model.active) { if $0 { finish() } }
     }
     private func finish() { if let close { close() } else { dismiss() } }

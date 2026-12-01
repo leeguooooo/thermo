@@ -88,8 +88,13 @@ import WebKit
         return key
     }
     private func kv() throws -> [String: Any] {
-        guard let data = try? Data(contentsOf: kvFile) else { return [:] }
-        return (try JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        let data: Data
+        do { data = try Data(contentsOf: kvFile) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [:] }
+        guard let values = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return values
     }
     private func saveKV(_ values: [String: Any]) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

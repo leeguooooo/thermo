@@ -54,7 +54,8 @@ struct AWDLBackend: Sendable {
     func close() { viewers=max(0,viewers-1);updatePolling() }
     func refresh() {
         guard !busy else { return };busy=true;issue=nil
-        Task { await readLatest();finish(allowStop:false) }
+        let canBeginQuitRecovery = !quitRequested
+        Task { await readLatest();finish(allowStop:canBeginQuitRecovery) }
     }
     func start(seconds: Int) {
         guard canStart,(60...3600).contains(seconds) else { return }
@@ -125,7 +126,12 @@ struct AWDLBackend: Sendable {
                 do { try await Task.sleep(nanoseconds:1_000_000_000) } catch { return }
                 guard let model=self else { return }
                 guard model.shouldPoll else { model.poll=nil;return }
-                if !model.busy { model.busy=true;await model.readLatest();model.finish(allowStop:false) }
+                if !model.busy {
+                    let canBeginQuitRecovery = !model.quitRequested
+                    model.busy = true
+                    await model.readLatest()
+                    model.finish(allowStop: canBeginQuitRecovery)
+                }
             }
         }
     }

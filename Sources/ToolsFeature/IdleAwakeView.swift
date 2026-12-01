@@ -10,7 +10,11 @@ import ThermoL10n
 
 @MainActor final class IdleAwakeModel: ObservableObject {
     static let shared = IdleAwakeModel()
-    @Published private(set) var state: IdleAwakeState
+    @Published private(set) var state: IdleAwakeState {
+        didSet {
+            if oldValue.phase != state.phase || oldValue.requested != state.requested { onStateChange?() }
+        }
+    }
     @Published private(set) var issue: String?
     var onStateChange: (() -> Void)?
     private let controller: IdleAwakeController
@@ -92,7 +96,6 @@ import ThermoL10n
             items: [.init(target: tr("Keep awake"), status: itemStatus, detail: details.joined(separator: " · "))]))
     }
     private func updateMonitoring() {
-        onStateChange?()
         guard automaticallyMonitor else { return }
         // Unconfirmed release retries on the polling timer. Re-arming a past
         // deadline here would otherwise spin continuously on the main run loop.

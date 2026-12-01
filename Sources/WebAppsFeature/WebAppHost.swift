@@ -1,17 +1,30 @@
 import AppKit
 import SwiftUI
+import ThermoL10n
 import UniformTypeIdentifiers
 import WebKit
 
 /// One web app's web view. Pages come only from the app's own folder through `thermo-webapp://`;
 /// every http(s) load is blocked, so analytics and the Puter SDK never leave the Mac.
-@MainActor final class WebAppHost: NSObject {
+@MainActor final class WebAppHost: NSObject, ObservableObject {
+    enum LoadState: Equatable {
+        case loading, ready, failed(String)
+    }
+    @Published private(set) var loadState: LoadState = .loading
+    private var offlineRulesInstalled = false
+    private var entryNavigation: WKNavigation?
     static let scheme = "thermo-webapp"
     let app: WebApp
     let webView: WKWebView
     private let files: WebAppSchemeHandler
     private var store: WebAppLocalStore?
-    private var downloads: [WKDownload: URL] = [:]
+    private enum DownloadState {
+        case choosingDestination
+        case writing(WebAppExport)
+    }
+    private var downloads: [WKDownload: DownloadState] = [:]
+    private var closed = false
+    var exporting: Bool { !downloads.isEmpty }
 
     init(app: WebApp, root: URL) {
         self.app = app
@@ -34,13 +47,31 @@ import WebKit
         super.init()
         webView.uiDelegate = self
         webView.navigationDelegate = self
-        Self.installNetworkBlock(on: controller) { [weak self] in
-            guard let self else { return }
-            self.webView.load(URLRequest(url: URL(string: "\(Self.scheme)://\(app.slug)/index.html")!))
+        loadPage()
+    }
+
+    func loadPage() {
+        guard !closed else { return }
+        loadState = .loading
+        if offlineRulesInstalled {
+            entryNavigation = webView.load(URLRequest(url: URL(string: "\(Self.scheme)://\(app.slug)/index.html")!))
+        } else {
+            Self.installNetworkBlock(on: webView.configuration.userContentController) { [weak self] error in
+                guard let self, !self.closed else { return }
+                if let error {
+                    self.loadState = .failed(error.localizedDescription)
+                } else {
+                    self.offlineRulesInstalled = true
+                    self.loadPage()
+                }
+            }
         }
     }
 
     func close() {
+        closed = true
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
         webView.stopLoading()
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
         webView.removeFromSuperview()
@@ -49,14 +80,17 @@ import WebKit
 
     /// Blocks every network URL before the first page loads. If the rule list cannot compile the page
     /// is not loaded at all rather than loaded unblocked.
-    private static func installNetworkBlock(on controller: WKUserContentController, then load: @escaping @MainActor () -> Void) {
+    private static func installNetworkBlock(on controller: WKUserContentController, completion: @escaping @MainActor (Error?) -> Void) {
         // WebKit's rule regexes have no alternation, hence one rule per scheme family.
         let rules = #"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},{"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}}]"#
-        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "dev.thermo.webapps.offline.v2", encodedContentRuleList: rules) { list, _ in
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "dev.thermo.webapps.offline.v2", encodedContentRuleList: rules) { list, error in
             Task { @MainActor in
-                guard let list else { return }
+                guard let list else {
+                    completion(error ?? URLError(.cannotLoadFromNetwork))
+                    return
+                }
                 controller.add(list)
-                load()
+                completion(nil)
             }
         }
     }
@@ -85,6 +119,23 @@ extension WebApp {
 }
 
 extension WebAppHost: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let navigation, navigation === entryNavigation else { return }
+        entryNavigation = nil
+        loadState = .ready
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard let navigation, navigation === entryNavigation else { return }
+        entryNavigation = nil
+        loadState = .failed(error.localizedDescription)
+    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        self.webView(webView, didFailProvisionalNavigation: navigation, withError: error)
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        entryNavigation = nil
+        loadState = .failed(WKError(.webContentProcessTerminated).localizedDescription)
+    }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { return decisionHandler(.cancel) }
         switch url.scheme {
@@ -101,20 +152,41 @@ extension WebAppHost: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
         decisionHandler(response.canShowMIMEType ? .allow : .download)
     }
-    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
-    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { adopt(download) }
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { adopt(download) }
+
+    private func adopt(_ download: WKDownload) {
+        downloads[download] = .choosingDestination
+        download.delegate = self
+    }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping @MainActor (URL?) -> Void) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = suggestedFilename
         panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let url = panel.url else { return completionHandler(nil) }
-        try? FileManager.default.removeItem(at: url)  // The panel already confirmed replacing it.
-        downloads[download] = url
-        completionHandler(url)
+        guard panel.runModal() == .OK, let url = panel.url else {
+            downloads[download] = nil
+            return completionHandler(nil)
+        }
+        do {
+            let export = try WebAppExport(destination: url)
+            downloads[download] = .writing(export)
+            completionHandler(export.stagedFile)
+        } catch {
+            downloads[download] = nil
+            completionHandler(nil)
+            NSApp.presentError(error)
+        }
     }
-    func downloadDidFinish(_ download: WKDownload) { downloads[download] = nil }
-    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) { downloads[download] = nil }
+    func downloadDidFinish(_ download: WKDownload) {
+        guard case let .writing(export)? = downloads.removeValue(forKey: download) else { return }
+        do { try export.finish() }
+        catch { NSApp.presentError(error) }
+    }
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        guard downloads.removeValue(forKey: download) != nil else { return }
+        NSApp.presentError(error)
+    }
 
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void) {
         let panel = NSOpenPanel()
@@ -139,6 +211,56 @@ extension WebAppHost: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     }
 }
 
+/// WebKit requires a new file. Keep the user's previous copy in place until the export completes.
+final class WebAppExport {
+    private let destination: URL
+    private let directory: URL
+    private let original: FileState?
+    let stagedFile: URL
+
+    init(destination: URL) throws {
+        self.destination = destination
+        original = try FileState.read(destination)
+        directory = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                                appropriateFor: destination, create: true)
+        stagedFile = directory.appendingPathComponent("download")
+    }
+
+    func finish() throws {
+        guard let original else {
+            try FileManager.default.moveItem(at: stagedFile, to: destination)
+            return
+        }
+        // File coordination serializes cooperating writers; verify the same version the user chose.
+        var coordinationError: NSError?
+        var writeError: Error?
+        NSFileCoordinator().coordinate(writingItemAt: destination, options: .forReplacing, error: &coordinationError) { url in
+            do {
+                guard try FileState.read(url) == original else { throw CocoaError(.fileWriteFileExists) }
+                _ = try FileManager.default.replaceItemAt(url, withItemAt: stagedFile)
+            } catch { writeError = error }
+        }
+        if let error = coordinationError ?? writeError { throw error }
+    }
+
+    private struct FileState: Equatable {
+        let device: dev_t, inode: ino_t, size: off_t
+        let changedSeconds: Int, changedNanoseconds: Int
+
+        static func read(_ url: URL) throws -> Self? {
+            var info = stat()
+            guard lstat(url.path, &info) == 0 else {
+                if errno == ENOENT { return nil }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            return .init(device: info.st_dev, inode: info.st_ino, size: info.st_size,
+                         changedSeconds: info.st_ctimespec.tv_sec, changedNanoseconds: info.st_ctimespec.tv_nsec)
+        }
+    }
+
+    deinit { try? FileManager.default.removeItem(at: directory) }
+}
+
 /// Serves the app's built files. Paths cannot leave the app's folder.
 final class WebAppSchemeHandler: NSObject, WKURLSchemeHandler {
     let root: URL
@@ -146,7 +268,7 @@ final class WebAppSchemeHandler: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         guard let url = task.request.url, let file = Self.file(for: url, in: root),
-              let data = try? Data(contentsOf: file) else {
+              let data = try? Data(contentsOf: file, options: .mappedIfSafe) else {
             let response = HTTPURLResponse(url: task.request.url ?? root, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: [:])!
             task.didReceive(response); task.didReceive(Data()); task.didFinish()
             return
@@ -180,7 +302,31 @@ final class WebAppSchemeHandler: NSObject, WKURLSchemeHandler {
 }
 
 /// Full-bleed page; the title bar area above stays draggable.
-struct WebAppPage: NSViewRepresentable {
+struct WebAppPage: View {
+    @ObservedObject var host: WebAppHost
+
+    var body: some View {
+        WebAppContainer(host: host)
+            .overlay {
+                switch host.loadState {
+                case .ready:
+                    EmptyView()
+                case .loading:
+                    ProgressView(tr("Loading")).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                case let .failed(message):
+                    VStack(spacing: 10) {
+                        Text(tr(host.app.manifest.name)).font(.headline)
+                        Text(message).multilineTextAlignment(.center).textSelection(.enabled)
+                        Button(tr("Retry")) { host.loadPage() }
+                    }
+                    .padding().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.background)
+                }
+            }
+    }
+}
+
+private struct WebAppContainer: NSViewRepresentable {
     let host: WebAppHost
     func makeNSView(context: Context) -> NSView {
         let container = NSView()

@@ -22,6 +22,22 @@ import AgentCore
                            record: { self.events.append($0) })
         }
     }
+    func testOnlyMenuMarkerChangesNotifyTheShell() {
+        let backend = Backend(), model = backend.model()
+        var changes = 0
+        model.onStateChange = { changes += 1 }
+        model.open()
+        model.start(mode: .tasks, seconds: 120)
+        for _ in 0..<10 { backend.now.addTimeInterval(1); model.refresh() }
+        XCTAssertEqual(changes, 1)
+        backend.power = .init(source: .battery, percent: 20)
+        model.refresh()
+        XCTAssertEqual(changes, 2)
+        model.stop()
+        model.close()
+        XCTAssertEqual(changes, 3)
+    }
+
     func testEachTransitionUsesOneConsistentPowerAndClockSnapshot() {
         let b = Backend()
         var powerReads = 0, clockReads = 0

@@ -52,8 +52,8 @@ private final class FocusBreakWindow: NSWindow {
     private weak var model: FocusTimerModel?
 
     func show(_ model: FocusTimerModel) {
+        guard self.model == nil else { return }
         self.model = model
-        guard windows.isEmpty else { return }
         previousOptions = NSApp.presentationOptions
         // 有 Dock 图标（.regular）时，窗口进不了其他应用的全屏空间；休息期间临时切成 .accessory，结束后还原。
         if NSApp.activationPolicy() == .regular { previousPolicy = .regular; NSApp.setActivationPolicy(.accessory) }
@@ -74,7 +74,8 @@ private final class FocusBreakWindow: NSWindow {
     }
 
     func hide() {
-        guard !windows.isEmpty else { return }
+        guard model != nil else { return }
+        model = nil
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         screenObserver = nil
         for observer in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }

@@ -12,6 +12,21 @@ final class CleanScreenTests: XCTestCase {
             } else { XCTAssertNil(s.finish(1_000_000));XCTAssertNil(s.remaining(1_000_000)) }
         }
     }
+    func testManualCleaningSleepsUntilAHoldAndTimedCleaningUpdatesOncePerSecond() {
+        var session = CleanScreenSession(started: 0, duration: .manual)
+        XCTAssertNil(session.tickInterval)
+        session.pointer(true, now: 4)
+        XCTAssertEqual(session.tickInterval, 0.1)
+        session.pointer(false, now: 5)
+        XCTAssertNil(session.tickInterval)
+        session = CleanScreenSession(started: 0, duration: .oneMinute)
+        XCTAssertEqual(session.tickInterval, 1)
+        session.key(53, down: true, repeated: false, modified: false, now: 3)
+        XCTAssertEqual(session.tickInterval, 0.1)
+        session.modifiersChanged()
+        XCTAssertEqual(session.tickInterval, 1)
+    }
+
     func testEscapeRequiresContinuousUnmodifiedHoldAndIgnoresRepeatStarts() {
         var s=CleanScreenSession(started:0,duration:.manual)
         s.key(53,down:true,repeated:true,modified:false,now:1);XCTAssertNil(s.finish(100))
@@ -78,6 +93,20 @@ final class CleanScreenTests: XCTestCase {
         time=160;model.tick();model.tick();model.stop()
         XCTAssertFalse(model.active);XCTAssertEqual(model.finished,.duration);XCTAssertEqual(driver.ends,1)
     }
+    @MainActor func testInputChangingTickFrequencyCannotPostponeTheDeadline() {
+        let driver = Driver()
+        var time = 0.0
+        let model = CleanScreenModel(driver: driver, clock: { time })
+        model.start(.oneMinute)
+        time = 59.95
+        model.holdExit(true)
+        time = 60.01
+        model.holdExit(false)
+        XCTAssertFalse(model.active)
+        XCTAssertEqual(model.finished, .duration)
+        XCTAssertEqual(driver.ends, 1)
+    }
+
     @MainActor func testInterruptionImmediatelyEndsAndLateInputIsIgnored() {
         let driver=Driver();let model=CleanScreenModel(driver:driver)
         model.start(.manual);model.stop(interruption:.tapDisabled)

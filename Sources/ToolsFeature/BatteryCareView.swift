@@ -204,7 +204,12 @@ struct BatteryCareBackend: Sendable {
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
                 guard let model = self, model.shouldPoll else { self?.poll = nil; return }
-                if !model.busy { model.busy = true; await model.readLatest(); model.finish(allowStop: false) }
+                if !model.busy {
+                    let canBeginQuitRecovery = !model.quitRequested
+                    model.busy = true
+                    await model.readLatest()
+                    model.finish(allowStop: canBeginQuitRecovery)
+                }
             }
         }
     }
