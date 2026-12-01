@@ -104,14 +104,16 @@ final class DiskModel: ObservableObject {
 
     /// What a clean would remove: ticked items, narrowed to the parts still ticked.
     var selectedItems: [CleanItem] {
-        // An unreadable whitelist disables cleaning altogether.
-        guard report?.whitelistError == nil else { return [] }
-        return (report?.items ?? []).filter { selected.contains($0.id) && isEligible($0) }.compactMap { i in
-            guard let off = excluded[i.id], !off.isEmpty, let parts = i.parts else { return i }
-            let narrowed = i.only(Set(parts.map(\.id)).subtracting(off))
-            return narrowed.bytes > 0 ? narrowed : nil
-        }
+        (report?.items ?? []).compactMap(selectedItem)
     }
+
+    func selectedItem(_ item: CleanItem) -> CleanItem? {
+        guard selected.contains(item.id), isEligible(item) else { return nil }
+        guard let off = excluded[item.id], !off.isEmpty, let parts = item.parts else { return item }
+        let narrowed = item.only(Set(parts.map(\.id)).subtracting(off))
+        return narrowed.bytes > 0 ? narrowed : nil
+    }
+
     func isEligible(_ item: CleanItem) -> Bool {
         report?.whitelistError == nil && item.cleanable && (item.category != .aiSessions ||
             (sessionRetentionDays != nil && report?.sessionPolicyVersion == ScanOptions.sessionPolicyVersion && report?.sessionRetentionDays == sessionRetentionDays))
@@ -421,6 +423,7 @@ final class DiskModel: ObservableObject {
     }
 
     func toggle(_ item: CleanItem) {
+        guard acceptsWork, !cleaning, isEligible(item) else { return }
         if selected.contains(item.id) { selected.remove(item.id) } else { selected.insert(item.id); excluded[item.id] = nil }
     }
 
@@ -430,6 +433,7 @@ final class DiskModel: ObservableObject {
 
     /// Ticking a session ticks its item; unticking the last one unticks the item.
     func toggle(_ part: CleanPart, of item: CleanItem) {
+        guard acceptsWork, !cleaning, isEligible(item) else { return }
         if isTicked(part, of: item) {
             excluded[item.id, default: []].insert(part.id)
             if excluded[item.id]!.count >= (item.parts?.count ?? 0) { selected.remove(item.id); excluded[item.id] = nil }

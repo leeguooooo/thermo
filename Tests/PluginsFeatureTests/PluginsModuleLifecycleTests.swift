@@ -5,6 +5,77 @@ import XCTest
 @testable import PluginsFeature
 
 @MainActor final class PluginsModuleLifecycleTests:XCTestCase {
+    func testUpdatesReuseLocalInventoryAndDropAnUninstalledCLI() async throws {
+        let reads = Calls(), checks = Calls(), root = try root()
+        let model = PluginsModel(cache: .init(directory: root), fetch: { Self.market }, readState: { initial in
+            reads.hit()
+            var installed = initial
+            if reads.count == 1 { installed.cliVersions["fixture"] = "0.9" }
+            return (installed, true, true, [])
+        }, check: {
+            checks.hit()
+            return #"{"items":[{"channel":"cli","name":"fixture","status":"available","target":"1.2"}]}"#
+        })
+        model.open()
+        await model.work.finish()
+        XCTAssertEqual(model.records.first?.state, .updateAvailable("1.2"))
+        model.refresh()
+        await model.work.finish()
+        XCTAssertEqual(model.records.first?.state, .notInstalled)
+        XCTAssertEqual(reads.count, 2)
+        XCTAssertEqual(checks.count, 2)
+    }
+
+    func testLateUpdateCheckCannotRepublishUpdatesFromBeforeRefresh() async throws {
+        let started = expectation(description: "first update check started")
+        let reread = expectation(description: "refreshed local inventory")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let reads = Calls(), checks = Calls(), root = try root()
+        let model = PluginsModel(cache: .init(directory: root), fetch: { Self.market }, readState: { state in
+            reads.hit()
+            if reads.count == 2 { reread.fulfill() }
+            var installed = state
+            installed.cliVersions["fixture"] = "1.0"
+            return (installed, true, true, [])
+        }, check: {
+            checks.hit()
+            if checks.count == 1 {
+                started.fulfill()
+                await Task.detached { _ = release.wait(timeout: .now() + 5) }.value
+                return #"{"items":[{"channel":"cli","name":"fixture","status":"available","target":"1.2"}]}"#
+            }
+            return #"{"items":[]}"#
+        })
+        model.open()
+        await fulfillment(of: [started], timeout: 2)
+        model.refresh()
+        await fulfillment(of: [reread], timeout: 2)
+        release.signal()
+        await model.work.finish()
+        XCTAssertEqual(model.records.first?.state, .installed)
+        XCTAssertEqual(reads.count, 2)
+        XCTAssertEqual(checks.count, 2)
+    }
+
+    func testReopeningAnUnavailableMarketplaceRetriesImmediately() async throws {
+        let attempts = Calls(), root = try root()
+        let model = PluginsModel(cache: .init(directory: root), fetch: {
+            attempts.hit()
+            return attempts.count == 1 ? nil : Self.market
+        }, readState: { ($0, false, true, []) }, check: {
+            XCTFail("No use manager to run"); return nil
+        })
+        model.open()
+        await model.work.finish()
+        XCTAssertTrue(model.records.isEmpty)
+        model.open()
+        await model.work.finish()
+        XCTAssertEqual(model.records.first?.id, "fixture")
+        model.open()
+        XCTAssertEqual(attempts.count, 2)
+    }
+
     private final class Calls:@unchecked Sendable {
         let lock=NSLock();private var value=0
         func hit(){lock.lock();value += 1;lock.unlock()}

@@ -42,6 +42,7 @@ final class AppsModel: ObservableObject {
     @Published private(set) var loading = false
     @Published private(set) var sizeNotice: String?
     @Published private(set) var running: Set<String> = []
+    @Published private(set) var lastOpened: [String: Date] = [:]
     @Published private(set) var orphans: [OrphanData]?
     @Published private(set) var orphanIssues: [OrphanScanIssue] = []
     @Published private(set) var orphanScanComplete = false
@@ -66,7 +67,7 @@ final class AppsModel: ObservableObject {
     private var orphanCancellation: ScanCancellation?
     private var orphanInFlight = false
     private var restartOrphans = false
-    private var measurementComplete = false
+    private(set) var measurementComplete = false
 
     init(inventory: @escaping @Sendable (ScanCancellation) -> [InstalledApp] = { AppUninstaller.installed(cancellation:$0) }, reviewPlan: @escaping @Sendable (InstalledApp, [InstalledApp], Bool, ScanCancellation) -> UninstallPlan = { app, all, removeApp, token in
         AppUninstaller.plan(app, installed: all, removeApp: removeApp, cancellation: token)
@@ -85,6 +86,15 @@ final class AppsModel: ObservableObject {
     var totalBytes: Int64 { apps.reduce(0) { $0 + $1.totalBytes } }
     var totalSizeText: String { AppSize.text(totalBytes, state: AppSize.combined(apps.map(\.totalSizeState), bytes: totalBytes)) }
 
+    func show(_ tab: AppsTab) {
+        switch tab {
+        case .installed: load(ifEmpty: true)
+        case .leftovers:
+            if orphans == nil && (!scanningOrphans || orphanCancellation?.isCancelled == true) { scanOrphans() }
+        default: break
+        }
+    }
+
     func load(ifEmpty: Bool = false, exact: Bool = false) {
         guard work.acceptsWork else { return }
         guard !working else { return }
@@ -101,16 +111,32 @@ final class AppsModel: ObservableObject {
             let found = inventory(token)
             guard !token.isCancelled else { return }
             let busy = Self.runningPaths(found)
+            let indices = Dictionary(found.indices.map { (found[$0].path, $0) }, uniquingKeysWith: { first, _ in first })
             await MainActor.run {
                 guard self.cancellation === token else { return }
                 self.apps = found
                 self.running = busy
             }
+            var dates: [String: Date] = [:]
+            for app in found {
+                guard !token.isCancelled else { return }
+                if let item = MDItemCreate(nil, app.path as CFString),
+                   let date = MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date {
+                    dates[app.path] = date
+                }
+            }
+            let lastOpened = dates
+            await MainActor.run {
+                if self.cancellation === token { self.lastOpened = lastOpened }
+            }
             let completed = AppUninstaller.measure(found, cancellation: token, budget: exact ? nil : 60) { app in
                 Task { @MainActor in
-                    guard self.cancellation === token, let i = self.apps.firstIndex(where: { $0.path == app.path }) else { return }
+                    guard self.cancellation === token, let i = indices[app.path] else { return }
+                    let previous = self.apps[i]
+                    let wasMeasured = previous.relatedDataState != nil && previous.relatedDataState != .unmeasured
+                    let isMeasured = app.relatedDataState != nil && app.relatedDataState != .unmeasured
+                    if isMeasured != wasMeasured { self.measured += isMeasured ? 1 : -1 }
                     self.apps[i] = app
-                    self.measured = self.apps.filter { $0.relatedDataState != nil && $0.relatedDataState != .unmeasured }.count
                 }
             }
             await MainActor.run {
@@ -149,7 +175,7 @@ final class AppsModel: ObservableObject {
     func stopFeature() { work.stop(); retire() }
     func finishFeatureStop() async {
         await work.finish()
-        apps=[];running=[];orphans=nil;orphanIssues=[];selectedOrphans=[]
+        apps=[];running=[];lastOpened=[:];orphans=nil;orphanIssues=[];selectedOrphans=[]
         measured=0;sizeNotice=nil;measurementComplete=false;orphanScanComplete=false
         planning=nil;reviewingOrphans=false;scanningOrphans=false;outcome=nil
     }
@@ -177,6 +203,7 @@ final class AppsModel: ObservableObject {
     }
 
     nonisolated static func runningPaths(_ apps: [InstalledApp]) -> Set<String> {
+        guard !apps.isEmpty else { return [] }
         let table = ProcessTable.current(.init(cpu: false))
         return Set(apps.filter { AppUninstaller.runningProcess(in: [$0.path], processes: table) != nil }.map(\.path))
     }
@@ -387,14 +414,11 @@ struct AppsPage: View {
             }
             footer
         }
-        .onAppear {
-            model.load(ifEmpty: true)
-            if tab == .leftovers, model.orphans == nil { model.scanOrphans() }
-        }
+        .onAppear { model.show(tab) }
         .onChange(of: tab) { t in
             if t != .installed { model.cancelAppReview() }
             if t != .leftovers { model.cancelOrphanReview() }
-            if t == .leftovers, model.orphans == nil { model.scanOrphans() }
+            model.show(t)
         }
         .sheet(item: Binding(get: { model.plan.map(PlanBox.init) }, set: { if $0 == nil { model.plan = nil } })) { box in
             let p = box.plan
@@ -482,7 +506,7 @@ struct AppsPage: View {
     var subtitle: String {
         switch tab {
         case .installed:
-            if model.apps.isEmpty { return tr("Looking…") }
+            if model.apps.isEmpty && !model.measurementComplete { return tr("Looking…") }
             let base = tr("%1$@ apps · %2$@ with their files", String(model.apps.count), model.totalSizeText)
             return model.measuring ? base + " · " + tr("measuring %1$@ of %2$@", String(model.measured), String(model.apps.count)) : base
         case .leftovers:
@@ -504,7 +528,7 @@ struct AppsPage: View {
         case .name: return list.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         case .lastUsed:
             // Never-opened apps go last, which is where the ones worth removing usually are found.
-            return list.sorted { (AppLastUsed.date($0.path) ?? .distantPast) > (AppLastUsed.date($1.path) ?? .distantPast) }
+            return list.sorted { (model.lastOpened[$0.path] ?? .distantPast) > (model.lastOpened[$1.path] ?? .distantPast) }
         }
     }
 
@@ -594,7 +618,7 @@ struct AppsPage: View {
     }
 
     func detail(_ a: InstalledApp) -> String {
-        let used = AppLastUsed.date(a.path).map { tr("opened %1$@", AgeFormat.string($0)) } ?? tr("never opened")
+        let used = model.lastOpened[a.path].map { tr("opened %1$@", AgeFormat.string($0)) }
         return [used, a.bundleID, FS.tilde((a.path as NSString).deletingLastPathComponent)].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -739,20 +763,5 @@ enum AppSort: String, CaseIterable, Identifiable {
         case .name: tr("Name")
         case .lastUsed: tr("Last opened")
         }
-    }
-}
-
-/// When Spotlight last saw each app opened; read once per app and kept for the session.
-@MainActor enum AppLastUsed {
-    static func clear() { cache.removeAll() }
-    private static var cache: [String: Date?] = [:]
-    static func date(_ path: String) -> Date? {
-        if let hit = cache[path] { return hit }
-        var value: Date?
-        if let item = MDItemCreate(nil, path as CFString) {
-            value = MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date
-        }
-        cache[path] = value
-        return value
     }
 }

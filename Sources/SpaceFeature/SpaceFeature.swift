@@ -74,7 +74,8 @@ final class SpaceColdInvalidation:@unchecked Sendable {
     }
     func snapshotReady(_ route:NativeFeatureRoute,arguments:[String],started:Date)->Bool {
         guard let model=storedModel else{return false}
-        return model.tree != nil && !model.scanning && !model.findingDuplicates
+        if route.entry == SpaceTab.duplicates.rawValue { return !model.findingDuplicates }
+        return model.tree != nil && !model.scanning
     }
     func quitBlocker()->NativeFeatureBlocker? {
         guard storedModel?.canStopFeature == false else{return nil}

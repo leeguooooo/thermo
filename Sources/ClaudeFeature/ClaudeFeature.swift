@@ -49,6 +49,14 @@ package enum ClaudeFeature {
     var status:NativeFeatureStatus {
         .init(modelLoaded:accounts != nil || cleanup != nil,snapshotReady:accounts?.loaded == true || (cleanup?.loaded == true && cleanup?.busy == false))
     }
+    func snapshotReady(_ route: NativeFeatureRoute, arguments: [String], started: Date) -> Bool {
+        switch ClaudeTab(rawValue: route.entry) {
+        case .accounts: return accounts?.loaded == true
+        case .reset: return cleanup?.loaded == true && cleanup?.busy == false
+        case .privacy: return cleanup != nil
+        case nil: return false
+        }
+    }
     func retireVisibility() {}
     func quitBlocker()->NativeFeatureBlocker? {
         guard let cleanup,!cleanup.canStopFeature else{return nil}

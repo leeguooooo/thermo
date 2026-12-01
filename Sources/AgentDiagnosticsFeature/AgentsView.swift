@@ -56,15 +56,16 @@ final class AgentScanner: ObservableObject {
     }
 
     func selectEncoding(_ encoding: TextEncoding) {
-        guard work.acceptsWork,!busy else { return }
+        guard work.acceptsWork, !busy, encoding != tokenEncoding else { return }
         tokenEncoding = encoding
         report = nil; selection = nil
         scan()
     }
 
     func selectProject(_ project: URL?) {
-        guard work.acceptsWork,!busy else { return }
-        self.project = project?.standardizedFileURL
+        let directory = project?.standardizedFileURL
+        guard work.acceptsWork, !busy, directory != self.project else { return }
+        self.project = directory
         report = nil
         selection = nil
         scan()

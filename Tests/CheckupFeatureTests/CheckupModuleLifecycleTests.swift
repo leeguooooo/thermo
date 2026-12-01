@@ -35,6 +35,58 @@ import XCTest
         model.send();await model.work.finish()
         XCTAssertTrue(model.consented);XCTAssertEqual(calls.count,1);XCTAssertEqual(model.report?.summary,"Fixture")
     }
+    func testCancelDuringMeasurementNeverSendsOrOverlapsAnotherRun() async {
+        let entered = expectation(description: "measurement started"), release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let model = CheckupModel(defaults: defaults(), measure: { _, _ in
+            entered.fulfill()
+            _ = release.wait(timeout: .now() + 5)
+            return .init()
+        }, backend: { XCTFail("cancelled measurement reached backend"); return nil })
+        model.consented = true
+        model.start(reading: nil)
+        await fulfillment(of: [entered], timeout: 2)
+        model.cancel()
+        model.start(reading: nil)
+        XCTAssertEqual(model.phase, .stopping)
+        release.signal()
+        await model.work.finish()
+        XCTAssertEqual(model.phase, .idle)
+        XCTAssertNil(model.snapshot)
+    }
+
+    func testCancelDuringAIRequestDiscardsLateReportAndDrainsBeforeRetry() async {
+        let entered = expectation(description: "AI request started"), release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let model = CheckupModel(defaults: defaults(), measure: { _, _ in .init() }, backend: { Self.backend }, asker: { _, _ in
+            entered.fulfill()
+            _ = await Task.detached { release.wait(timeout: .now() + 5) }.value
+            return Self.report()
+        })
+        model.consented = true
+        model.start(reading: nil)
+        await fulfillment(of: [entered], timeout: 2)
+        model.cancel()
+        XCTAssertFalse(model.canStopFeature)
+        model.start(reading: nil)
+        XCTAssertEqual(model.phase, .stopping)
+        release.signal()
+        await model.work.finish()
+        XCTAssertEqual(model.phase, .idle)
+        XCTAssertTrue(model.canStopFeature)
+        XCTAssertNil(model.report)
+    }
+
+    func testFailedCheckupNoticeCanBeDismissed() async {
+        let model = CheckupModel(defaults: defaults(), measure: { _, _ in .init() }, backend: { nil })
+        model.consented = true
+        model.start(reading: nil)
+        await model.work.finish()
+        guard case .failed = model.phase else { return XCTFail("missing backend should fail") }
+        model.cancel()
+        XCTAssertEqual(model.phase, .idle)
+    }
+
     func testStopDrainsPhysicalMeasurementAndNeverAutoSendsItsLateSnapshot() async {
         let defaults=defaults(),calls=Calls(),entered=expectation(description:"measure"),release=DispatchSemaphore(value:0)
         defaults.set(true,forKey:"localAI.checkupConsented");defer{release.signal()}

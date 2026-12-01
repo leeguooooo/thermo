@@ -11,19 +11,33 @@ final class ClaudeAccountsModel: ObservableObject {
     private let profilesService:ClaudeProfiles
     init(enabled:@escaping ()->Bool = {true},profiles:ClaudeProfiles = ClaudeProfiles()) {work.enabled=enabled;profilesService=profiles}
     func stopFeature(){work.stop()}
-    func finishFeatureStop() async {await work.finish();profiles=[];loaded=false;notice=nil}
+    func finishFeatureStop() async {await work.finish();profiles=[];loaded=false;refreshing=false;refreshAfterRead=false;notice=nil}
     @Published private(set) var profiles: [ClaudeProfile] = []
     @Published private(set) var loaded = false
+    @Published private(set) var refreshing = false
+    private var refreshAfterRead = false
     @Published var notice: String?
 
-    func refresh() {
-        guard work.acceptsWork else{return}
+    func refresh(afterChange: Bool = false) {
+        guard work.acceptsWork else { return }
+        if refreshing {
+            if afterChange { refreshAfterRead = true }
+            return
+        }
+        refreshing = true
         let service=profilesService
-        work.run(priority:.userInitiated) {
+        work.run(priority:.userInitiated, onSkipped: { [weak self] in self?.refreshing = false }) {
             let list=service.list()
             await MainActor.run {
                 guard self.work.acceptsWork else{return}
-                self.profiles=list;self.loaded=true
+                self.refreshing = false
+                if self.refreshAfterRead {
+                    self.refreshAfterRead = false
+                    self.refresh()
+                } else {
+                    self.profiles = list
+                    self.loaded = true
+                }
             }
         }
     }
@@ -32,7 +46,7 @@ final class ClaudeAccountsModel: ObservableObject {
         do {
             let profile = try profilesService.create(name: name)
             open(profile)
-            refresh()
+            refresh(afterChange: true)
             return nil
         } catch ClaudeProfileError.exists {
             return tr("That name is already in use.")
@@ -68,7 +82,10 @@ struct ClaudeAccountsPage: View {
     @State private var creating = false
 
     var body: some View {
-        WindowPage(title: tr("Claude accounts"), subtitle: tr("Each account keeps its own sign-in and history. Choose which one a new terminal runs.")) {
+        WindowPage(title: tr("Claude accounts"), subtitle: tr("Each account keeps its own sign-in and history. Choose which one a new terminal runs."), trailing: {
+            Button { model.refresh() } label: { Label(tr("Refresh"), systemImage: "arrow.clockwise") }
+                .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.refreshing)
+        }) {
             if let notice = model.notice { NoticeBanner(text: notice) { model.notice = nil } }
             if !model.loaded {
                 SkeletonList(rows: 2)

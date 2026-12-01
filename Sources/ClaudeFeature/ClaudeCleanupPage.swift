@@ -267,7 +267,7 @@ struct ClaudeCleanupPage: View {
             if tab == .privacy { PrivacyToolsView(model: model.privacy) } else { resetContent }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { if tab != .privacy { actionBar } }
-        .onAppear { if !model.loaded { model.scan() } }
+        .onAppear { if tab == .reset && !model.loaded { model.scan() } }
         .sheet(isPresented: $confirming) {
             ClaudeResetConfirmation(items: review.map { .init(target: $0.target, path: $0.path, bytes: $0.bytes) },
                                     confirmation: $confirmation, busy: model.busy,

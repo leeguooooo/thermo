@@ -38,6 +38,23 @@ import ThermoL10n
         XCTAssertTrue(FileManager.default.fileExists(atPath:cache.path))
         XCTAssertNil(session.model.tree,"failed cold unlink must not revive the pre-restore snapshot")
     }
+    func testOpeningDuplicatesSkipsFolderMeasurementAndBrowseStartsIt() async throws {
+        let root = try directory(), cache = root.appendingPathComponent("cache.json")
+        let session = SpaceFeatureSession(availability: FeatureAvailability(enabled: { true }),
+            services: FixtureSpaceServices(), cold: SpaceColdInvalidation(clear: {}), cacheURL: { cache },
+            makeModel: { gate, services, cache in
+                SpaceLensModel(services: services, enabled: gate, root: root.path, cache: cache,
+                               measure: { path, _, _ in Self.tree(path) })
+            })
+        session.model.show(.duplicates)
+        XCTAssertEqual(session.model.work.count, 0)
+        XCTAssertTrue(session.snapshotReady(SpaceFeature.route(.duplicates), arguments: [], started: Date()))
+        XCTAssertFalse(session.snapshotReady(SpaceFeature.route(.browse), arguments: [], started: Date()))
+        session.model.show(.browse)
+        await session.model.work.finish()
+        XCTAssertNotNil(session.model.tree)
+    }
+
     func testRevealOptionsAreAppliedOnceAndReadinessDoesNotConstructAModel()throws {
         let root=try directory(),cache=root.appendingPathComponent("cache.json");var made=0
         let session=SpaceFeatureSession(availability:FeatureAvailability(enabled:{true}),services:FixtureSpaceServices(),cold:SpaceColdInvalidation(clear:{}),cacheURL:{cache},makeModel:{gate,services,cache in made+=1;return SpaceLensModel(services:services,enabled:gate,root:root.path,cache:cache)})

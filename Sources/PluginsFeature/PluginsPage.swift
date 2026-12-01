@@ -19,6 +19,8 @@ final class PluginsModel: ObservableObject {
     @Published var message: String?
     private var marketplace: Marketplace?
     private var use = UseManagerState()
+    private var installed: [InstalledPlugin] = []
+    private var revision = UUID()
     private var lastLoad: Date?
     let work=FeatureTasks()
     private let fetch:@Sendable () async->Data?
@@ -46,7 +48,7 @@ final class PluginsModel: ObservableObject {
     func refresh() {
         guard work.acceptsWork,!loading, working == nil else { return }
         loading = true
-        lastLoad = Date()
+        revision = UUID()
         let cache = cache
         work.runOnMain { [self] in
             let fetched = await fetch()
@@ -54,8 +56,10 @@ final class PluginsModel: ObservableObject {
             if let fetched, let market = Marketplace.decode(fetched) {
                 cache.write(fetched, as: Self.cacheName)
                 marketplace = market
+                lastLoad = Date()
                 usingCachedCopy = false
             } else {
+                lastLoad = nil
                 if marketplace == nil { marketplace = cache.read(Self.cacheName).flatMap(Marketplace.decode) }
                 usingCachedCopy = marketplace != nil
             }
@@ -69,24 +73,28 @@ final class PluginsModel: ObservableObject {
 
     /// Plugin versions and `use` state, off the main thread: `use status` starts Python.
     private func readLocalState() async {
-        let (state,useFound,claudeFound,installed)=await readState(use)
+        let (state,useFound,claudeFound,installed)=await readState(UseManagerState())
         guard work.acceptsWork else{return}
         use = state
+        self.installed = installed
         useMissing = !useFound
         claudeMissing = !claudeFound
         if let marketplace { records = PluginRecords.build(marketplace, installed: installed, use: use) }
     }
 
     private func checkForUpdates() {
-        guard work.acceptsWork,!checkingUpdates else{return}
+        guard work.acceptsWork, !checkingUpdates, !useMissing, marketplace != nil else { return }
+        let started = revision
         checkingUpdates=true
         work.runOnMain { [self] in
             let output=await check()
             guard work.acceptsWork else{return}
             checkingUpdates=false
-            guard let output,working == nil else{return}
-            use.read(check:Data(output.utf8))
-            await readLocalState()
+            guard !loading, working == nil else { return }
+            guard revision == started else { checkForUpdates(); return }
+            guard let output, let marketplace else { return }
+            use.read(check: Data(output.utf8))
+            records = PluginRecords.build(marketplace, installed: installed, use: use)
         }
     }
 
@@ -108,7 +116,7 @@ final class PluginsModel: ObservableObject {
     func canUpdate(_ record: PluginRecord) -> Bool { PluginCommands.update(record, use: useMissing ? nil : use) != nil }
 
     func install(_ record: PluginRecord) {
-        guard work.acceptsWork else{return}
+        guard work.acceptsWork, !loading, working == nil else { return }
         run(record.plugin.name, PluginCommands.install(record.plugin, marketplaceKnown: marketplaceKnown()))
     }
 
@@ -124,7 +132,7 @@ final class PluginsModel: ObservableObject {
 
     /// Runs only from the confirm button, after the page has shown the command.
     func installUse() {
-        guard work.acceptsWork,working == nil else { return }
+        guard work.acceptsWork, !loading, working == nil else { return }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("thermo-use-install-\(UUID().uuidString)", isDirectory: true)
         guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return }
         let script = folder.appendingPathComponent("install-use.sh").path
@@ -134,7 +142,8 @@ final class PluginsModel: ObservableObject {
     }
 
     private func run(_ name: String, _ steps: [StoreCommand], finally cleanup: @escaping @Sendable () -> Void = {}) {
-        guard work.acceptsWork,working == nil else { return }
+        guard work.acceptsWork, !loading, working == nil else { return }
+        revision = UUID()
         working = name
         message = nil
         work.runOnMain { [self] in
@@ -150,7 +159,7 @@ final class PluginsModel: ObservableObject {
     var canStopFeature:Bool {working == nil}
     func stopFeature(){work.stop()}
     func finishFeatureStop() async {
-        await work.finish();records=[];marketplace=nil;use=UseManagerState();lastLoad=nil
+        await work.finish();records=[];marketplace=nil;use=UseManagerState();installed=[];lastLoad=nil
         loading=false;checkingUpdates=false;loaded=false;usingCachedCopy=false;message=nil
     }
     private nonisolated static func commands(_ steps:[StoreCommand]) async->String? {
@@ -189,11 +198,14 @@ struct PluginsPage: View {
     let openDiagnostics: () -> Void
     @State private var removing: PluginRecord?
     @State private var confirmUse = false
+    @State private var query = ""
 
     var body: some View {
         WindowPage(title: tr("Plugin marketplace"), subtitle: tr("Plugins from the leeguooooo marketplace for Claude Code"), trailing: {
             HStack(spacing: 8) {
-                if model.checkingUpdates {
+                if model.loading && !model.records.isEmpty {
+                    ProgressView().controlSize(.small).help(tr("Loading the marketplace…"))
+                } else if model.checkingUpdates {
                     ProgressView().controlSize(.small).help(tr("Checking for updates…"))
                 }
                 Button(tr("Installed plugin diagnostics")) { openDiagnostics() }
@@ -209,17 +221,25 @@ struct PluginsPage: View {
             if model.claudeMissing { NoticeBanner(text: tr("Claude Code was not found, so plugins cannot be installed from here.")) }
             if model.useMissing { useInstaller }
             if model.records.isEmpty {
-                if model.loaded {
+                if model.loaded && !model.loading {
                     EmptyState(symbol: "puzzlepiece.extension", title: tr("Marketplace unavailable"),
                                detail: tr("Check the connection and refresh."))
                 } else {
                     NoticeBanner(text: tr("Loading the marketplace…"), busy: true)
                 }
             } else {
-                InspectorPanel {
-                    ForEach(Array(model.records.enumerated()), id: \.element.id) { index, record in
-                        if index > 0 { Divider() }
-                        row(record)
+                SearchField(text: $query)
+                let visible = matchingRecords
+                if visible.isEmpty {
+                    EmptyState(symbol: "magnifyingglass", title: tr("No matching items"))
+                } else {
+                    InspectorPanel {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(visible.enumerated()), id: \.element.id) { index, record in
+                                if index > 0 { Divider() }
+                                row(record)
+                            }
+                        }
                     }
                 }
             }
@@ -240,6 +260,16 @@ struct PluginsPage: View {
         }
     }
 
+    private var matchingRecords: [PluginRecord] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return model.records }
+        return model.records.filter { record in
+            let category = record.plugin.category.map { StoreCategory.title($0, localize: { tr($0) }) }
+            return [record.plugin.name, record.plugin.description, category, record.plugin.category]
+                .contains { $0?.localizedCaseInsensitiveContains(text) == true }
+        }
+    }
+
     var useInstaller: some View {
         InspectorPanel {
             VStack(alignment: .leading, spacing: 8) {
@@ -250,7 +280,7 @@ struct PluginsPage: View {
                     .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                 Button(tr("Install use…")) { confirmUse = true }
                     .buttonStyle(PillButtonStyle(prominent: true)).controlSize(.small).fixedSize()
-                    .disabled(model.working != nil)
+                    .disabled(model.working != nil || model.loading)
             }.padding(12)
         }
     }
@@ -294,7 +324,7 @@ struct PluginsPage: View {
                 Button(tr("Uninstall")) { removing = record }
                     .buttonStyle(PillButtonStyle()).controlSize(.small).fixedSize()
             }
-        }.disabled(model.working != nil)
+        }.disabled(model.working != nil || model.loading)
     }
 
     func status(_ record: PluginRecord) -> String {

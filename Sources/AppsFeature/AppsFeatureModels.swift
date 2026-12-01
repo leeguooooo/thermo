@@ -38,6 +38,6 @@ import Foundation
     }
     func finishStopping() async {
         await apps.finishFeatureStop();await startup.finishFeatureStop();await updates.finishFeatureStop()
-        await native.finishFeatureStop();await store.finishFeatureStop();AppLastUsed.clear()
+        await native.finishFeatureStop();await store.finishFeatureStop()
     }
 }

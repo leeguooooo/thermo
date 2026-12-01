@@ -60,7 +60,7 @@ package enum AppsFeature {
     func snapshotReady(_ route:NativeFeatureRoute,arguments:[String],started:Date)->Bool {
         guard let models=storedModels,let tab=AppsTab(rawValue:route.entry) else{return false}
         switch tab {
-        case .installed:return !models.apps.loading && !models.apps.apps.isEmpty
+        case .installed:return !models.apps.loading && (models.apps.measurementComplete || !models.apps.apps.isEmpty)
         case .leftovers:return models.apps.orphans != nil
         case .startup:return models.startup.report != nil && !models.startup.busy
         case .updates:return models.updates.channel=="native" ? models.native.loaded && !models.native.loading:models.updates.report != nil && !models.updates.busy

@@ -18,8 +18,8 @@ extension DiskModel {
     func cleanupReview() -> DiskCleanupReview? {
         let items = selectedItems
         guard !cleaning, !items.isEmpty else { return nil }
-        return .init(items: items, scannedAt: report?.started, lines: planLines,
-                     summary: confirmSummary, destructive: confirmationIsDestructive)
+        return .init(items: items, scannedAt: report?.started, lines: planLines(for: items),
+                     summary: confirmSummary(for: items), destructive: confirmationIsDestructive(for: items))
     }
     /// Review just this row, narrowed to the parts still ticked.
     func cleanupReview(of item: CleanItem) -> DiskCleanupReview? {
@@ -34,7 +34,10 @@ extension DiskModel {
         guard !cleaning, review.scannedAt == report?.started else { return false }
         if review.single { return review.items.allSatisfy { $0 == singleTarget($0.id) } }
         // Findings keep arriving during a scan: what was reviewed must stand, not the whole list.
-        if scanning { return review.items.allSatisfy { reviewed in selectedItems.contains { $0 == reviewed } } }
+        if scanning {
+            let current = Dictionary(selectedItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            return review.items.allSatisfy { current[$0.id] == $0 }
+        }
         return review.items == selectedItems
     }
 }

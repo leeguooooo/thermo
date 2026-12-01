@@ -142,6 +142,7 @@ struct HistoryPage: View {
     @State private var restoring: OperationRecord?
     /// Empty: every kind. Automatic tab grouping writes an entry every few minutes, so one kind can bury the rest.
     @State private var feature = ""
+    @State private var query = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// `--expand-rows N` (offscreen snapshots only): open the first N rows so their details can be reviewed.
@@ -153,19 +154,22 @@ struct HistoryPage: View {
     }
 
     var body: some View {
-        WindowPage(title: tr("History"), subtitle: tr("Every change Thermo made, and where to undo it.")) {
+        let counts = featureCounts
+        return WindowPage(title: tr("History"), subtitle: tr("Every change Thermo made, and where to undo it."), trailing: {
+            SearchField(text: $query, width: 180)
+        }) {
             HStack(spacing: Theme.Space.s) {
                 Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(Theme.textTertiary).accessibilityHidden(true)
                 Text(FS.tilde(services.journalURL.path)).font(Theme.mono).foregroundStyle(Theme.textTertiary)
                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                 Spacer(minLength: Theme.Space.s)
                 if model.busy || model.reading { ProgressView().controlSize(.small) }
-                if Set(model.records.map(\.feature)).count > 1 {
+                if counts.count > 1 || !feature.isEmpty {
                     // A pill like Refresh beside it; a pop-up button sized to its longest entry looked out of place.
                     Menu {
                         Button(tr("All kinds")) { feature = "" }
                         Divider()
-                        ForEach(featureCounts, id: \.0) { f, n in Button(Self.featureName(f) + " (\(n))") { feature = f } }
+                        ForEach(counts, id: \.0) { f, n in Button(Self.featureName(f) + " (\(n))") { feature = f } }
                     } label: {
                         Label(feature.isEmpty ? tr("All kinds") : Self.featureName(feature), systemImage: "line.3.horizontal.decrease")
                     }
@@ -189,7 +193,11 @@ struct HistoryPage: View {
                 }
             } else {
                 let _ = expandForSnapshot()
-                ForEach(days, id: \.0) { day, records in
+                let groups = days
+                if groups.isEmpty {
+                    EmptyState(symbol: "magnifyingglass", title: tr("No matching items"))
+                }
+                ForEach(groups, id: \.0) { day, records in
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
                         SectionHeader(title: day) {
                             Text(trCount(records.count, "%1$@ item", "%1$@ items")).font(Theme.caption).foregroundStyle(Theme.textTertiary)
@@ -212,7 +220,10 @@ struct HistoryPage: View {
 
     var days: [(String, [OperationRecord])] {
         let calendar = Calendar.current
-        let shown = feature.isEmpty ? model.records : model.records.filter { $0.feature == feature }
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shown = model.records.filter { record in
+            (feature.isEmpty || record.feature == feature) && Self.matches(record, search: search)
+        }
         let groups = Dictionary(grouping: shown) { calendar.startOfDay(for: $0.time) }
         return groups.keys.sorted(by: >).map { day in
             let title = calendar.isDateInToday(day) ? tr("Today") : calendar.isDateInYesterday(day) ? tr("Yesterday")
@@ -221,8 +232,15 @@ struct HistoryPage: View {
         }
     }
 
+    static func matches(_ record: OperationRecord, search: String) -> Bool {
+        guard !search.isEmpty else { return true }
+        func contains(_ text: String?) -> Bool { text?.localizedCaseInsensitiveContains(search) == true }
+        return contains(record.subject) || contains(record.title) || contains(record.id)
+            || contains(featureName(record.feature)) || record.items.contains { contains($0.target) || contains($0.detail) }
+    }
+
     var featureCounts: [(String, Int)] {
-        Dictionary(grouping: model.records, by: \.feature).map { ($0.key, $0.value.count) }
+        model.records.reduce(into: [String: Int]()) { $0[$1.feature, default: 0] += 1 }.map { ($0.key, $0.value) }
             .sorted { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1 }
     }
 
@@ -358,7 +376,10 @@ struct HistoryPage: View {
             Text(tr("Put these back from the Trash?")).font(Theme.heading)
             Text(r.title + (r.subject.map { " · " + $0 } ?? "")).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
             if model.reviewingRestore { NoticeBanner(text: tr("Reviewing the current Trash batch…"), busy: true) }
-            if let issue = model.restoreReviewIssue { NoticeBanner(text: issue) }
+            if let issue = model.restoreReviewIssue {
+                NoticeBanner(text: issue)
+                Button(tr("Retry")) { model.prepareRestore(r) }.buttonStyle(PillButtonStyle())
+            }
             if let review = model.restoreReview {
                 InspectorPanel {
                     ScrollView {

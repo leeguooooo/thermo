@@ -87,6 +87,19 @@ final class CleaningStateTests: XCTestCase {
         XCTAssertTrue(model.selected.contains("sdk"), "An explicit choice remains possible")
     }
 
+    @MainActor func testUnreadableWhitelistDisablesSafePlanAndIndividualPicks() {
+        let item = CleanItem(id: "logs", category: .system, title: "Fixture", safety: .safe,
+                             bytes: 100, paths: ["/fixture/log"])
+        var report = ScanReport(items: [item], denied: [], started: Date(), duration: 0)
+        report.whitelistError = "could not read protections"
+        let model = DiskModel(report: report)
+        model.selectSafe()
+        model.toggle(item)
+        XCTAssertTrue(model.selected.isEmpty)
+        XCTAssertTrue(model.safeItems.isEmpty)
+        XCTAssertNil(model.cleanupReview(of: item))
+    }
+
     @MainActor func testPartialSessionCleanupKeepsUnselectedSession() {
         let remove = CleanPart(id: "remove", title: "Remove", bytes: 10, lastUsed: nil, paths: ["/fixture/remove"])
         let keep = CleanPart(id: "keep", title: "Keep", bytes: 20, lastUsed: nil, paths: ["/fixture/keep"])

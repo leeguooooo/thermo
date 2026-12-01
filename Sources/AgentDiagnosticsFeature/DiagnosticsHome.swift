@@ -174,29 +174,38 @@ struct AreaPage: View {
     @State private var showHealthy = false
     @State private var search = ""
 
-    var items: [AgentItem] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (scanner.report?.items ?? []).filter { $0.area == area }
-            .filter { query.isEmpty || ($0.name + " " + $0.detail + " " + ($0.source ?? "") + " " + $0.agent).localizedCaseInsensitiveContains(query) }
+    /// Include attached findings so searching a visible error or suggested fix reveals its item.
+    static func matches(in report: DoctorReport?, area: Area, query: String) -> (items: [AgentItem], notes: [Finding]) {
+        guard let report else { return ([], []) }
+        let items = report.items.filter { $0.area == area }
+        let notes = report.general(area)
+        guard !query.isEmpty else { return (items, notes) }
+        func contains(_ fields: String?...) -> Bool {
+            fields.map { $0 ?? "" }.joined(separator: " ").localizedCaseInsensitiveContains(query)
+        }
+        func matchesFinding(_ finding: Finding) -> Bool {
+            contains(finding.subject, finding.message, finding.fix, finding.source, finding.agent)
+        }
+        let matchedIDs = Set(report.findings.lazy.filter { $0.area == area && matchesFinding($0) }.compactMap(\.item))
+        return (items.filter { matchedIDs.contains($0.id) || contains($0.name, $0.detail, $0.source, $0.agent) },
+                notes.filter(matchesFinding))
     }
 
     var body: some View {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let (items, notes) = Self.matches(in: scanner.report, area: area, query: query)
         let problems = items.filter(\.isProblem)
         let rest = items.filter { !$0.isProblem }
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let notes = (scanner.report?.general(area) ?? []).filter {
-            query.isEmpty || [$0.subject, $0.message, $0.fix ?? "", $0.source ?? "", $0.agent].joined(separator: " ").localizedCaseInsensitiveContains(query)
-        }
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 header(problems)
                 DiagnosticScanControl(scanner: scanner)
                 if problems.isEmpty && !notes.contains(where: { $0.severity == .error || $0.severity == .warning }) {
                     let checking = scanner.scanning && scanner.report == nil
-                    let empty = items.isEmpty
+                    let empty = items.isEmpty && notes.isEmpty
                     if checking {
                         SkeletonList(rows: 4)
-                    } else {
+                    } else if !items.isEmpty || notes.isEmpty {
                         HStack(spacing: Theme.Space.m) {
                             Image(systemName: empty ? "magnifyingglass" : area == .mcp ? "info.circle" : "checkmark.seal.fill")
                                 .font(.system(size: 18)).foregroundStyle(empty || area == .mcp ? Theme.textTertiary : Theme.good)
@@ -222,7 +231,7 @@ struct AreaPage: View {
                 }
                 if !problems.isEmpty {
                     SectionHeader(title: trCount(problems.count, "%1$@ problem", "%1$@ problems", String(problems.count)))
-                    VStack(spacing: Theme.Space.s) { ForEach(problems) { ProblemCard(scanner: scanner, item: $0) } }
+                    LazyVStack(spacing: Theme.Space.s) { ForEach(problems) { ProblemCard(scanner: scanner, item: $0) } }
                 }
                 if !rest.isEmpty { healthy(rest) }
                 if area == .skills || area == .mcp {
@@ -308,9 +317,11 @@ struct AreaPage: View {
             }
             .buttonStyle(.plain)
             if open {
-                ForEach(rest) { i in
-                    InspectorDivider(inset: 44)
-                    HealthyRow(scanner: scanner, item: i).padding(.horizontal, Theme.Space.l)
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(rest) { i in
+                        InspectorDivider(inset: 44)
+                        HealthyRow(scanner: scanner, item: i).padding(.horizontal, Theme.Space.l)
+                    }
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }

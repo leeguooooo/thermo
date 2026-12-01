@@ -6,6 +6,20 @@ import XCTest
 @testable import ClaudeFeature
 
 @MainActor final class ClaudeToolsModuleLifecycleTests:XCTestCase {
+    func testPrivacyPageIsReadyWithoutScanningResetCandidates() {
+        let cleanup = ClaudeCleanupModel(scan: { XCTFail("Unexpected file scan"); return ([], []) })
+        let module = BuiltinModuleManifests.claude
+        let definition = NativeFeatureDefinition(manifest: module, makeSession: { gate in
+            ClaudeSession(availability: gate, makeCleanup: { _ in cleanup })
+        })
+        let store = NativeFeatureStore(definitions: [definition], enabled: { _ in true })
+        let privacy = NativeFeatureRoute(module.id, "privacy")
+        _ = store.page(privacy)
+        XCTAssertTrue(store.snapshotReady(privacy, arguments: [], started: Date()))
+        XCTAssertFalse(store.snapshotReady(.init(module.id, "reset"), arguments: [], started: Date()))
+        XCTAssertFalse(cleanup.loaded)
+    }
+
     private final class Calls:@unchecked Sendable {
         let lock=NSLock();private var value=0
         func hit(){lock.lock();value += 1;lock.unlock()}
@@ -28,6 +42,31 @@ import XCTest
         model.open(profile);model.copy(profile);await model.work.finish()
         XCTAssertEqual(calls.count,0);XCTAssertFalse(model.loaded)
         XCTAssertFalse(FileManager.default.fileExists(atPath:profile.directory))
+    }
+    func testAccountRefreshCoalescesNavigationAndRereadsAfterChanges() async throws {
+        let home = try root(), calls = Calls()
+        let started = expectation(description: "first account read")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let profiles = ClaudeProfiles(home: home, keychainHasItem: { _ in
+            calls.hit()
+            if calls.count == 1 {
+                started.fulfill()
+                _ = release.wait(timeout: .now() + 5)
+            }
+            return calls.count > 1
+        })
+        let model = ClaudeAccountsModel(profiles: profiles)
+        model.refresh()
+        await fulfillment(of: [started], timeout: 2)
+        for _ in 0..<10 { model.refresh() }
+        for _ in 0..<10 { model.refresh(afterChange: true) }
+        XCTAssertEqual(model.work.count, 1)
+        release.signal()
+        await model.work.finish()
+        XCTAssertEqual(calls.count, 2)
+        XCTAssertEqual(model.profiles.first?.signedIn, true)
+        XCTAssertFalse(model.refreshing)
     }
     func testStopDrainsAccountScanAndDropsLateProfiles() async throws {
         let root=try root(),entered=expectation(description:"account read"),release=DispatchSemaphore(value:0)

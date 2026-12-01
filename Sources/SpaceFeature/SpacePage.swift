@@ -111,6 +111,15 @@ final class SpaceLensModel: ObservableObject {
     static let duplicateRoots = ["Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures"]
         .map { NSHomeDirectory() + "/" + $0 }
 
+    func show(_ tab: SpaceTab) {
+        guard work.acceptsWork else { return }
+        if tab != .duplicates {
+            stopDuplicates()
+            if tree == nil { scan() }
+        }
+        if tab == .large { loadLastOpened() } else { stopLastOpened() }
+    }
+
     func scan() {
         guard work.acceptsWork else {return}
         guard !working else { return }
@@ -527,14 +536,8 @@ struct SpacePage: View {
             }
             footer
         }
-        .onAppear {
-            if model.tree == nil { model.scan() }
-            if tab == .large { model.loadLastOpened() }
-        }
-        .onChange(of: tab) { t in
-            if t == .large { model.loadLastOpened() } else { model.stopLastOpened() }
-            if t != .duplicates { model.stopDuplicates() }
-        }
+        .onAppear { model.show(tab) }
+        .onChange(of: tab) { model.show($0) }
         .onDisappear { model.stopLastOpened(); model.stopDuplicates() }
         .sheet(item: $asking) { q in AskAISheet(question: q, scope:model.work) { asking = nil } }
         .sheet(item: $tidying) { q in AIFolderReviewSheet(question: q, model: model) { tidying = nil } }
@@ -550,7 +553,7 @@ struct SpacePage: View {
 
     var header: some View {
         PageHeader(title: tr("Space Lens"), subtitle: subtitle) {
-            if let tree = model.tree, !tree.complete {
+            if tab != .duplicates, let tree = model.tree, !tree.complete {
                 Label(tr("Scan incomplete"), systemImage: "exclamationmark.triangle").font(Theme.caption).foregroundStyle(Theme.caution)
                 InfoButton(text: tr("Some locations were not fully measured. Sizes and chart areas show only known data."))
             }
@@ -560,7 +563,8 @@ struct SpacePage: View {
         }
     }
 
-    var subtitle: String {
+    var subtitle: String? {
+        if tab == .duplicates && !model.scanning { return nil }
         if model.stopping { return tr("Stopping…") }
         if model.scanning {
             guard let p = model.progress else { return model.root == "/" ? tr("Measuring the whole disk…") : tr("Measuring your home folder…") }
@@ -578,7 +582,7 @@ struct SpacePage: View {
                 if model.scanning {
                     Button(tr("Stop measuring")) { model.stop() }.buttonStyle(PillButtonStyle()).disabled(model.stopping)
                 }
-            } else {
+            } else if tab != .duplicates {
                 Button(tr("Measure again")) { model.scan() }.buttonStyle(PillButtonStyle()).disabled(model.working)
             }
             if !model.basket.isEmpty {

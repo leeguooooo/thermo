@@ -22,7 +22,7 @@ import ThermoL10n
         work.enabled=enabled;self.consent=CheckupConsent(defaults:defaults);self.measure=measure;self.backend=backend;self.asker=asker
     }
 
-    enum Phase: Equatable { case idle, measuring, preview, asking, failed(String) }
+    enum Phase: Equatable { case idle, measuring, preview, asking, stopping, failed(String) }
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var report: CheckupReport?
     @Published private(set) var snapshot: CheckupSnapshot?
@@ -60,17 +60,19 @@ import ThermoL10n
         featureReview=nil
     }
 
-    var busy: Bool { phase == .measuring || phase == .asking }
+    private var request: Task<CheckupReport, Error>?
+    var busy: Bool { phase == .measuring || phase == .asking || phase == .stopping }
 
     /// Measures now (a 2 s process sample plus the live readings), then asks — after the preview the first time.
     func start(reading: Snapshot?) {
-        guard work.acceptsWork,!busy else { return }
+        guard work.acceptsWork, !busy, phase != .preview else { return }
         phase = .measuring
         let home=NSHomeDirectory(),measure=self.measure
         work.run(priority: .userInitiated,onSkipped:{ [weak self] in self?.phase = .idle }) {
             let snapshot=measure(reading,home)
             await MainActor.run {
                 guard self.work.acceptsWork else{return}
+                guard self.phase == .measuring else { self.phase = .idle; return }
                 self.snapshot=snapshot
                 if self.consented {self.ask()} else{self.phase = .preview}
             }
@@ -105,7 +107,18 @@ import ThermoL10n
     }
 
     func send() {guard work.acceptsWork,phase == .preview,snapshot != nil else{return};consented = true;ask()}
-    func cancel() { if phase == .preview { phase = .idle } }
+    func cancel() {
+        switch phase {
+        case .measuring, .asking:
+            phase = .stopping
+            request?.cancel()
+        case .preview, .failed:
+            snapshot = nil
+            phase = .idle
+        case .stopping, .idle:
+            break
+        }
+    }
 
     private func ask() {
         guard work.acceptsWork else{return}
@@ -115,11 +128,19 @@ import ThermoL10n
         phase = .asking
         let asker=self.asker
         work.runOnMain { [self] in
-            do {report=try await asker(snapshot,backend);phase = .idle}
-            catch {phase = .failed(error.localizedDescription)}
+            guard phase == .asking else { phase = .idle; return }
+            let pending = Task { try await asker(snapshot, backend) }
+            request = pending
+            let result = await pending.result
+            request = nil
+            guard phase == .asking else { phase = .idle; return }
+            switch result {
+            case .success(let answer): report = answer; phase = .idle
+            case .failure(let error): phase = .failed(error.localizedDescription)
+            }
         }
     }
-    var canStopFeature:Bool {phase != .asking && featureReview==nil}
+    var canStopFeature:Bool {phase != .asking && request == nil && featureReview==nil}
     func stopFeature() {work.stop()}
     func finishFeatureStop() async {await work.finish();phase = .idle;report=nil;snapshot=nil;featureSuggestions=[];featureReview=nil}
 
@@ -219,11 +240,17 @@ struct CheckupPage: View {
             case .asking:
                 ProgressView().controlSize(.small)
                 Text(tr("%1$@ is looking it over; this usually takes under a minute…", backend.label)).font(Theme.caption).foregroundStyle(Theme.textTertiary)
+            case .stopping:
+                ProgressView().controlSize(.small)
+                Text(tr("Stopping…")).font(Theme.caption).foregroundStyle(Theme.textTertiary)
             default:
                 Text(tr("Uses %1$@. Nothing is ended, cleaned or changed from here.", backend.label))
                     .font(Theme.caption).foregroundStyle(Theme.textTertiary)
             }
             Spacer()
+            if model.phase == .measuring || model.phase == .asking {
+                Button(tr("Cancel"), action: model.cancel).buttonStyle(PillButtonStyle())
+            }
         }
     }
 

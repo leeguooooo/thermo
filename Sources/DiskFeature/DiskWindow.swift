@@ -74,7 +74,7 @@ extension DiskModel {
         items.contains { !($0.commands ?? []).isEmpty || (!RemovalMode.auto.trashes($0) && !$0.paths.isEmpty) }
     }
 
-    var safeItems: [CleanItem] { (report?.items ?? []).filter(\.automaticallySelected) }
+    var safeItems: [CleanItem] { (report?.items ?? []).filter { $0.automaticallySelected && isEligible($0) } }
     var safeBytes: Int64 { safeItems.reduce(0) { $0 + $1.bytes } }
 
     func selectSafe() { selected = Set(safeItems.map(\.id)) }
@@ -483,7 +483,7 @@ struct DiskCategoryPage: View {
 
     /// Ticks every item of `rows` that can be cleaned, or clears them all when they already are.
     func selectAll(_ rows: [CleanItem], title: String? = nil) -> some View {
-        let pickable = rows.filter(\.bulkSelectable)
+        let pickable = rows.filter { $0.bulkSelectable && model.isEligible($0) }
         return SelectAllButton(title: title, available: pickable.count,
                                selected: pickable.filter { model.selected.contains($0.id) }.count,
                                selectAll: {
@@ -516,12 +516,13 @@ struct DiskCategoryPage: View {
     }
 
     func card(_ i: CleanItem) -> some View {
-        let ticked = model.selected.contains(i.id)
+        let eligible = model.isEligible(i)
+        let ticked = eligible && model.selected.contains(i.id)
         let expanded = open.contains(i.id)
         let (tag, tagColor) = DiskStyle.safety(i.safety, info: i.paths.isEmpty && (i.commands ?? []).isEmpty)
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
             HStack(spacing: Theme.Space.m) {
-                SelectToggle(selected: ticked, locked: !i.cleanable, label: tr("Select %1$@", i.title)) { model.toggle(i) }
+                SelectToggle(selected: ticked, locked: !eligible, label: tr("Select %1$@", i.title)) { model.toggle(i) }
                     .disabled(model.cleaning)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
@@ -541,9 +542,9 @@ struct DiskCategoryPage: View {
                     }
                 }
                 Spacer(minLength: Theme.Space.m)
-                Text(ByteFormat.string(model.selectedItems.first { $0.id == i.id }?.bytes ?? i.bytes))
+                Text(ByteFormat.string(model.selectedItem(i)?.bytes ?? i.bytes))
                     .font(Theme.figure(.row)).foregroundStyle(Theme.textPrimary).contentTransition(.numericText())
-                if i.cleanable {
+                if eligible {
                     Button { cleanOne(i) } label: { Image(systemName: "trash") }
                         .buttonStyle(.plain).foregroundStyle(Theme.textTertiary).disabled(model.cleaning)
                         .help(tr("Clean this item")).accessibilityLabel(tr("Clean %1$@", i.title))
@@ -564,7 +565,7 @@ struct DiskCategoryPage: View {
         .hoverHighlight()
         .animation(Theme.quick.unlessReduced(reduceMotion), value: ticked)
         .contextMenu {
-            Button(tr("Clean this item")) { cleanOne(i) }.disabled(!i.cleanable || model.cleaning)
+            Button(tr("Clean this item")) { cleanOne(i) }.disabled(!eligible || model.cleaning)
             Button(tr("Show in Finder")) { model.reveal(i) }.disabled(i.paths.isEmpty)
             Button(tr("Always keep")) { model.alwaysKeep(i) }
                 .disabled((i.paths.isEmpty && (i.commandScope ?? []).isEmpty) || i.blocked == tr(Whitelist.reason) || model.cleaning || model.scanning)
@@ -592,7 +593,7 @@ struct DiskCategoryPage: View {
             } else {
                 selectAll(items)
                 Button(tr("Safe")) {
-                    let ids = (model.report?.items ?? []).filter { $0.category == category && $0.automaticallySelected }.map(\.id)
+                    let ids = model.safeItems.filter { $0.category == category }.map(\.id)
                     model.selected.formUnion(ids)
                 }
                 .buttonStyle(PillButtonStyle()).controlSize(.small)
@@ -665,7 +666,7 @@ struct DiskItemDetail: View {
                     SelectAllButton(title: trCount(parts.count, "%1$@ session", "%1$@ sessions"), available: parts.count, selected: ticked,
                                     selectAll: { model.excluded[item.id] = nil; if !model.selected.contains(item.id) { model.toggle(item) } },
                                     clear: { model.selected.remove(item.id); model.excluded[item.id] = nil })
-                        .disabled(model.cleaning || !item.cleanable)
+                        .disabled(model.cleaning || !model.isEligible(item))
                     Spacer()
                 }
                 .padding(.top, Theme.Space.xs)
@@ -676,7 +677,7 @@ struct DiskItemDetail: View {
                             let on = model.isTicked(p, of: item)
                             HStack(spacing: Theme.Space.s) {
                                 SelectToggle(selected: on, label: tr("Select %1$@", p.title)) { model.toggle(p, of: item) }
-                                    .disabled(model.cleaning || !item.cleanable)
+                                    .disabled(model.cleaning || !model.isEligible(item))
                                 Text(p.title).font(Theme.secondary).foregroundStyle(Theme.textPrimary).lineLimit(1)
                                 Spacer()
                                 if let d = p.lastUsed { Text(AgeFormat.string(d)).font(Theme.caption).foregroundStyle(Theme.textTertiary) }

@@ -18,6 +18,23 @@ final class AppsModelTests: XCTestCase {
         var paths: [String] { lock.lock(); defer { lock.unlock() }; return items.flatMap { $0.items.map(\.path) } }
     }
 
+    @MainActor func testOpeningLeftoversDoesNotMeasureInstalledApps() async {
+        let inventories = OrphanCalls(), leftovers = OrphanCalls()
+        let model = AppsModel(inventory: { _ in _ = inventories.next(); return [] },
+                              readOrphans: { _ in _ = leftovers.next(); return [] })
+        model.show(.leftovers)
+        model.show(.leftovers)
+        await model.work.finish()
+        XCTAssertEqual(inventories.count, 0)
+        XCTAssertEqual(leftovers.count, 1)
+        model.show(.installed)
+        await model.work.finish()
+        XCTAssertEqual(inventories.count, 1)
+        XCTAssertTrue(model.measurementComplete)
+        model.show(.installed)
+        XCTAssertEqual(model.work.count, 0)
+    }
+
     @MainActor func testPreparedOrphanConfirmationKeepsValuesAfterRawListRefresh() async throws {
         let reads = OrphanCalls(), captured = ConfirmedOrphans()
         let first = OrphanData(bundleID: "com.example.same", items: [.init(path: "/fixture/original", bytes: 1)])

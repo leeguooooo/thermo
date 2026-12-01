@@ -4,6 +4,19 @@ import NativeFeatureAPI
 @testable import AgentDoctor
 
 final class SkillProjectSelectionTests: XCTestCase {
+    @MainActor func testSearchFindsAttachedErrorsAndRemediesWithoutMixingAreas() {
+        let item = AgentItem(id: "fixture", area: .plugins, agent: "host", name: "Extension", detail: "", enabled: true)
+        var problem = Finding(.warning, .plugins, agent: "host", subject: "config", "Missing directory", fix: "Restore backup")
+        problem.item = item.id
+        let general = Finding(.info, .plugins, agent: "host", subject: "catalog", "Backup available")
+        let report = DoctorReport(generated: Date(), inventory: Inventory(), findings: [problem, general], items: [item], processes: [], sessions: 0)
+        let matches = AreaPage.matches(in: report, area: .plugins, query: "BACKUP")
+        XCTAssertEqual(matches.items.map(\.id), [item.id])
+        XCTAssertEqual(matches.notes, [general])
+        XCTAssertEqual(AreaPage.matches(in: report, area: .plugins, query: "Missing directory").items.count, 1)
+        XCTAssertTrue(AreaPage.matches(in: report, area: .skills, query: "backup").items.isEmpty)
+    }
+
     @MainActor func testProjectChangeDropsStaleReportAndCannotChangeAnActiveScan() async throws {
         let began = expectation(description: "diagnosis started")
         let release = DispatchSemaphore(value: 0)

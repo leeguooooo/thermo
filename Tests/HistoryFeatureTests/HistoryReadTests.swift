@@ -5,6 +5,17 @@ import AgentCore
 @testable import HistoryFeature
 
 final class HistoryReadTests: XCTestCase {
+    @MainActor func testFindsAnOperationByTargetOrItsFailureDetail() {
+        let entry = OperationRecord(id: "unique-batch", feature: "clean", action: "trash", items: [
+            .init(target: "/Library/Cache", status: "done"),
+            .init(target: "/tmp/Archive.zip", status: "failed", detail: "Destination occupied")
+        ])
+        for query in ["archive.ZIP", "OCCUPIED", "unique-batch", entry.title] {
+            XCTAssertTrue(HistoryPage.matches(entry, search: query))
+        }
+        XCTAssertFalse(HistoryPage.matches(entry, search: "videos"))
+    }
+
     final class Reader: @unchecked Sendable {
         let reports: [OperationJournal.ReadReport]
         let gates: [Int: (XCTestExpectation, DispatchSemaphore)]
