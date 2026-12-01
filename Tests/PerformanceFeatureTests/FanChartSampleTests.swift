@@ -15,6 +15,17 @@ final class FanChartSampleTests: XCTestCase {
         XCTAssertEqual(Set(second.map(\.segment)).count, 1)
     }
 
+    func testLongSamplingPauseBreaksEveryFanSeries() {
+        let now = Date()
+        let points = [0, 5, 120].map { seconds in
+            HistoryPoint(time: now.addingTimeInterval(Double(seconds)), cpu: nil, gpu: nil, fans: [1500, 1750], power: nil)
+        }
+        let samples = FanChartSample.samples(points)
+        for fan in 0...1 {
+            XCTAssertEqual(samples.filter { $0.fan == fan }.map(\.segment), [0, 0, 1])
+        }
+    }
+
     func testStoppedFanIsPlottedButAbsentOrInvalidSamplesAreNot() {
         let samples = FanChartSample.samples([
             .init(time: Date(), cpu: nil, gpu: nil, fans: [0, .nan, -1], power: nil),

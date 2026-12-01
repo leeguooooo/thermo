@@ -101,6 +101,41 @@ final class MemorySamplingCancellationTests: XCTestCase {
         XCTAssertEqual(reader.inventoryCount, 2)
     }
 
+    @MainActor func testFreshInventoryReusesProgramHistoryUntilReopened() async throws {
+        let reads = expectation(description: "history read on each appearance")
+        reads.expectedFulfillmentCount = 2
+        reads.assertForOverFulfill = true
+        let model = MemoryModel(read: { _ in
+            .init(breakdown: nil, inventory: .init(sampled: Date(), programs: [], processCount: 0, unreadableCount: 0, available: true), history: [])
+        }, readHistory: { _ in reads.fulfill(); return [] }, readDay: { [] })
+        defer { model.stop() }
+        func drain() async throws {
+            for _ in 0..<200 where model.sampleInFlight { try await Task.sleep(nanoseconds: 5_000_000) }
+            XCTAssertFalse(model.sampleInFlight)
+        }
+        model.start()
+        try await drain()
+        model.sample()
+        try await drain()
+        model.stop()
+        model.start()
+        try await drain()
+        await fulfillment(of: [reads], timeout: 2)
+    }
+
+    @MainActor func testProgramSearchTrimsPastedProjectAndPIDAndSortsByChosenMetric() {
+        func program(_ id: String, project: String, pid: Int32, footprint: Int, resident: Int) -> MemoryProgram {
+            let context = MachinePulse.Hog(id: id, name: id, cpu: 0, memoryKB: footprint, pids: [pid],
+                                           app: nil, quittable: false, project: project, residentKB: resident)
+            return .init(id: id, name: id, contexts: [context])
+        }
+        let programs = [program("compiler", project: "~/Build", pid: 12345, footprint: 300, resident: 5),
+                        program("preview", project: "~/Docs", pid: 321, footprint: 100, resident: 90)]
+        XCTAssertEqual(MemoryPage.visiblePrograms(programs, query: " build ", byResident: false).map(\.id), ["compiler"])
+        XCTAssertEqual(MemoryPage.visiblePrograms(programs, query: " 321\n", byResident: false).map(\.id), ["preview"])
+        XCTAssertEqual(MemoryPage.visiblePrograms(programs, query: "", byResident: true).map(\.id), ["preview", "compiler"])
+    }
+
     private final class DayReader:@unchecked Sendable {
         let began=XCTestExpectation(description:"independent day read held")
         let returned=XCTestExpectation(description:"independent day read returned")

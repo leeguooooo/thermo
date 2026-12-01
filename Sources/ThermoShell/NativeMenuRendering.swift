@@ -4,13 +4,14 @@ import SwiftUI
 
 @MainActor struct NativeMenuRows:View {
     let nodes:[NativeMenuNode]
+    var onSelect: () -> Void = {}
     var body:some View {
         ForEach(Array(nodes.enumerated()),id:\.offset){_,node in
             switch node {
             case let .action(action):
-                Button{action.perform()} label:{title(action.title,symbol:action.symbol)}.disabled(!action.enabled)
+                Button{onSelect(); action.perform()} label:{title(action.title,symbol:action.symbol)}.disabled(!action.enabled)
             case let .submenu(name,symbol,items):
-                Menu{NativeMenuRows(nodes:items)} label:{title(name,symbol:symbol)}
+                Menu{NativeMenuRows(nodes:items, onSelect:onSelect)} label:{title(name,symbol:symbol)}
             case .separator:Divider()
             }
         }
@@ -55,10 +56,11 @@ import SwiftUI
 @MainActor struct NativeFeatureMenuView:View {
     let ref:NativeUIEntryRef
     let placement:NativeMenuPlacement
+    var onSelect: () -> Void = {}
     @ObservedObject private var modules=ModuleCenter.shared
     var body:some View {
         if modules.isOn(ref.module),let content=ShellState.shared.nativeFeatures.menuContent(ref) {
-            content.view(placement,renderer:.init{AnyView(NativeMenuRows(nodes:$0))})
+            content.view(placement,renderer:.init{AnyView(NativeMenuRows(nodes:$0, onSelect:onSelect))})
         }
     }
 }

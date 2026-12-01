@@ -54,6 +54,10 @@ struct MemoryPage: View {
                 if let b = model.breakdown {
                     if b.swapBlocked { swapBlockedBanner(b) }
                     breakdownCard(b)
+                } else if model.sampled == nil {
+                    SkeletonList(rows: 3)
+                }
+                if model.sampled != nil {
                     MemoryReliefCard(programs: model.programs, quit: { confirming = $0 }, restart: { restartTarget = $0 },
                                      inspect: { name in
                                          search = name; section = .programs
@@ -69,7 +73,6 @@ struct MemoryPage: View {
                         trendCard
                     }
                 } else {
-                    SkeletonList(rows: 3)
                     SkeletonList(rows: 6)
                 }
             }
@@ -174,7 +177,7 @@ struct MemoryPage: View {
     // MARK: Header
 
     var header: some View {
-        PageHeader(title: tr("Memory"), subtitle: model.breakdown?.summary ?? tr("Reading memory…"))
+        PageHeader(title: tr("Memory"), subtitle: model.breakdown?.summary ?? (model.sampled == nil ? tr("Reading memory…") : tr("Unavailable")))
     }
 
     func swapBlockedBanner(_ b: MemoryBreakdown) -> some View {
@@ -352,21 +355,36 @@ struct MemoryPage: View {
 
     // MARK: Programs
 
-    var visiblePrograms: [MemoryProgram] {
-        let filtered = model.programs.filter { p in
-            search.isEmpty || p.name.localizedCaseInsensitiveContains(search)
-                || p.projects.contains { $0.localizedCaseInsensitiveContains(search) }
-                || p.contexts.contains { h in h.pids.contains { String($0).contains(search) } }
+    static func visiblePrograms(_ programs: [MemoryProgram], query: String, byResident: Bool) -> [MemoryProgram] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let numeric = !query.isEmpty && query.allSatisfy(\.isNumber)
+        let matches = programs.filter { program in
+            query.isEmpty || program.name.localizedCaseInsensitiveContains(query)
+                || program.projects.contains { $0.localizedCaseInsensitiveContains(query) }
+                || (numeric && program.contexts.contains { $0.pids.contains { String($0).contains(query) } })
         }
-        return filtered.sorted { a, b in
-            let av = sortByResident ? a.residentKB ?? -1 : (a.memoryMetric == .unavailable || a.memoryMetric == .mixed ? -1 : a.memoryKB)
-            let bv = sortByResident ? b.residentKB ?? -1 : (b.memoryMetric == .unavailable || b.memoryMetric == .mixed ? -1 : b.memoryKB)
-            return av == bv ? a.id < b.id : av > bv
+        var ranked: [(program: MemoryProgram, size: Int)] = []
+        ranked.reserveCapacity(matches.count)
+        for program in matches {
+            let size: Int
+            if byResident {
+                size = program.residentKB ?? -1
+            } else {
+                switch program.memoryMetric {
+                case .unavailable, .mixed: size = -1
+                default: size = program.memoryKB
+                }
+            }
+            ranked.append((program, size))
         }
+        ranked.sort { a, b in
+            a.size == b.size ? a.program.id < b.program.id : a.size > b.size
+        }
+        return ranked.map { $0.program }
     }
 
     var programsCard: some View {
-        let visible = visiblePrograms
+        let visible = Self.visiblePrograms(model.programs, query: search, byResident: sortByResident)
         let list = showAll ? visible : Array(visible.prefix(15))
         let top = Double(max(1, visible.map { sortByResident ? $0.residentKB ?? 0 : ($0.memoryMetric == .mixed || $0.memoryMetric == .unavailable ? 0 : $0.memoryKB) }.max() ?? 1))
         return VStack(alignment: .leading, spacing: 10) {
@@ -386,7 +404,15 @@ struct MemoryPage: View {
                            size: .small, label: tr("Sort by"))
             }
             if !model.inventoryAvailable {
-                Text(tr("Process readings unavailable. Try refreshing.")).font(Theme.caption).foregroundStyle(Theme.caution)
+                HStack {
+                    Text(tr("Process readings unavailable. Try refreshing.")).font(Theme.caption).foregroundStyle(Theme.caution)
+                    Button(tr("Refresh")) { model.sample() }.buttonStyle(PillButtonStyle()).controlSize(.small)
+                }
+            } else if visible.isEmpty, !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                HStack {
+                    Text(tr("No matching items")).font(Theme.caption).foregroundStyle(Theme.textSecondary)
+                    Button(tr("Clear")) { search = "" }.buttonStyle(PillButtonStyle()).controlSize(.small)
+                }
             }
             VStack(alignment: .leading, spacing: 0) {
                 ViewThatFits(in: .horizontal) {
@@ -800,8 +826,9 @@ struct MemoryPage: View {
 
     /// Search that is all digits is a PID search: rows holding a match open by themselves.
     func matchesPID(_ h: MachinePulse.Hog) -> Bool {
-        guard search.count >= 2, search.allSatisfy(\.isNumber) else { return false }
-        return h.pids.contains { String($0).contains(search) }
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard query.count >= 2, query.allSatisfy(\.isNumber) else { return false }
+        return h.pids.contains { String($0).contains(query) }
     }
 
     func copy(_ text: String) {

@@ -36,6 +36,7 @@ struct BatteryDetails: View {
     }
 
     var body: some View {
+        let rows = self.rows
         let pairs = stride(from: 0, to: rows.count, by: 2).map { Array(rows[$0..<min($0 + 2, rows.count)]) }
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
             SectionHeader(title: tr("Battery")) {

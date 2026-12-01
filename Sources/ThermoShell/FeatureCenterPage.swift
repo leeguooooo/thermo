@@ -7,10 +7,13 @@ import ThermoUI
 
 struct FeatureCenterPage:View {
     @ObservedObject var center:ModuleCenter
+    @State private var query = ""
+
     var body:some View {
+        let switches = center.switches
         WindowPage(title:tr("Feature Center"),subtitle:tr("Choose what runs in Thermo and review its declared access.")) {
             HStack {
-                Text(tr("%1$@ of %2$@ features are on.",String(center.switches.filter{$0.enabled}.count),String(center.switches.count)))
+                Text(tr("%1$@ of %2$@ features are on.",String(switches.filter{$0.enabled}.count),String(switches.count)))
                     .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
                 Spacer()
                 SetupShareControls(center:center)
@@ -26,7 +29,15 @@ struct FeatureCenterPage:View {
                         .accessibilityIdentifier("module-center-thermo-usage")
                 }
             }
-            VStack(spacing:0){ModuleSwitches(center:center)}.glass(radius:Theme.radius)
+            SearchField(text: $query, prompt: tr("Search installed features"))
+                .accessibilityIdentifier("module-center-search")
+            let terms = FeatureCatalogSearch.terms(query)
+            let matches = switches.filter { FeatureCatalogSearch.matches($0.manifest, terms: terms, builtin: $0.builtin) }
+            if matches.isEmpty && !terms.isEmpty {
+                InspectorPanel { EmptyState(symbol: "magnifyingglass", title: tr("No matching items")) }
+            } else {
+                VStack(spacing: 0) { ModuleSwitches(center: center, switches: matches) }.glass(radius: Theme.radius)
+            }
             ModuleMarketSection(model:ModuleMarketModel.shared(center)).padding(.top,Theme.Space.m)
         }
     }
@@ -37,12 +48,24 @@ struct ModuleUsageLine:View {
     @ObservedObject var center:ModuleCenter
     let id:String
     let builtin:Bool
+    let enabled:Bool
     var body:some View {
-        TimelineView(.periodic(from:.now,by:3)){_ in
-            Text(Self.text(center.usage(id,builtin:builtin)))
-                .font(Theme.caption).foregroundStyle(Theme.textTertiary)
-                .accessibilityIdentifier("module-center-usage-"+id)
+        if !enabled {
+            label(.off)
+        } else if builtin {
+            label(.shared(thermo: nil))
+        } else if center.statuses.first(where: { $0.manifest.id == id })?.pid != nil {
+            TimelineView(.periodic(from: .now, by: 3)) { _ in
+                label(center.usage(id, builtin: false))
+            }
+        } else {
+            label(.notRunning)
         }
+    }
+    private func label(_ usage: ModuleCenter.Usage) -> some View {
+        Text(Self.text(usage))
+            .font(Theme.caption).foregroundStyle(Theme.textTertiary)
+            .accessibilityIdentifier("module-center-usage-" + id)
     }
     static func memory(_ bytes:UInt64)->String {ByteCountFormatter.string(fromByteCount:Int64(clamping:bytes),countStyle:.memory)}
     static func text(_ usage:ModuleCenter.Usage)->String {

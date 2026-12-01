@@ -17,32 +17,30 @@ struct SensorsPage: View {
     var body: some View {
         WindowPage(title: tr("Sensors"), subtitle: Sampler.machineName) {
             if let s = monitor.snapshot {
-                hero(s)
+                let temperatures = TemperatureSections(s.temperatures, query: search, hottestFirst: hottestFirst)
+                let power = s.power.filter { matches($0, category: tr("Power")) }
+                let voltages = s.voltages.filter { matches($0, category: tr("Voltage")) }
+                let currents = s.currents.filter { matches($0, category: tr("Current")) }
+                let showBattery = s.battery != nil && BatteryDetails.matches(query: search)
+                hero(temperatures)
                 controls
-                if let battery = s.battery, BatteryDetails.matches(query: search) {
+                if let battery = s.battery, showBattery {
                     BatteryDetails(battery: battery, fahrenheit: fahrenheit)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: Theme.Space.l, alignment: .top)], alignment: .leading,
                           spacing: Theme.Space.l) {
                     ForEach(SensorGroup.allCases, id: \.self) { g in
-                        let matched = s.temperatures.filter { $0.group == g && matches($0) }
-                        // Hottest first while looking for what runs hot; the hardware order otherwise.
-                        let rows = hottestFirst ? matched.sorted { $0.value > $1.value } : matched
-                        if !rows.isEmpty {
-                            let hot = rows.map(\.value).max()
+                        if let rows = temperatures.matches[g] {
+                            let hot = rows.lazy.map(\.value).filter(\.isFinite).max()
                             section(groupName(g), headline: tempText(hot, fahrenheit: fahrenheit), color: heatColor(hot),
                                     rows: rows.map { ($0.name, $0.key, tempText($0.value, fahrenheit: fahrenheit), heatColor($0.value)) })
                         }
                     }
-                    electrical(tr("Power"), s.power, "%.2f W")
-                    electrical(tr("Voltage"), s.voltages, "%.3f V")
-                    electrical(tr("Current"), s.currents, "%.3f A")
+                    electrical(tr("Power"), power, "%.2f W")
+                    electrical(tr("Voltage"), voltages, "%.3f V")
+                    electrical(tr("Current"), currents, "%.3f A")
                 }
-                if !s.temperatures.contains(where: matches)
-                    && !s.power.contains(where: { matches($0, category: tr("Power")) })
-                    && !s.voltages.contains(where: { matches($0, category: tr("Voltage")) })
-                    && !s.currents.contains(where: { matches($0, category: tr("Current")) })
-                    && !(s.battery != nil && BatteryDetails.matches(query: search)) {
+                if temperatures.matches.isEmpty && power.isEmpty && voltages.isEmpty && currents.isEmpty && !showBattery {
                     InspectorPanel { EmptyState(symbol: "magnifyingglass", title: tr("No matching sensors")) }
                 }
             } else {
@@ -56,10 +54,10 @@ struct SensorsPage: View {
     }
 
     /// The hottest sensor in large type, then the hottest reading of each group beside it.
-    func hero(_ s: Snapshot) -> some View {
-        let hottest = s.temperatures.filter { $0.value.isFinite }.max { $0.value < $1.value }
-        let groups: [(String, Double)] = SensorGroup.allCases.compactMap { g in
-            s.temperatures.filter { $0.group == g && $0.value.isFinite }.map(\.value).max().map { (groupName(g), $0) }
+    func hero(_ temperatures: TemperatureSections) -> some View {
+        let hottest = temperatures.hottest
+        let groups = SensorGroup.allCases.compactMap { group in
+            temperatures.peaks[group].map { (groupName(group), $0) }
         }
         return InspectorPanel {
             HStack(alignment: .center, spacing: Theme.Space.xl) {
@@ -110,14 +108,11 @@ struct SensorsPage: View {
         }
     }
 
-    func matches(_ reading: Reading) -> Bool { matches(reading, category: nil) }
-
     func matches(_ reading: Reading, category: String?) -> Bool {
         SensorSearch.matches(reading, query: search, category: category)
     }
 
     @ViewBuilder func electrical(_ title: String, _ rows: [Reading], _ f: String) -> some View {
-        let rows = rows.filter { matches($0, category: title) }
         if !rows.isEmpty {
             section(title, headline: nil, color: Theme.textPrimary,
                     rows: rows.map { ($0.name, $0.key, String(format: f, $0.value), Theme.textPrimary) })
@@ -149,6 +144,37 @@ struct SensorsPage: View {
                     .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.s)
                     .accessibilityElement(children: .combine)
                 }
+            }
+        }
+    }
+}
+
+/// Builds both the unfiltered summary and the visible temperature sections from one sample.
+struct TemperatureSections {
+    private(set) var hottest: Reading?
+    private(set) var peaks: [SensorGroup: Double] = [:]
+    private(set) var matches: [SensorGroup: [Reading]] = [:]
+
+    init(_ readings: [Reading], query: String, hottestFirst: Bool) {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        for reading in readings {
+            if reading.value.isFinite {
+                if reading.value > (hottest?.value ?? -.infinity) { hottest = reading }
+                peaks[reading.group] = max(peaks[reading.group] ?? -.infinity, reading.value)
+            }
+            if query.isEmpty || SensorSearch.matches(reading, query: query) {
+                matches[reading.group, default: []].append(reading)
+            }
+        }
+        for group in Array(matches.keys) {
+            matches[group]?.sort { lhs, rhs in
+                if hottestFirst {
+                    let left = lhs.value.isFinite ? lhs.value : -.infinity
+                    let right = rhs.value.isFinite ? rhs.value : -.infinity
+                    if left != right { return left > right }
+                }
+                let order = lhs.name.localizedStandardCompare(rhs.name)
+                return order == .orderedSame ? lhs.key < rhs.key : order == .orderedAscending
             }
         }
     }

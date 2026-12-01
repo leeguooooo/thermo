@@ -99,16 +99,17 @@ struct HeatTimeline: View {
 
     var domain: ClosedRange<Date> { now.addingTimeInterval(-TimelineEvents.window)...now }
     func temperature(_ c: Double) -> Double { fahrenheit ? c * 9 / 5 + 32 : c }
-    var temperatureDomain: ClosedRange<Double> {
+    func temperatureDomain(for history: [HistoryPoint]) -> ClosedRange<Double> {
         let values = history.flatMap { [$0.cpu, $0.gpu].compactMap { $0 } }.filter(\.isFinite)
         return temperature(min(30, (values.min() ?? 30) - 5))...temperature(max(100, (values.max() ?? 100) + 5))
     }
-    var loadTop: Double { max(2, (history.compactMap(\.load).filter(\.isFinite).max() ?? 0) * 1.15) }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let window = domain
+        let visible = history.filter { window.contains($0.time) }
+        let loadTop = max(2, (visible.compactMap(\.load).filter(\.isFinite).max() ?? 0) * 1.15)
+        return VStack(alignment: .leading, spacing: 4) {
             Chart {
-                ForEach(history) { p in
+                ForEach(visible) { p in
                     if let c = p.cpu, c.isFinite {
                         LineMark(x: .value("Time", p.time), y: .value("°", temperature(c)), series: .value("Sensor", "CPU"))
                             .foregroundStyle(by: .value("Sensor", "CPU")).interpolationMethod(.monotone)
@@ -127,14 +128,14 @@ struct HeatTimeline: View {
                 }
             }
             .chartXScale(domain: domain)
-            .chartYScale(domain: temperatureDomain)
+            .chartYScale(domain: temperatureDomain(for: visible))
             .chartYAxis { AxisMarks(values: .automatic(desiredCount: 4)) { v in AxisGridLine().foregroundStyle(Theme.hairline); AxisValueLabel { axisLabel(v.as(Double.self)) } } }
             .chartXAxis(.hidden)
             .chartYAxisLabel(fahrenheit ? "°F" : "°C")
             .chartLegend(position: .top, alignment: .trailing)
             .chartForegroundStyleScale(["CPU": Theme.caution, "GPU": Color(red: 1.0, green: 0.45, blue: 0.62)])
             .chartOverlay { _ in
-                if !history.contains(where: { $0.cpu?.isFinite == true || $0.gpu?.isFinite == true }) {
+                if !visible.contains(where: { $0.cpu?.isFinite == true || $0.gpu?.isFinite == true }) {
                     Text(tr("Waiting for temperature readings…")).font(Theme.caption).foregroundStyle(Theme.textTertiary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -143,7 +144,7 @@ struct HeatTimeline: View {
             .accessibilityLabel(tr("Temperature, last 15 minutes"))
 
             Chart {
-                ForEach(history) { p in
+                ForEach(visible) { p in
                     if let l = p.load, l.isFinite {
                         AreaMark(x: .value("Time", p.time), y: .value("Load", min(l, loadTop)))
                             .foregroundStyle(LinearGradient(colors: [Theme.accent.opacity(0.35), Theme.accent.opacity(0.02)], startPoint: .top, endPoint: .bottom))

@@ -17,7 +17,10 @@ enum FanControlPresentation {
         Set(policies.keys).union(pending.keys).union(state?.referencedFanIDs ?? [])
             .subtracting((readings ?? []).map(\.id)).sorted()
     }
-    static func rpm(_ value: Double?) -> String { value.map { String(format: "%.0f", $0) } ?? tr("unknown") }
+    static func rpm(_ value: Double?) -> String {
+        guard let value, value.isFinite, value >= 0 else { return tr("unknown") }
+        return String(format: "%.0f", value)
+    }
     /// `speedSummary` and the cards use the reported speed, not the raw one: see `FanReading.reportedRPM`.
     static func speedSummary(_ fans: [FanReading], stopped: Set<Int> = []) -> String? {
         guard !fans.isEmpty else { return nil }
@@ -57,7 +60,7 @@ extension FanReading {
     /// `stopped` holds fans whose 0 has persisted (see `Monitor.stoppedFans`): Apple silicon fans
     /// do stop below their spinning minimum, so a lasting 0 is a real reading.
     func reportedRPM(stopped: Set<Int>) -> Double? {
-        guard let rpm else { return nil }
+        guard let rpm, rpm.isFinite, rpm >= 0 else { return nil }
         if rpm == 0, let min, min > 0, !stopped.contains(id) { return nil }
         return rpm
     }

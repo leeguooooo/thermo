@@ -1,3 +1,4 @@
+import SystemServicesAPI
 import XCTest
 import ThermoL10n
 @testable import CleanKit
@@ -26,6 +27,17 @@ final class OverviewSourceTests: XCTestCase {
         L10n.override = .simplifiedChinese
         let zh = OverviewPage.sourceText(p)
         for value in ["thermo", "Claude Code", "swift-build", "swift-test", "1.8"] { XCTAssertTrue(zh?.contains(value) == true) }
+    }
+
+    @MainActor func testFiveMinuteTrendUsesARecentComparisonAcrossValidReadings() {
+        let now = Date()
+        func sample(_ age: Double, _ cpu: Double?) -> HistoryPoint {
+            .init(time: now.addingTimeInterval(-age), cpu: cpu, gpu: nil, fans: [], power: nil)
+        }
+        XCTAssertNil(OverviewPage.trend(history: [sample(850, 25), sample(0, 75)], now: now, fahrenheit: false))
+        XCTAssertNil(OverviewPage.trend(history: [sample(300, 25), sample(30, 75)], now: now, fahrenheit: false))
+        let readings = [sample(305, 48), sample(300, nil), sample(298, 70), sample(0, 65)]
+        XCTAssertEqual(OverviewPage.trend(history: readings, now: now, fahrenheit: false)?.rising, false)
     }
 
     func testWithoutAnOwnerTheProjectAloneIsNamed() {

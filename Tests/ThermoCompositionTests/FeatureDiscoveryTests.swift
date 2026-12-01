@@ -16,6 +16,18 @@ import XCTest
         let service=FeatureDiscoveryService(center:center,defaults:defaults,catalog:ShellNativeCatalog.catalog)
         try body(service,center,defaults,{starts})
     }
+    func testFeatureCenterMatchesAcrossLocalizedEntryAndModuleID() {
+        let language = L10n.override
+        L10n.override = .simplifiedChinese
+        defer { L10n.override = language }
+        let performance = BuiltinModuleManifests.performance
+        let terms = FeatureCatalogSearch.terms("  PERFORMANCE   风扇 ")
+        XCTAssertTrue(FeatureCatalogSearch.matches(performance, terms: terms, builtin: true))
+        XCTAssertTrue(FeatureCatalogSearch.matches(performance, terms: FeatureCatalogSearch.terms("ＣＰＵ usage"), builtin: true))
+        XCTAssertFalse(FeatureCatalogSearch.matches(BuiltinModuleManifests.capture, terms: terms, builtin: true))
+        XCTAssertTrue(FeatureCatalogSearch.matches(performance, terms: [], builtin: true))
+    }
+
     func testChineseRecordingIntentUsesMetadataAndRequiresReviewedEnable() throws {
         let language=L10n.override;L10n.override = .simplifiedChinese;defer{L10n.override=language}
         try withService{service,center,_,starts in

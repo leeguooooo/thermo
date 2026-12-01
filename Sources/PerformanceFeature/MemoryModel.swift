@@ -28,6 +28,7 @@ final class MemoryModel: ObservableObject {
     private let samplingAllowed: @MainActor () -> Bool
     private var sampling = false
     private var dayLoaded = Date.distantPast
+    private var historyLoaded = Date.distantPast
     private var dayTask:Task<Void,Never>?
     private var generation = UUID()
     private var cancellation: ScanCancellation?
@@ -65,6 +66,7 @@ final class MemoryModel: ObservableObject {
     func start() {
         guard samplingAllowed(), timer == nil else { return }
         generation = UUID()
+        historyLoaded = .distantPast
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.sample() }
         }
@@ -77,6 +79,7 @@ final class MemoryModel: ObservableObject {
         guard timer == nil, !sampleInFlight else { return }
         activity = nil; breakdown = nil; programs = []; suspects = []; day = []; programReadings = []
         liveReadings = []; historyReadings = []; sampled = nil; inventoryAvailable = false
+        dayLoaded = .distantPast
     }
 
     func sample() {
@@ -86,6 +89,7 @@ final class MemoryModel: ObservableObject {
         let cancellation = ScanCancellation()
         self.cancellation = cancellation
         let read = self.read, readHistory = self.readHistory
+        let reloadHistory = Date().timeIntervalSince(historyLoaded) >= 60
         if Date().timeIntervalSince(dayLoaded) >= 60 { loadDay() }
         Task.detached(priority: .userInitiated) {
             let reading = read(cancellation)
@@ -94,12 +98,21 @@ final class MemoryModel: ObservableObject {
             let published = await MainActor.run {
                 guard self.generation == token, !cancellation.isCancelled else { return false }
                 // App action identity is captured for each original context, never for merged groups.
-                let applications = NSWorkspace.shared.runningApplications
+                let paths = Set(inventory.programs.flatMap { $0.contexts.compactMap(\.app) })
+                var runningPIDs: [String: pid_t] = [:]
+                if !paths.isEmpty {
+                    for app in NSWorkspace.shared.runningApplications {
+                        if let path = app.bundleURL?.standardizedFileURL.path, paths.contains(path), runningPIDs[path] == nil {
+                            runningPIDs[path] = app.processIdentifier
+                        }
+                    }
+                }
+                let identities = runningPIDs.compactMapValues(ProcessTable.identity)
                 let programs = inventory.programs.map { program in
                     let contexts = program.contexts.map { h -> MachinePulse.Hog in
                         var h = h
-                        if let path = h.app, let app = applications.first(where: { $0.bundleURL?.standardizedFileURL.path == path }) {
-                            h.applicationIdentity = ProcessTable.identity(app.processIdentifier)
+                        if let path = h.app, runningPIDs[path] != nil {
+                            h.applicationIdentity = identities[path]
                         }
                         return h
                     }
@@ -121,7 +134,7 @@ final class MemoryModel: ObservableObject {
                 self.breakdown = b
                 return true
             }
-            let history = published && !cancellation.isCancelled ? readHistory(cancellation) : nil
+            let history = published && reloadHistory && !cancellation.isCancelled ? readHistory(cancellation) : nil
             await MainActor.run {
                 self.sampling = false
                 self.cancellation = nil
@@ -131,6 +144,7 @@ final class MemoryModel: ObservableObject {
                     return
                 }
                 if let history {
+                    self.historyLoaded = Date()
                     self.historyReadings = reading.history + history
                     self.updateHistory(programs: self.programs.map(\.historyEntry), now: inventory.sampled)
                 }

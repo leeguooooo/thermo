@@ -1103,6 +1103,8 @@ let zhHans: [String: String] = [
     "Curve temperatures use °C. RPM is limited to this fan’s range.": "曲线温度使用摄氏度，转速限制在这个风扇的范围内。",
     "Review the commands before applying these fixes.": "应用修复前，请检查将要执行的命令。",
     "load per core": "每核负载",
+    "Search installed features": "搜索已安装的功能",
+    "Wait for the file export to finish.": "请等待文件导出完成。",
     "No matching items": "没有匹配的项目",
     "Select %1$@": "选择%1$@",
     "Not selected": "未选中",

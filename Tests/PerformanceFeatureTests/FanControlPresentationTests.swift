@@ -33,6 +33,15 @@ final class FanControlPresentationTests: XCTestCase {
         XCTAssertEqual(FanControlPresentation.speedSummary([known]), tr("%1$@ rpm", "2000"))
         XCTAssertEqual(FanControlPresentation.speedSummary([unknown, known]), "≥ " + tr("%1$@ rpm", "2000"))
     }
+    func testInvalidSpeedsStayUnknownInFanCardsAndMenuSummaries() {
+        for invalid in [Double.nan, .infinity, -1] {
+            let fan = FanReading(id: 0, name: "Fixture", rpm: invalid, min: 0, max: 5000, target: nil, manual: false)
+            XCTAssertNil(fan.reportedRPM)
+            XCTAssertNil(FanControlPresentation.speedSummary([fan]))
+            XCTAssertEqual(FanControlPresentation.rpm(invalid), tr("unknown"))
+        }
+    }
+
     func testZeroBelowTheFanMinimumIsNotAReadingYet() {
         // The SMC answers 0 rpm until its first real poll; a fan with a 1200 rpm floor cannot be at 0.
         let unread = FanReading(id: 0, name: "Left", rpm: 0, min: 1200, max: 6000, target: nil, manual: false)

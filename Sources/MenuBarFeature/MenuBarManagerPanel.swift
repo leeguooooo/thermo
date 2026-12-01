@@ -37,11 +37,11 @@ import UniformTypeIdentifiers
 struct MenuBarManagerView: View {
     @ObservedObject var model: MenuBarManager
     @State private var query = ""
-    private var filtered: [ManagedMenuBarApp] {
-        model.apps.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query) }
-    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let apps = model.apps.filter { term.isEmpty || $0.name.localizedCaseInsensitiveContains(term) || $0.id.localizedCaseInsensitiveContains(term) }
+        let groups = Dictionary(grouping: apps, by: { model.sections[$0.id] })
+        return VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Label(tr("Manage menu bar"), systemImage: "menubar.rectangle").font(Theme.pageTitle)
                 Spacer()
@@ -100,14 +100,14 @@ struct MenuBarManagerView: View {
             }
             MenuBarShortcutControls(shortcuts: model.shortcuts, available: model.canEdit, acceptsWork:{[weak model] in model?.featureOn == true})
             HStack {
-                TextField(tr("Search menu bar apps"), text: $query).textFieldStyle(.roundedBorder)
+                SearchField(text: $query, prompt: tr("Search menu bar apps"))
                 if model.loading { ProgressView().controlSize(.small) }
                 Button(tr("Refresh")) { model.refresh() }.disabled(model.loading)
             }
             HStack(alignment: .top, spacing: 12) {
                 ForEach(MenuBarSection.allCases, id: \.self) { section in
                     MenuBarDropColumn(model: model, section: section,
-                                      apps: filtered.filter { model.sections[$0.id] == section })
+                                      apps: groups[section] ?? [], searching: !term.isEmpty)
                 }
             }
             Text(tr("Clock, Control Center and other Apple system items are managed by macOS. App icons shown here are not live menu bar previews."))
@@ -159,6 +159,7 @@ private struct MenuBarDropColumn: View {
     @ObservedObject var model: MenuBarManager
     let section: MenuBarSection
     let apps: [ManagedMenuBarApp]
+    let searching: Bool
     @State private var targeted = false
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -171,7 +172,7 @@ private struct MenuBarDropColumn: View {
                 LazyVStack(spacing: 8) {
                     ForEach(apps) { app in MenuBarDragCard(model: model, app: app) }
                     if apps.isEmpty {
-                        Text(tr("Drop apps here")).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                        Text(searching ? tr("No matching items") : tr("Drop apps here")).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
                             .frame(maxWidth: .infinity, minHeight: 100)
                     }
                 }

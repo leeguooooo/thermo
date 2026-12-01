@@ -1,4 +1,6 @@
 import ModuleKernelCore
+import NativeFeatureAPI
+import ToolsControlAPI
 import ThermoUI
 import AppKit
 import ExtensionKit
@@ -158,7 +160,8 @@ import ThermoL10n
     }
 
     /// Every module with its switch, built-in features first.
-    var switches: [(manifest: ModuleManifest, enabled: Bool, builtin: Bool)] {
+    typealias FeatureSwitch = (manifest: ModuleManifest, enabled: Bool, builtin: Bool)
+    var switches: [FeatureSwitch] {
         NativeModules.all.map { ($0, isOn($0.id), true) } + visibleStatuses.map { ($0.manifest, $0.enabled, false) }
             + marketModules.map { ($0, isOn($0.id), false) }
             + declarative.manifests.filter { described in !marketModules.contains { $0.id == described.id } }.map { ($0, isOn($0.id), false) }
@@ -181,8 +184,8 @@ import ThermoL10n
         NativeModules.all.filter { isOn($0.id) } + visibleStatuses.filter(\.enabled).map(\.manifest) + declarative.manifests.filter { isOn($0.id) }
     }
     var navigationConflicts: [ModuleNavigation.Conflict] { ModuleNavigation.conflicts(activeManifests) }
-    func navigationIssue(_ id: String) -> String? {
-        guard let conflict = navigationConflicts.first(where: { $0.module == id }) else { return nil }
+    func navigationIssue(_ id: String, conflicts: [ModuleNavigation.Conflict]? = nil) -> String? {
+        guard let conflict = (conflicts ?? navigationConflicts).first(where: { $0.module == id }) else { return nil }
         guard let owner = conflict.owner else {
             return tr("Command-%1$@ belongs to Thermo's built-in navigation.", conflict.key)
         }
@@ -358,10 +361,14 @@ struct ModuleSceneView: NSViewControllerRepresentable {
 /// One switch and declared-access disclosure per module; never opens its feature model.
 struct ModuleSwitches: View {
     @ObservedObject var center: ModuleCenter
+    let switches: [ModuleCenter.FeatureSwitch]
+    @State private var showingMenu: NativeUIEntryRef?
     @State private var activity: ModuleManifest?
     @State private var expanded=Set<String>()
     var body: some View {
-        ForEach(Array(center.switches.enumerated()), id: \.element.manifest.id) { index, status in
+        let pages = Dictionary(grouping: center.rootPages, by: { $0.module.id })
+        let conflicts = center.navigationConflicts
+        ForEach(Array(switches.enumerated()), id: \.element.manifest.id) { index, status in
             if index > 0 { InspectorDivider(inset: 46) }
             VStack(alignment:.leading,spacing:0){
             HStack(spacing: Theme.Space.m) {
@@ -372,16 +379,21 @@ struct ModuleSwitches: View {
                     if !status.manifest.summary.isEmpty {
                         Text(status.builtin ? tr(status.manifest.summary) : status.manifest.localized(L10n.current.rawValue).summary).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
                     }
-                    if let issue = center.switchIssues[status.manifest.id] ?? center.navigationIssue(status.manifest.id) {
+                    if let issue = center.switchIssues[status.manifest.id] ?? center.navigationIssue(status.manifest.id, conflicts: conflicts) {
                         Text(issue).font(Theme.secondary).foregroundStyle(Theme.caution)
                     }
                     if center.changing.contains(status.manifest.id) {
                         Text(tr("stopping…")).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
                     } else {
-                        ModuleUsageLine(center: center, id: status.manifest.id, builtin: status.builtin)
+                        ModuleUsageLine(center: center, id: status.manifest.id, builtin: status.builtin, enabled: status.enabled)
                     }
                 }
                 Spacer()
+                if status.enabled {
+                    launchControl(for: status.manifest.id, pages: pages[status.manifest.id] ?? [])
+                        .controlSize(.small)
+                        .accessibilityIdentifier("module-center-open-" + status.manifest.id)
+                }
                 Button(tr("Access records")){activity=status.manifest.localized(L10n.current.rawValue)}
                     .buttonStyle(PillButtonStyle()).controlSize(.small).fixedSize()
                     .accessibilityLabel(tr("Access records for %1$@",status.builtin ? tr(status.manifest.name):status.manifest.localized(L10n.current.rawValue).name))
@@ -404,6 +416,43 @@ struct ModuleSwitches: View {
             ModuleActivityView(manifest: target.manifest) { activity = nil }
         }
     }
+    @ViewBuilder
+    private func launchControl(for id: String, pages: [ModuleCenter.NavigationPage]) -> some View {
+        if let first = pages.first {
+            if pages.count == 1 {
+                Button(tr("Open")) { MainWindow.show(first.target) }.buttonStyle(PillButtonStyle())
+            } else {
+                Menu {
+                    ForEach(pages) { page in
+                        Button(page.title) { MainWindow.show(page.target) }
+                    }
+                } label: {
+                    Text(tr("Open"))
+                } primaryAction: {
+                    MainWindow.show(first.target)
+                }
+                .fixedSize()
+            }
+        } else if let tool = ShellTool.owning(id) {
+            Button(tr("Open")) { MainWindow.show(tool: tool) }.buttonStyle(PillButtonStyle())
+        } else if let entry = ShellNativeCatalog.catalog.menuEntries.first(where: { $0.ref.module == id }) {
+            Button(tr("Open")) {
+                if entry.hasContent {
+                    showingMenu = entry.ref
+                } else {
+                    ShellState.shared.nativeFeatures.activate(entry.ref)
+                }
+            }
+            .buttonStyle(PillButtonStyle())
+            .popover(isPresented: Binding(get: { showingMenu == entry.ref }, set: { if !$0 { showingMenu = nil } })) {
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    NativeFeatureMenuView(ref: entry.ref, placement: .popover, onSelect: { showingMenu = nil })
+                }
+                .padding()
+            }
+        }
+    }
+
 }
 
 private struct ActivityTarget: Identifiable {

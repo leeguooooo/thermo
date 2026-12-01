@@ -19,18 +19,13 @@ import ThermoL10n
         set {defaults.set(newValue,forKey:Self.suggestionsKey)}
     }
     func matches(_ query:String)->[FeatureDiscoveryItem] {
-        let terms=Self.normalized(query).split(whereSeparator:{$0.isWhitespace}).map(String.init)
+        let terms = FeatureCatalogSearch.terms(query)
         guard terms.joined().count>=2 else{return []}
         return center.switches.compactMap { status in
             guard !status.enabled else{return nil}
-            let manifest=status.manifest.localized(L10n.current.rawValue)
-            let words=Self.normalized(([status.manifest.name,status.manifest.summary]+([manifest.name,manifest.summary]+manifest.entries.map(\.title)).map{tr($0)}).joined(separator:" "))
-            guard terms.allSatisfy(words.contains) else{return nil}
+            guard FeatureCatalogSearch.matches(status.manifest, terms: terms, builtin: status.builtin) else { return nil }
             return item(status.manifest,builtin:status.builtin)
         }
-    }
-    private static func normalized(_ text:String)->String {
-        text.folding(options:[.caseInsensitive,.diacriticInsensitive,.widthInsensitive],locale:Locale(identifier:"en_US_POSIX"))
     }
     private func item(_ original:ModuleManifest,builtin:Bool)->FeatureDiscoveryItem {
         let manifest=original.localized(L10n.current.rawValue)
@@ -59,5 +54,24 @@ import ThermoL10n
         guard seen.insert(id).inserted else{return nil}
         defaults.set(seen.sorted(),forKey:Self.seenKey)
         return item(status.manifest,builtin:status.builtin)
+    }
+}
+
+enum FeatureCatalogSearch {
+    static func terms(_ query: String) -> [String] {
+        normalized(query).split(whereSeparator: \.isWhitespace).map(String.init)
+    }
+
+    static func matches(_ manifest: ModuleManifest, terms: [String], builtin: Bool) -> Bool {
+        guard !terms.isEmpty else { return true }
+        let localized = manifest.localized(L10n.current.rawValue)
+        let displayed = [localized.name, localized.summary] + localized.entries.map(\.title)
+        let original = [manifest.id, manifest.name, manifest.summary] + manifest.entries.map(\.title)
+        let words = normalized((original + (builtin ? displayed.map { tr($0) } : displayed)).joined(separator: " "))
+        return terms.allSatisfy(words.contains)
+    }
+
+    private static func normalized(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
     }
 }

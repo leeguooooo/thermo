@@ -56,7 +56,7 @@ struct OverviewPage: View {
                         Text("CPU \(tempText(s.cpu, fahrenheit: fahrenheit)) · GPU \(tempText(s.gpu, fahrenheit: fahrenheit))")
                             .font(Theme.secondary.monospacedDigit()).foregroundStyle(Theme.textSecondary)
                     }
-                    if let change = trend(now: now) {
+                    if let change = Self.trend(history: monitor.history, now: now, fahrenheit: fahrenheit) {
                         Label(change.text, systemImage: change.rising ? "arrow.up.right" : "arrow.down.right")
                             .font(Theme.caption.monospacedDigit())
                             .foregroundStyle(change.rising ? Theme.caution : Theme.good)
@@ -76,11 +76,15 @@ struct OverviewPage: View {
     }
 
     /// The hottest reading now against five minutes ago; nil while there is not enough history.
-    func trend(now: Date) -> (text: String, rising: Bool)? {
+    static func trend(history: [HistoryPoint], now: Date, fahrenheit: Bool) -> (text: String, rising: Bool)? {
         func hottest(_ p: HistoryPoint) -> Double? { [p.cpu, p.gpu].compactMap { $0 }.filter(\.isFinite).max() }
-        let history = monitor.history
-        guard let last = history.last, let latest = hottest(last),
-              let earlier = history.last(where: { now.timeIntervalSince($0.time) >= 300 }).flatMap(hottest) else { return nil }
+        guard let last = history.last, (0...15).contains(now.timeIntervalSince(last.time)),
+              let latest = hottest(last) else { return nil }
+        let target = now.addingTimeInterval(-300)
+        let nearby = history.reversed().prefix { $0.time >= target.addingTimeInterval(-15) }
+        guard let earlier = nearby.filter({ abs($0.time.timeIntervalSince(target)) <= 15 && hottest($0) != nil })
+            .min(by: { abs($0.time.timeIntervalSince(target)) < abs($1.time.timeIntervalSince(target)) })
+            .flatMap(hottest) else { return nil }
         let delta = latest - earlier
         guard abs(delta) >= 2 else { return nil }
         let degrees = (fahrenheit ? delta * 9 / 5 : delta)
@@ -246,8 +250,11 @@ struct OverviewPage: View {
         let stopped = monitor.stoppedFans
         let top = fans.filter { $0.reportedRPM(stopped: stopped) != nil }.max { ($0.reportedRPM(stopped: stopped) ?? 0) < ($1.reportedRPM(stopped: stopped) ?? 0) }
         let hot = (s?.hottest ?? 0) >= 85
-        let lagging = hot && fans.contains { $0.manual == false } && (fans.compactMap(\.load).max() ?? 1) < 0.6
-        let state: LinkState = monitor.sampledFans == nil ? .unknown : fans.isEmpty || fans.contains { $0.manual == nil || $0.rpm == nil || $0.validRange == nil } ? .unknown : lagging ? .alert : .normal
+        let verified = !fans.isEmpty && fans.allSatisfy {
+            $0.manual != nil && $0.reportedRPM(stopped: stopped) != nil && $0.validRange != nil
+        }
+        let lagging = verified && hot && fans.contains { $0.manual == false } && (fans.compactMap(\.load).max() ?? 1) < 0.6
+        let state: LinkState = !verified ? .unknown : lagging ? .alert : .normal
         let mode = fans.contains { $0.manual == nil } ? tr("unknown") : fans.contains { $0.manual == true } ? tr("manual") : tr("auto")
         let detail: String? = monitor.sampledFans == nil ? monitor.fanEmptyMessage : fans.isEmpty ? tr("No fans")
             : lagging ? tr("Hot, but the fans are not at full speed")

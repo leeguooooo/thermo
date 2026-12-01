@@ -262,6 +262,8 @@ struct ComputePage: View {
     // MARK: Programs
 
     var programsSection: some View {
+        let programs = self.programs
+        let previewIDs = snapshotOpen(in: programs)
         let list = showAll || !search.isEmpty ? programs : Array(programs.prefix(30))
         let top = max(100, programs.compactMap(value).max() ?? 100)
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
@@ -292,7 +294,7 @@ struct ComputePage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, program in
                         if i > 0 { InspectorDivider(inset: Theme.Space.l) }
-                        programRow(program, top: top)
+                        programRow(program, top: top, previewOpen: previewIDs.contains(program.id), previewHovered: previewIDs.first == program.id)
                     }
                     if !showAll && search.isEmpty && programs.count > 30 {
                         InspectorDivider(inset: 0)
@@ -315,8 +317,8 @@ struct ComputePage: View {
         }
     }
 
-    func programRow(_ program: ComputeProgram, top: Double) -> some View {
-        let open = expanded.contains(program.id) || snapshotOpen.contains(program.id)
+    func programRow(_ program: ComputeProgram, top: Double, previewOpen: Bool, previewHovered: Bool) -> some View {
+        let open = expanded.contains(program.id) || previewOpen
         let v = value(program)
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
             HStack(spacing: Theme.Space.m) {
@@ -347,7 +349,7 @@ struct ComputePage: View {
                     // Which processes the figure covers is a detail; on every row it was noise.
                     .help(gpu ? tr("%1$@ reporting processes", String(program.gpuReportingProcesses)) : "")
                     .frame(width: 64, alignment: .trailing)
-                stopButton(program.quittable ? ComputeStopTarget(program) : nil, visible: hovered == program.id || snapshotOpen.first == program.id)
+                stopButton(program.quittable ? ComputeStopTarget(program) : nil, visible: hovered == program.id || previewHovered)
             }
             .contentShape(Rectangle())
             .onTapGesture { toggle(program.id) }
@@ -383,7 +385,7 @@ struct ComputePage: View {
                             Spacer(minLength: Theme.Space.s)
                             Text(percent(gpu ? process.gpu : process.cpu)).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
                             stopButton(program.processes.count > 1 && process.quittable == true ? ComputeStopTarget(process, in: program) : nil,
-                                       visible: hovered == key || snapshotOpen.first == program.id, small: true)
+                                       visible: hovered == key || previewHovered, small: true)
                         }
                         .frame(minHeight: 20)
                         .contentShape(Rectangle())
@@ -430,9 +432,9 @@ struct ComputePage: View {
 
     /// `--expand-rows N` (offscreen snapshots only): open the first N multi-process programs and show the
     /// first one's stop buttons as if hovered. Computed, because snapshots render without lifecycle events.
-    var snapshotOpen: [String] {
+    private func snapshotOpen(in programs: [ComputeProgram]) -> [String] {
         let args = CommandLine.arguments
-        guard let i = args.firstIndex(of: "--expand-rows"), i + 1 < args.count, let n = Int(args[i + 1]) else { return [] }
+        guard let i = args.firstIndex(of: "--expand-rows"), i + 1 < args.count, let n = Int(args[i + 1]), n > 0 else { return [] }
         return programs.filter { $0.processes.count > 1 }.prefix(n).map(\.id)
     }
 

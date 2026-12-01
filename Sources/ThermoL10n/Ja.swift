@@ -1,5 +1,7 @@
 // 日本語。本期只覆盖专注／休息计时和语言选择；其他键缺失时 tr() 回退英文。
 let ja: [String: String] = [
+    "Search installed features": "インストール済みの機能を検索",
+    "Wait for the file export to finish.": "ファイルの書き出しが完了するまでお待ちください。",
     "System": "システム",
     "Language": "言語",
     "Close": "閉じる",

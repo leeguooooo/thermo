@@ -41,22 +41,23 @@ enum MenuBarAppDiscovery {
         AXUIElementSetMessagingTimeout(root, 0.05)
         var found: [String: ManagedMenuBarApp] = [:]
         var queue: [(AXUIElement, Int)] = [(root, 0)]
-        var visited = 0
+        let limit = 256
+        var cursor = 0
         let deadline = ProcessInfo.processInfo.systemUptime + 2
-        while !queue.isEmpty && visited < 256 && ProcessInfo.processInfo.systemUptime < deadline {
-            let (element, depth) = queue.removeFirst()
-            visited += 1
+        while cursor < queue.count && ProcessInfo.processInfo.systemUptime < deadline {
+            let (element, depth) = queue[cursor]
+            cursor += 1
             var pid: pid_t = 0
             if AXUIElementGetPid(element, &pid) == .success, pid != agent.processIdentifier,
                let app = NSRunningApplication(processIdentifier: pid), let bundle = app.bundleIdentifier {
                 found[bundle] = ManagedMenuBarApp(id: bundle, name: app.localizedName ?? bundle)
                 continue
             }
-            guard depth < 7 else { continue }
+            guard depth < 7, queue.count < limit else { continue }
             var value: CFTypeRef?
             guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success,
                   let children = value as? [AXUIElement] else { continue }
-            for child in children.prefix(256 - visited) { queue.append((child, depth + 1)) }
+            for child in children.prefix(limit - queue.count) { queue.append((child, depth + 1)) }
         }
         return found.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -179,7 +180,7 @@ enum MenuBarAppDiscovery {
     }
 
     func assign(_ bundle: String, to section: MenuBarSection) {
-        guard canEdit, bundle != ownBundle, MenuBarSections.isAssignable(bundle) else { return }
+        guard canEdit, isAssignable(bundle), sections[bundle] != section else { return }
         var next = sections
         next.assign(bundle, to: section)
         do { try store.write(next); sections = next; apply(); updateAutoCollapse() }
