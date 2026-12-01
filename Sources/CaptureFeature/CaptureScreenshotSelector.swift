@@ -252,7 +252,7 @@ private final class RecognitionCard: NSView {
 @available(macOS 14, *)
 private final class SelectorView: NSView, NSTextFieldDelegate {
     private typealias G = CaptureSelectionGeometry
-    private enum Drag { case none, drawing(start: CGPoint), moving(grab: CGPoint, original: CGRect), resizing(CaptureSelectionHandle) }
+    private enum Drag { case none, drawing(start: CGPoint), moving(grab: CGPoint, original: CGRect), resizing(CaptureSelectionHandle, original: CGRect) }
 
     let frozen: CaptureScreenshotSelector.Frozen
     let purpose: CaptureScreenshotSelector.Purpose
@@ -433,7 +433,7 @@ private final class SelectorView: NSView, NSTextFieldDelegate {
         }
         if event.clickCount == 2, let selection, selection.contains(point) { confirmSelection(); return }
         if let selection {
-            if let handle = G.handle(at: point, of: selection) { drag = .resizing(handle); return }
+            if let handle = G.handle(at: point, of: selection) { drag = .resizing(handle, original: selection); return }
             if selection.contains(point) { drag = .moving(grab: point, original: selection); return }
         }
         drag = .drawing(start: point)
@@ -457,8 +457,8 @@ private final class SelectorView: NSView, NSTextFieldDelegate {
             selection = G.rect(from: start, to: point, in: bounds); hovered = nil
         case .moving(let grab, let original):
             selection = G.move(original, by: point.x - grab.x, point.y - grab.y, in: bounds)
-        case .resizing(let handle):
-            if let selection { self.selection = G.resize(selection, handle: handle, to: point, in: bounds) }
+        case .resizing(let handle, let original):
+            selection = G.resize(original, handle: handle, to: point, in: bounds)
         case .none: break
         }
         toolbar.isHidden = true
@@ -703,8 +703,8 @@ private final class SelectorView: NSView, NSTextFieldDelegate {
     }
 
     private func drawSizeLabel(for rect: CGRect) {
-        let size = G.pixelSize(rect, scale: scale)
-        let text = "\(size.width) × \(size.height)" as NSString
+        guard let crop = pixels(of: rect) else { return }
+        let text = "\(Int(crop.width)) × \(Int(crop.height))" as NSString
         let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.white]
         let textSize = text.size(withAttributes: attributes)
         var box = CGRect(x: rect.minX, y: rect.minY - textSize.height - 10, width: textSize.width + 12, height: textSize.height + 6)

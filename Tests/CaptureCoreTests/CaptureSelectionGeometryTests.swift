@@ -50,6 +50,8 @@ final class CaptureSelectionGeometryTests: XCTestCase {
         XCTAssertNil(G.pixelRect(CGRect(x: 10, y: 10, width: 0, height: 10), scale: 2, imageSize: image))
         XCTAssertNil(G.pixelRect(CGRect(x: 10, y: 10, width: 10, height: 10), scale: .nan, imageSize: image))
         XCTAssertEqual(G.pixelSize(CGRect(x: 0, y: 0, width: 100.4, height: 50), scale: 2).width, 201)
+        XCTAssertEqual(G.pixelSize(CGRect(x: 10.25, y: 20.25, width: 100, height: 50), scale: 2).width, 201)
+        XCTAssertNil(G.pixelRect(CGRect(x: 10.25, y: 20, width: 0, height: 10), scale: 2, imageSize: image))
     }
 
     /// Tools on the first line, outputs on their own line ending at the right edge.

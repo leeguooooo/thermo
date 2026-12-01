@@ -153,15 +153,18 @@ public enum SearchText {
 public enum SearchRanking {
     public struct Match: Sendable { public let tier: Int; public let quality: Int }
     public static func match(_ item: SearchItem, query: String) -> Match? {
-        let q = SearchText.normalized(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        match(item, normalizedQuery: SearchText.normalized(query.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+    private static func match(_ item: SearchItem, normalizedQuery q: String) -> Match? {
         guard !q.isEmpty else { return Match(tier: 0, quality: 0) }
         if let alias = item.alias, SearchText.normalized(alias) == q { return Match(tier: 100, quality: 0) }
         var best: Match?
-        let names = [item.name] + item.alternateNames + [SearchText.latin(item.name)]
+        var names = [item.name] + item.alternateNames
+        if !item.name.utf8.allSatisfy({ $0 < 128 }) { names.append(SearchText.latin(item.name)) }
         for name in names {
             let n = SearchText.normalized(name)
             let candidate: Match?
-            if n == q { candidate = Match(tier: 90, quality: 0) }
+            if n == q { return Match(tier: 90, quality: 0) }
             else if n.hasPrefix(q) { candidate = Match(tier: 80, quality: -n.count) }
             else if let range = n.range(of: q) { candidate = Match(tier: 65, quality: -n.distance(from: n.startIndex, to: range.lowerBound)) }
             else if let score = subsequence(q, in: n) { candidate = Match(tier: 50, quality: score) }
@@ -187,37 +190,32 @@ public enum SearchRanking {
         return best
     }
     public static func sorted(_ items: [SearchItem], query: String, limit: Int = 50, cancellation: SearchCancellation? = nil) -> [SearchItem] {
-        let empty = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let normalizedQuery = SearchText.normalized(query.trimmingCharacters(in: .whitespacesAndNewlines))
         let now = Date().timeIntervalSince1970
-        var matches: [(SearchItem, Match)] = []
+        var matches: [(item: SearchItem, match: Match, usage: Double, rank: Double)] = []
         for item in items {
             if cancellation?.isCancelled == true { return [] }
-            if let result = match(item, query: query) { matches.append((item, result)) }
-        }
-        func usage(_ item: SearchItem) -> Double {
-            min(18, log2(Double(item.visits) + 1) * 5) * pow(0.5, max(0, now - item.lastOpened) / (14 * 86400))
-        }
-        // Recent use may lift a looser match over a tighter one nobody opens ("设置" → 系统设置 over
-        // 设置助理), but by at most 18 points, so exact names (90) and aliases (100) always stay on top.
-        func rank(_ match: Match, _ item: SearchItem) -> Double {
-            empty || match.tier >= 90 ? Double(match.tier) : Double(match.tier) + usage(item)
+            guard let match = match(item, normalizedQuery: normalizedQuery) else { continue }
+            let usage = item.visits > 0
+                ? min(18, log2(Double(item.visits) + 1) * 5) * pow(0.5, max(0, now - item.lastOpened) / (14 * 86400))
+                : 0
+            // Keep exact names and aliases above even the most frequently opened prefix or initials.
+            let rank = normalizedQuery.isEmpty || match.tier >= 90 ? Double(match.tier) : min(89, Double(match.tier) + usage)
+            matches.append((item, match, usage, rank))
         }
         return matches.sorted { a, b in
-            if a.1.tier != b.1.tier {
-                let ar = rank(a.1, a.0), br = rank(b.1, b.0)
-                return ar != br ? ar > br : a.1.tier > b.1.tier
-            }
-            if a.0.favorite != b.0.favorite { return a.0.favorite }
-            let av = usage(a.0), bv = usage(b.0)
-            if !empty {
-                let aq = Double(a.1.quality) + av, bq = Double(b.1.quality) + bv
+            if a.rank != b.rank { return a.rank > b.rank }
+            if a.match.tier != b.match.tier { return a.match.tier > b.match.tier }
+            if a.item.favorite != b.item.favorite { return a.item.favorite }
+            if !normalizedQuery.isEmpty {
+                let aq = Double(a.match.quality) + a.usage, bq = Double(b.match.quality) + b.usage
                 if aq != bq { return aq > bq }
             }
-            if av != bv { return av > bv }
-            if a.0.kind != b.0.kind, a.0.kind == .application || b.0.kind == .application { return a.0.kind == .application }
-            let order = a.0.name.localizedStandardCompare(b.0.name)
-            return order == .orderedSame ? a.0.path < b.0.path : order == .orderedAscending
-        }.prefix(max(0, limit)).map(\.0)
+            if a.usage != b.usage { return a.usage > b.usage }
+            if a.item.kind != b.item.kind, a.item.kind == .application || b.item.kind == .application { return a.item.kind == .application }
+            let order = a.item.name.localizedStandardCompare(b.item.name)
+            return order == .orderedSame ? a.item.path < b.item.path : order == .orderedAscending
+        }.prefix(max(0, limit)).map(\.item)
     }
     private static func subsequence(_ query: String, in name: String) -> Int? {
         let q = Array(query), n = Array(name)

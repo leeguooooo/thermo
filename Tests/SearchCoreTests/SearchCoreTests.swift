@@ -24,6 +24,16 @@ final class SearchCoreTests: XCTestCase {
         for _ in 0..<10 { try reopened.recordOpen(calculator.path) }
         XCTAssertEqual(try reopened.query("Cal").items.first?.path, calculator.path)
     }
+    func testExactNameAndAliasBeatFrequentlyUsedPrefixAndInitials() {
+        let now = Date().timeIntervalSince1970
+        let exact = SearchItem(path: "/gc", name: "GC", kind: .file)
+        let alias = SearchItem(path: "/alias", name: "build tool", kind: .file, alias: "gc")
+        let initials = SearchItem(path: "/chrome", name: "Google Chrome", kind: .application, visits: 100, lastOpened: now)
+        let prefix = SearchItem(path: "/gc-tool", name: "GC Tools", kind: .file, visits: 100, lastOpened: now)
+        for items in [[initials, prefix, exact, alias], [alias, exact, prefix, initials]] {
+            XCTAssertEqual(SearchRanking.sorted(items, query: "  GC  ").map(\.path), [alias.path, exact.path, initials.path, prefix.path])
+        }
+    }
     func testFileIndexFindsSubsequencesTyposAndCJKWithoutSpotlight() throws {
         let dir = try directory(), store = try SearchStore(directory: dir.appendingPathComponent("db"))
         var prefs = SearchPreferences(); prefs.roots = [dir.path]; try store.savePreferences(prefs)

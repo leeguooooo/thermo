@@ -63,7 +63,11 @@ private struct DocumentPreviewSource: @unchecked Sendable {
         if current == request{return}
         guard broker.sequence < UInt64.max else{state = .failed(tr("File preview stopped. Try previewing the file again."));return}
         stop()
-        let id=request,cancel=SearchCancellation();current=id;broker.owner=id;cancellation=cancel;state = .preparing
+        if let previous = broker.presentation {
+            previous.stop()
+            previous.state = .failed(tr("File preview stopped. Try previewing the file again."))
+        }
+        let id=request,cancel=SearchCancellation();current=id;broker.owner=id;broker.presentation=self;cancellation=cancel;state = .preparing
         broker.sequence += 1;let sequence=broker.sequence;currentSequence=sequence
         let language=L10n.current.rawValue
         let task=Task{[weak self] in
@@ -73,7 +77,11 @@ private struct DocumentPreviewSource: @unchecked Sendable {
                 defer{try? source.file?.close()}
                 try Task.checkCancellation();guard let self,self.owns(id) else{throw PreviewFailure.cancelled}
                 let deadline=Date().addingTimeInterval(10)
-                while !broker.loaded(),Date()<deadline{try await Task.sleep(nanoseconds:20_000_000)}
+                while !broker.loaded(), Date() < deadline {
+                    guard owns(id) else { return }
+                    try await Task.sleep(nanoseconds:20_000_000)
+                }
+                guard owns(id) else { return }
                 guard broker.loaded() else{throw PreviewFailure.invalidInput}
                 manager.setEnabled(worker,true)
                 let first=try await manager.prepareInput(worker,file:source.file,metadata:source.input.data(),timeout:30)
@@ -95,6 +103,7 @@ private struct DocumentPreviewSource: @unchecked Sendable {
                                 continue
                             }
                             defer{try? file.close()}
+                            guard owns(id) else { return }
                             var info=stat();guard fstat(file.fileDescriptor,&info)==0,bytes+info.st_size<=24*1024*1024 else{continue}
                             bytes += info.st_size
                             let input=PreviewInput(id:id,kind:.asset,name:url.lastPathComponent,resourceURL:name,sequence:sequence)
@@ -102,6 +111,7 @@ private struct DocumentPreviewSource: @unchecked Sendable {
                             ModuleKernel.log.record(ModuleAccessRecord(module:worker,capability:Capability.Kind.filesRead.rawValue,operation:"preview-resource",targets:[url.path],outcome:.allowed,detail:"Read-only associated image supplied within the selected preview scope."))
                         }
                     }
+                    guard owns(id) else { return }
                     let final=try await manager.prepareInput(worker,file:nil,metadata:PreviewInput(id:id,kind:.render,name:source.input.name,sequence:sequence).data(),timeout:30)
                     guard try Self.receipt(final,id:id)["ready"] as? Bool == true else{throw PreviewFailure.invalidInput}
                 }
@@ -129,7 +139,7 @@ private struct DocumentPreviewSource: @unchecked Sendable {
         if let expected,current != expected{return}
         cancellation?.cancel();for task in tasks.values{task.cancel()}
         if let id=current,broker.owner == id {
-            broker.owner=nil
+            broker.owner=nil;broker.presentation=nil
             let cleanupID=UUID(),sequence=currentSequence
             let cleanup=Task{[self] in
                 defer{cleanups[cleanupID]=nil}

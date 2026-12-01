@@ -124,7 +124,7 @@ public enum CaptureSelectionGeometry {
     /// Image pixels covered by a point rectangle. `scale` is image pixels per point, so a frozen
     /// frame of any resolution maps exactly; edges are rounded outward to whole pixels.
     public static func pixelRect(_ rect: CGRect, scale: CGFloat, imageSize: CGSize) -> CGRect? {
-        guard scale.isFinite, scale > 0, [rect.minX, rect.minY, rect.width, rect.height].allSatisfy(\.isFinite) else { return nil }
+        guard scale.isFinite, scale > 0, !rect.isEmpty, [rect.minX, rect.minY, rect.width, rect.height].allSatisfy(\.isFinite) else { return nil }
         let x0 = (rect.minX * scale).rounded(.down), y0 = (rect.minY * scale).rounded(.down)
         let x1 = (rect.maxX * scale).rounded(.up), y1 = (rect.maxY * scale).rounded(.up)
         let pixels = CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0).intersection(CGRect(origin: .zero, size: imageSize))
@@ -138,9 +138,9 @@ public enum CaptureSelectionGeometry {
         CGPoint(x: point.x * scale - crop.minX, y: crop.height - (point.y * scale - crop.minY))
     }
 
-    /// Pixel size shown next to the selection.
+    /// Number of whole pixels touched, before clipping to the image bounds.
     public static func pixelSize(_ rect: CGRect, scale: CGFloat) -> (width: Int, height: Int) {
-        (Int((rect.width * scale).rounded()), Int((rect.height * scale).rounded()))
+        (Int(ceil(rect.maxX * scale) - floor(rect.minX * scale)), Int(ceil(rect.maxY * scale) - floor(rect.minY * scale)))
     }
 
     public static func hex(red: UInt8, green: UInt8, blue: UInt8) -> String {

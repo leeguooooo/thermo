@@ -92,7 +92,7 @@ import ThermoL10n
         panel.contentView = NSHostingView(rootView: SearchFilePreviewView(item: item,roots:model.preferences.roots,preview:documentPreview,open: { [weak self] in
             self?.model.open(item)
         }, reveal: { [weak self] in
-            self?.model.selection = item.id; self?.model.revealSelected()
+            self?.model.select(item.id); self?.model.revealSelected()
         }))
         presentPreview(panel)
     }
@@ -154,7 +154,7 @@ struct LocalSearchView: View {
                 ScrollView {
                     LazyVStack(spacing: 2) {
                         ForEach(model.featureChoices){item in
-                            Button {model.selection="feature:"+item.id;model.reviewFeature(item)} label: {
+                            Button {model.select("feature:"+item.id);model.reviewFeature(item)} label: {
                                 HStack(alignment:.top,spacing:12){
                                     Image(systemName:item.symbol).font(.system(size:22)).frame(width:30)
                                     VStack(alignment:.leading,spacing:4){
@@ -168,7 +168,7 @@ struct LocalSearchView: View {
                                     .background(model.selection == "feature:"+item.id ? Theme.surfaceActive:Color.clear).clipShape(RoundedRectangle(cornerRadius:8))
                             }.buttonStyle(.plain).id("feature:"+item.id).accessibilityIdentifier("feature-discovery-"+item.id)
                         }
-                        if model.response.items.isEmpty && model.featureChoices.isEmpty && !model.searching {
+                        if model.visibleItems.isEmpty && model.featureChoices.isEmpty && !model.searching {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(model.directPath != nil ? tr("This path is unavailable") : model.query.isEmpty ? tr("Your apps, one shortcut away") : tr("No matching apps or files")).font(Theme.heading)
                                 if let path = model.directPath {
@@ -182,8 +182,8 @@ struct LocalSearchView: View {
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading).padding(28)
                         }
-                        ForEach(model.response.items) { item in
-                            Button { model.selection = item.id; model.open(item) } label: {
+                        ForEach(model.visibleItems) { item in
+                            Button { model.select(item.id); model.open(item) } label: {
                                 HStack(spacing: 12) {
                                     Image(nsImage: NSWorkspace.shared.icon(forFile: item.path)).resizable().frame(width: 30, height: 30)
                                     VStack(alignment: .leading, spacing: 3) {
@@ -202,13 +202,13 @@ struct LocalSearchView: View {
                             }.buttonStyle(.plain).id(item.id)
                                 .accessibilityLabel(item.name + ", " + item.path).accessibilityValue(model.selection == item.id ? tr("Selected") : "")
                                 .contextMenu {
-                                    Button(tr("Open")) { model.selection = item.id; model.open(item) }
-                                    Button(tr("Show in Finder")) { model.selection = item.id; model.revealSelected() }
-                                    if item.kind != .application { Button(tr("Preview")) { model.selection = item.id; model.panel?.previewSelected() } }
+                                    Button(tr("Open")) { model.select(item.id); model.open(item) }
+                                    Button(tr("Show in Finder")) { model.select(item.id); model.revealSelected() }
+                                    if item.kind != .application { Button(tr("Preview")) { model.select(item.id); model.panel?.previewSelected() } }
                                     if model.canOpenInPreview(item) {
-                                        Button(tr("Open with Preview")) { model.selection = item.id; model.openInPreview() }
+                                        Button(tr("Open with Preview")) { model.select(item.id); model.openInPreview() }
                                     }
-                                    Button(tr("Copy path")) { model.selection = item.id; model.copySelectedPath() }
+                                    Button(tr("Copy path")) { model.select(item.id); model.copySelectedPath() }
                                     Divider()
                                     Button(item.favorite ? tr("Remove favorite") : tr("Add favorite")) { model.favorite(item) }
                                     Button(tr("Set alias…")) { model.aliasTarget = item }

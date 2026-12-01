@@ -16,7 +16,8 @@ import UniformTypeIdentifiers
     @Published var featureReview:FeatureDiscoveryItem?
     @Published private(set) var featureNotice:String?
     var discovery:any FeatureDiscoveryAccess=UnavailableFeatureDiscovery()
-    @Published var selection: String?
+    @Published private(set) var selection: String?
+    private var userSelection: String?
     @Published var error: String?
     @Published var showSettings = false
     @Published var aliasTarget: SearchItem?
@@ -43,10 +44,8 @@ import UniformTypeIdentifiers
     typealias Launcher = @MainActor (URL,SearchItemKind,URL?,@escaping OpenCompletion)->Void
     private let launch:Launcher
     private let executeQuery: (@Sendable (String, SearchCancellation) throws -> SearchResponse)?
-    var selected: SearchItem? {
-        guard response.query == query else { return nil }
-        return response.items.first { $0.id == selection }
-    }
+    var visibleItems: [SearchItem] { response.query == query ? response.items : [] }
+    var selected: SearchItem? { visibleItems.first { $0.id == selection } }
     init(directory: URL = SearchStore.defaultDirectory, module: ModuleManifest? = nil, defaults: UserDefaults = .standard, enabled:@escaping ()->Bool = {true}, launch:Launcher? = nil, executeQuery: (@Sendable (String, SearchCancellation) throws -> SearchResponse)? = nil) {
         self.launch=launch ?? Self.launchItem
         self.acceptsWork=enabled
@@ -96,7 +95,7 @@ import UniformTypeIdentifiers
         cancellation?.cancel(); queryTask?.cancel()
         for task in queries.values { task.cancel() }
         if let indexer { indexer.stop(); retiringIndexers.append(indexer); self.indexer = nil }
-        searching = false; indexing = false; selection = nil; directPath = nil
+        searching = false; indexing = false; selection = nil; userSelection = nil; directPath = nil
         response = SearchResponse(query: query, items: [])
         featureChoices=[];featureReview=nil;featureNotice=nil
         for observer in appObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer); DistributedNotificationCenter.default().removeObserver(observer) }
@@ -138,7 +137,7 @@ import UniformTypeIdentifiers
         featureChoices=discovery.matches(query)
         guard let store else{return}
         generation &+= 1
-        let current = generation, term = query, oldSelection = selection
+        let current = generation, term = query
         directPath = nil
         cancellation?.cancel(); queryTask?.cancel()
         let token = SearchCancellation(); cancellation = token; searching = true
@@ -152,9 +151,13 @@ import UniformTypeIdentifiers
                     (try executeQuery?(term, token) ?? store.query(term, cancellation: token), SearchDirectPath.path(from: term))
                 }.value
                 guard !Task.isCancelled, let self, current == self.generation else { return }
+                // A refreshed list keeps its highlight. New input follows the new ranking unless
+                // the user has deliberately picked a matching item with the mouse or arrow keys.
+                let preferred = self.response.query == term ? self.selection : self.userSelection
                 self.response = result; self.directPath = path; self.searching = false
-                let choices=self.choiceIDs
-                self.selection = oldSelection.flatMap{choices.contains($0) ? $0:nil} ?? choices.first
+                let choices = self.choiceIDs
+                if let picked = self.userSelection, !choices.contains(picked) { self.userSelection = nil }
+                self.selection = preferred.flatMap { choices.contains($0) ? $0 : nil } ?? choices.first
             } catch is CancellationError { }
             catch {
                 guard let self, current == self.generation else { return }
@@ -163,12 +166,19 @@ import UniformTypeIdentifiers
         }
         queries[taskID] = task; queryTask = task
     }
-    private var choiceIDs:[String] {featureChoices.map{"feature:"+$0.id}+(response.query == query ? response.items.map(\.id):[])}
+    private var choiceIDs:[String] {featureChoices.map{"feature:"+$0.id}+visibleItems.map(\.id)}
+    func select(_ id: String) {
+        userSelection = id
+        selection = id
+    }
     func move(_ delta:Int) {
         let choices=choiceIDs
         guard !choices.isEmpty else{return}
-        let index=choices.firstIndex(of:selection ?? "") ?? 0
-        selection=choices[min(choices.count-1,max(0,index+delta))]
+        if let selection, let index = choices.firstIndex(of: selection) {
+            select(choices[min(choices.count-1, max(0, index+delta))])
+        } else {
+            select(delta < 0 ? choices[choices.count-1] : choices[0])
+        }
     }
     func reviewFeature(_ item:FeatureDiscoveryItem) {
         guard enabled,!presentingDialog,featureChoices.contains(where:{$0.id==item.id}) else{return}

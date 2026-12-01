@@ -36,10 +36,43 @@ import SearchCore
         }
         model.query = "a"
         for _ in 0..<100 where model.response.query != "a" { try await Task.sleep(nanoseconds: 10_000_000) }
-        model.selection = "/a"; model.query = "b"
+        model.select("/a"); model.query = "b"
         for _ in 0..<100 where model.response.query != "b" { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertEqual(model.selected?.path, "/a")
         model.stop()
+    }
+    func testNewQueryFollowsTheBestMatchWhenTheUserDidNotPickTheOldResult() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let prefix = SearchItem(path: "/report-draft", name: "report draft", kind: .file)
+        let exact = SearchItem(path: "/report", name: "report", kind: .file)
+        let model = LocalSearchModel(directory: root) { term, _ in
+            SearchResponse(query: term, items: term == "rep" ? [prefix, exact] : [exact, prefix])
+        }
+        model.query = "rep"
+        for _ in 0..<100 where model.searching { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(model.selected?.path, prefix.path)
+        model.query = "report"
+        for _ in 0..<100 where model.searching { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(model.selected?.path, exact.path)
+        model.stop()
+        await model.finishStopping()
+    }
+    func testRefreshingSameQueryPreservesKeyboardSelectionMadeWhilePending() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let results = ["a", "b"].map { SearchItem(path: "/" + $0, name: $0, kind: .file) }
+        let model = LocalSearchModel(directory: root) { term, _ in SearchResponse(query: term, items: results) }
+        model.query = "files"
+        for _ in 0..<100 where model.searching { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(model.selected?.name, "a")
+        model.submit()
+        model.move(1)
+        XCTAssertEqual(model.selected?.name, "b")
+        for _ in 0..<100 where model.searching { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(model.selected?.name, "b")
+        model.stop()
+        await model.finishStopping()
     }
     func testPastedPathSelectsUnindexedFileAndClearsStaleActions() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("thermo-path-ui-" + UUID().uuidString)
@@ -55,6 +88,7 @@ import SearchCore
         XCTAssertTrue(model.canOpenInPreview)
         model.query = directory.appendingPathComponent("missing.pdf").path
         XCTAssertNil(model.selected)
+        XCTAssertTrue(model.visibleItems.isEmpty)
         XCTAssertFalse(model.canOpenInPreview)
         for _ in 0..<100 where model.response.query != model.query { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertNotNil(model.directPath)
