@@ -115,7 +115,8 @@ struct YunXAccountTile: View {
             Spacer(minLength: 0)
             Menu {
                 if case let .drive(platform) = target {
-                    Button(tr("Browse")) { browsed(); Task { await model.browseDrive(platform) } }
+                    Button(tr("Browse")) { browsed(); Task { await model.browseDrive(platform, accountID: account.id) } }
+                        .disabled(model.busy)
                 }
                 if !account.isPrimary { Button(tr("Use")) { model.makePrimary(account) } }
                 Button(tr("Remove"), role: .destructive) { model.remove(account) }

@@ -88,7 +88,12 @@ final class TabWorkspaceModel: ObservableObject {
                 let records = try await Task.detached { try actions.archives() }.value
                 guard self.work.acceptsWork,self.generation==token else{self.finishRefresh();return}
                 didLoad=true
-                inventory = inv; saved = records.filter { $0.app == app }
+                inventory = inv
+                if let window, !inv.pages.contains(where: { $0.tab.window == window }) {
+                    self.window = nil
+                    if !allWindows { selected.removeAll() }
+                }
+                saved = records.filter { $0.app == app }
                 selected.formIntersection(Set(inv.pages.map(\.id)))
             } catch {
                 guard self.work.acceptsWork,self.generation==token else{self.finishRefresh();return}
@@ -216,10 +221,11 @@ struct TabWorkspaceView: View {
         _model = StateObject(wrappedValue:model)
         _task = task
     }
-    var groupNames: [String] { Array(Set(filtered.map(\.group))).sorted() }
     var filtered: [TabWorkspace.Page] { Self.filter(model.pages, search: search) }
     static func filter(_ pages: [TabWorkspace.Page], search: String) -> [TabWorkspace.Page] {
-        pages.filter { search.isEmpty || ($0.tab.title + " " + $0.tab.url + " " + $0.group).localizedCaseInsensitiveContains(search) }
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return pages }
+        return pages.filter { ($0.tab.title + " " + $0.tab.url + " " + $0.group).localizedCaseInsensitiveContains(query) }
     }
     var eligibleSelection: [TabWorkspace.Page] { model.chosen.filter(\.canArchive) }
     /// What a tick can be put on: closable tabs, or any tab while sorting the list into categories.
@@ -332,7 +338,7 @@ struct TabWorkspaceView: View {
         HStack(spacing: Theme.Space.s) {
             ThermoTabs(selection: Binding(get: { model.allWindows }, set: { model.selectAllWindows($0) }),
                        options: [(false, tr("One window")), (true, tr("All Chrome windows"))], size: .small, label: tr("Scope"))
-            if !model.allWindows, let inventory = model.inventory {
+            if !model.allWindows, let inventory = model.inventory, !inventory.pages.isEmpty {
                 Picker(tr("Window"), selection: Binding(get: { model.window ?? inventory.pages.first?.tab.window ?? 0 }, set: { model.selectWindow($0) })) {
                     ForEach(Array(Set(inventory.pages.map { $0.tab.window })).sorted(), id: \.self) { id in Text(model.windowLabel(id)).tag(id) }
                 }.labelsHidden().controlSize(.small).frame(maxWidth: 230)
@@ -354,7 +360,9 @@ struct TabWorkspaceView: View {
         plan = Self.archivePlan(pages, name: name ?? batchName)
     }
     var archiveTabs: some View {
-        let all = pickable(filtered)
+        let visiblePages = filtered
+        let groups = Dictionary(grouping: visiblePages, by: \.group)
+        let all = pickable(visiblePages)
         return VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
@@ -374,8 +382,10 @@ struct TabWorkspaceView: View {
                             .font(Theme.caption).foregroundStyle(Theme.textTertiary)
                     }
                     if model.busy && model.inventory == nil { SkeletonList(rows: 5) }
-                    ForEach(groupNames, id: \.self) { group in groupRow(group) }
-                    if filtered.isEmpty && !(model.busy && model.inventory == nil) {
+                    ForEach(groups.keys.sorted(), id: \.self) { group in
+                        groupRow(group, pages: groups[group] ?? [])
+                    }
+                    if visiblePages.isEmpty && !(model.busy && model.inventory == nil) {
                         InspectorPanel {
                             EmptyState(symbol: "rectangle.stack", title: search.isEmpty ? tr("No tabs in this scope. Choose another window or refresh.") : tr("No matching pages."))
                         }
@@ -440,8 +450,7 @@ struct TabWorkspaceView: View {
         }
     }
     /// One website or category: a header that ticks or clears the whole group, then its tabs.
-    func groupRow(_ name: String) -> some View {
-        let pages = filtered.filter { $0.group == name }
+    func groupRow(_ name: String, pages: [TabWorkspace.Page]) -> some View {
         let closable = pages.filter(\.canArchive)
         let picks = pickable(pages)
         let open = !collapsed.contains(name)

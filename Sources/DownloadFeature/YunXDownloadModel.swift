@@ -225,7 +225,7 @@ private final class YunXCleanups: @unchecked Sendable {
 final class YunXDownloadModel: ObservableObject {
     enum Source {
         case share(any CloudDriveProvider, ShareSession, DriveCredential?)
-        case drive(any CloudDriveProvider, DriveCredential)
+        case drive(any CloudDriveProvider, DriveCredential, accountID: String)
     }
 
     let work=FeatureTasks()
@@ -250,6 +250,7 @@ final class YunXDownloadModel: ObservableObject {
     /// The open failed on a share with no code in its link, so the page asks for one.
     @Published var passcodeAsked = false
     @Published private(set) var busy = false
+    private var foregroundOperations = 0
     @Published var error: String?
     @Published private(set) var keychainAuthorizationRequired = false
     @Published private(set) var authorizingKeychain = false
@@ -612,7 +613,11 @@ final class YunXDownloadModel: ObservableObject {
 
     private func credential(_ platform: DrivePlatform, provider: any CloudDriveProvider) async -> DriveCredential? {
         guard let account = try? vault.active(platform.rawValue) else { return nil }
-        let current = YunXCredentialCodec.credential(platform, fields: account.fields)
+        return await credential(for: account, provider: provider)
+    }
+
+    private func credential(for account: YunXAccount, provider: any CloudDriveProvider) async -> DriveCredential {
+        let current = YunXCredentialCodec.credential(provider.platform, fields: account.fields)
         guard let interval = provider.credentialRefreshInterval,
               Date().timeIntervalSince1970 * 1000 - Double(account.updatedAt) > interval * 1000,
               let fresh = await provider.refreshCredential(current) else { return current }
@@ -620,17 +625,36 @@ final class YunXDownloadModel: ObservableObject {
         return fresh
     }
 
+    private func driveSource(_ provider: any CloudDriveProvider, accountID: String?, held: Source? = nil) async throws -> Source {
+        let platform = provider.platform.rawValue
+        let account: YunXAccount?
+        do {
+            if let accountID {
+                account = try vault.accounts().first { $0.platform == platform && $0.id == accountID }
+            } else {
+                // Older saved jobs recorded only the drive platform.
+                account = try vault.active(platform)
+            }
+        } catch {
+            // An already open drive can finish with its own credential while the vault is locked.
+            if let held { return held }
+            throw error
+        }
+        guard let account else { throw DriveError.loginRequired }
+        return .drive(provider, await credential(for: account, provider: provider), accountID: account.id)
+    }
+
     /// What a resolve should use now. An opened share keeps its session, because file tokens are bound
     /// to its stoken, but the account comes from the vault each time, as YunX's `currentCredential()`
     /// does: one added after opening must not leave the download on the guest path. An unreadable
-    /// vault keeps what the source had.
-    private func current(_ source: Source) async -> Source {
+    /// vault keeps the share credential it already held. Private drive files stay with their owner.
+    private func current(_ source: Source) async throws -> Source {
         switch source {
         case let .share(provider, session, _):
             guard (try? vault.accounts()) != nil else { return source }
             return .share(provider, session, await credential(provider.platform, provider: provider))
-        case let .drive(provider, held):
-            return .drive(provider, await credential(provider.platform, provider: provider) ?? held)
+        case let .drive(provider, _, accountID):
+            return try await driveSource(provider, accountID: accountID, held: source)
         }
     }
 
@@ -722,18 +746,22 @@ final class YunXDownloadModel: ObservableObject {
 
     private func working(_ body: () async throws -> Void) async {
         guard work.acceptsWork else{return}
+        foregroundOperations += 1
         busy = true
-        defer { busy = false }
+        defer {
+            foregroundOperations -= 1
+            busy = foregroundOperations > 0
+        }
         do { try await body() } catch is CancellationError {} catch let failure as VideoParseException {
             error = failure.userMessage
         } catch { self.error = error.localizedDescription }
     }
 
     func open() async {
-        guard let operation=work.beginOperation() else{return}
-        defer{work.endOperation(operation)}
-        clearResults()
+        guard !busy, let operation = work.beginOperation() else { return }
+        defer { work.endOperation(operation) }
         guard let kind = YunXLink.classify(link) else { error = tr("That link is not recognised."); return }
+        clearResults()
         await working {
             switch kind {
             case let .p2p(url): await addP2P(url)
@@ -755,9 +783,9 @@ final class YunXDownloadModel: ObservableObject {
 
     private func openShare(_ parsed: ParsedShareLink) async throws {
         let (link, provider) = try drives.router.route(self.link)
+        let code = passcode.trimmingCharacters(in: .whitespaces)
         let credential = await credential(parsed.platform, provider: provider)
         if credential == nil, !provider.capabilities.contains(.guestShareAccess) { throw DriveError.loginRequired }
-        let code = passcode.trimmingCharacters(in: .whitespaces)
         let session: ShareSession
         do {
             session = try await provider.openShare(link, passcode: code.isEmpty ? link.passcode : code, credential: credential)
@@ -772,14 +800,13 @@ final class YunXDownloadModel: ObservableObject {
         try await list(nil)
     }
 
-    func browseDrive(_ platform: DrivePlatform) async {
-        guard let operation=work.beginOperation() else{return}
+    func browseDrive(_ platform: DrivePlatform, accountID: String? = nil) async {
+        guard !busy, let operation = work.beginOperation() else { return }
         defer{work.endOperation(operation)}
         clearResults()
         await working {
             guard let provider = provider(platform) else { throw DriveError.providerUnavailable(platform) }
-            guard let credential = await credential(platform, provider: provider) else { throw DriveError.loginRequired }
-            source = .drive(provider, credential)
+            source = try await driveSource(provider, accountID: accountID)
             path = [("", YunXNames.drive(platform))]
             browsing = true
             try await list(nil)
@@ -790,7 +817,7 @@ final class YunXDownloadModel: ObservableObject {
         switch source {
         case let .share(provider, session, credential)?:
             files = try await provider.listShareFiles(session: session, directoryId: directory, credential: credential)
-        case let .drive(provider, credential)?:
+        case let .drive(provider, credential, _)?:
             files = try await provider.listFiles(directoryId: directory, credential: credential)
         case nil: files = []
         }
@@ -798,7 +825,8 @@ final class YunXDownloadModel: ObservableObject {
     }
 
     func enter(_ folder: DriveFile) async {
-        guard let operation=work.beginOperation() else{return}
+        guard !busy, folder.isDirectory, files.contains(where: { $0.id == folder.id }),
+              let operation = work.beginOperation() else { return }
         defer{work.endOperation(operation)}
         await working {
             try await list(folder.id)
@@ -807,7 +835,8 @@ final class YunXDownloadModel: ObservableObject {
     }
 
     func goUp(to index: Int) async {
-        guard let operation=work.beginOperation() else{return}
+        guard !busy, path.indices.contains(index), index < path.count - 1,
+              let operation = work.beginOperation() else { return }
         defer{work.endOperation(operation)}
         await working {
             try await list(index == 0 ? nil : path[index].id)
@@ -841,7 +870,7 @@ final class YunXDownloadModel: ObservableObject {
     #endif
 
     func selectQuality(_ qn: Int) async {
-        guard let operation=work.beginOperation() else{return}
+        guard !busy, let operation = work.beginOperation() else { return }
         defer{work.endOperation(operation)}
         guard let videoLink else { return }
         await working { try await openVideo(videoLink, qn: qn) }
@@ -985,7 +1014,7 @@ final class YunXDownloadModel: ObservableObject {
         switch source {
         case let .share(provider, session, credential):
             return try await provider.listShareFiles(session: session, directoryId: directory, credential: credential)
-        case let .drive(provider, credential):
+        case let .drive(provider, credential, _):
             return try await provider.listFiles(directoryId: directory, credential: credential)
         }
     }
@@ -1001,7 +1030,9 @@ final class YunXDownloadModel: ObservableObject {
             record.platform = provider.platform.rawValue
             record.shareId = share?.link.shareId ?? ""
             record.passcode = share?.passcode ?? ""
-        case let .drive(provider, _): record.platform = provider.platform.rawValue
+        case let .drive(provider, _, accountID):
+            record.platform = provider.platform.rawValue
+            record.accountID = accountID
         }
         jobStore.put(record)
         launch(id: id, name: name, directory: directory) { [weak self] id in
@@ -1011,7 +1042,7 @@ final class YunXDownloadModel: ObservableObject {
     }
 
     private func transfer(_ id: UUID, file: DriveFile, name: String, source opened: Source, directory: URL, restoring: UUID?) async throws -> URL {
-        let source = await current(opened)
+        let source = try await current(opened)
         let cleanups = YunXCleanups()
         let resolve: @Sendable () async throws -> ResolvedLink = {
             let link = try await Self.resolve(file, source: source)
@@ -1022,7 +1053,7 @@ final class YunXDownloadModel: ObservableObject {
             let (provider, credential): ((any CloudDriveProvider), DriveCredential?)
             switch source {
             case let .share(p, _, c): (provider, credential) = (p, c)
-            case let .drive(p, c): (provider, credential) = (p, c)
+            case let .drive(p, c, _): (provider, credential) = (p, c)
             }
             guard let credential else { return }
             for directory in cleanups.take() { await provider.cleanup(directoryId: directory, credential: credential) }
@@ -1053,7 +1084,7 @@ final class YunXDownloadModel: ObservableObject {
         switch source {
         case let .share(provider, session, credential):
             return try await provider.resolveShareFile(session: session, file: file, credential: credential, options: ShareResolveOptions())
-        case let .drive(provider, credential):
+        case let .drive(provider, credential, _):
             return try await provider.resolveFile(file, credential: credential)
         }
     }
@@ -1149,7 +1180,7 @@ final class YunXDownloadModel: ObservableObject {
         guard let operation=work.beginOperation() else{return}
         defer{work.endOperation(operation)}
         guard canSaveToDrive, let opened = source else { return }
-        let refreshed = await current(opened)
+        guard let refreshed = try? await current(opened) else { return }
         source = refreshed
         guard case let .share(provider, _, _?) = refreshed else { return }
         let items = only.map { [$0] } ?? files.filter { selected.contains($0.id) }
@@ -1210,12 +1241,12 @@ final class YunXDownloadModel: ObservableObject {
         defer{work.endOperation(operation)}
         guard let opened = source else { return }
         await working {
-            let source = await current(opened)
+            let source = try await current(opened)
             let link = try await Self.resolve(file, source: source)
             if let directory = link.cleanupDirectoryId {
                 previewCleanup = {
                     if case let .share(provider, _, credential?) = source { await provider.cleanup(directoryId: directory, credential: credential) }
-                    if case let .drive(provider, credential) = source { await provider.cleanup(directoryId: directory, credential: credential) }
+                    if case let .drive(provider, credential, _) = source { await provider.cleanup(directoryId: directory, credential: credential) }
                 }
             }
             try show(link.url, headers: link.headers, name: link.isHLS ? "\(file.name).m3u8" : file.name, title: file.name)
@@ -1312,11 +1343,10 @@ final class YunXDownloadModel: ObservableObject {
 
     private func source(for record: YunXJobRecord) async throws -> Source {
         guard let platform = DrivePlatform(rawValue: record.platform), let provider = provider(platform) else { throw YunXLoginError.rejected }
-        let credential = await credential(platform, provider: provider)
         guard record.kind == .share else {
-            guard let credential else { throw DriveError.loginRequired }
-            return .drive(provider, credential)
+            return try await driveSource(provider, accountID: record.accountID)
         }
+        let credential = await credential(platform, provider: provider)
         if credential == nil, !provider.capabilities.contains(.guestShareAccess) { throw DriveError.loginRequired }
         let passcode = record.passcode.isEmpty ? nil : record.passcode
         let session = try await provider.openShare(ParsedShareLink(shareId: record.shareId, passcode: passcode, platform: platform),

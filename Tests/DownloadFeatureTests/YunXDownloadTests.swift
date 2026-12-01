@@ -109,6 +109,7 @@ private final class FakeDrive: CloudDriveProvider, @unchecked Sendable {
     private(set) var resolves = 0
     private(set) var resolvedTokens: [String] = []
     private(set) var resolveCredentials: [String?] = []
+    private(set) var listedCredentials: [String] = []
     private(set) var openedPasscodes: [String?] = []
     private(set) var refreshes: [String] = []
     var refreshWorks = true
@@ -126,7 +127,14 @@ private final class FakeDrive: CloudDriveProvider, @unchecked Sendable {
     func listShareFiles(session: ShareSession, directoryId: String?, credential: DriveCredential?) async throws -> [DriveFile] {
         tree[directoryId ?? ""] ?? []
     }
-    func listFiles(directoryId: String?, credential: DriveCredential) async throws -> [DriveFile] { tree[directoryId ?? ""] ?? [] }
+    func listFiles(directoryId: String?, credential: DriveCredential) async throws -> [DriveFile] {
+        lock.withLock { listedCredentials.append(credential.value) }
+        return tree[directoryId ?? ""] ?? []
+    }
+    func resolveFile(id: String, credential: DriveCredential) async throws -> ResolvedLink {
+        lock.withLock { resolveCredentials.append(credential.value) }
+        return ResolvedLink(url: URL(string: "https://dl.example/private")!, headers: [:], fileId: id, filename: id, size: 4)
+    }
     func saveToDrive(session: ShareSession, file: DriveFile, directoryId: String?, credential: DriveCredential, skipSpaceCheck: Bool) async throws -> String {
         lock.withLock { saved.append((file.id, directoryId)) }
         return "new"
@@ -226,6 +234,59 @@ final class YunXModelTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(10))
         }
         XCTFail("jobs did not settle: \(model.jobs.map(\.state))", line: line)
+    }
+
+    func testInvalidLinkAndStaleBreadcrumbPreserveTheOpenFolderAndSelection() async {
+        let drive = FakeDrive()
+        drive.tree[""] = [file("folder", dir: true)]
+        drive.tree["folder"] = [file("item")]
+        let made = model(drive)
+        made.link = shareURL
+        await made.open()
+        await made.enter(file("folder", dir: true))
+        made.selected = ["item"]
+        made.link = "not a link"
+        await made.open()
+        await made.goUp(to: 42)
+        XCTAssertNotNil(made.error)
+        XCTAssertEqual(made.path.map(\.id), ["", "folder"])
+        XCTAssertEqual(made.files.map(\.id), ["item"])
+        XCTAssertEqual(made.selected, ["item"])
+    }
+
+    func testPrivateFileUsesItsOwnAccountWhenBrowsingDownloadingAndResuming() async throws {
+        let drive = FakeDrive()
+        drive.credentialRefreshInterval = nil
+        drive.tree[""] = [file("private.bin")]
+        let jobs = MemoryBackend()
+        let made = model(drive, jobs: jobs)
+        try made.vault.add(platform: "quark", fields: ["cookie": "primary"], key: "cookie")
+        let other = try made.vault.add(platform: "quark", fields: ["cookie": "secondary"], key: "cookie")
+
+        await made.browseDrive(.quark, accountID: other.id)
+        XCTAssertEqual(drive.listedCredentials, ["secondary"])
+        made.downloadSelected(only: try XCTUnwrap(made.files.first))
+        let store = YunXJobStore(backend: jobs)
+        let record = try XCTUnwrap(store.load().first)
+        XCTAssertEqual(record.accountID, other.id)
+        await settled(made, count: 1)
+        XCTAssertEqual(drive.resolveCredentials, ["secondary"])
+
+        store.put(record)
+        let reopened = model(drive, jobs: jobs, vault: made.vault)
+        reopened.restoreJobs()
+        reopened.resume(try XCTUnwrap(reopened.jobs.first))
+        await settled(reopened, count: 1)
+        XCTAssertEqual(drive.resolveCredentials, ["secondary", "secondary"])
+
+        try made.vault.remove(id: other.id)
+        store.put(record)
+        let removed = model(drive, jobs: jobs, vault: made.vault)
+        removed.restoreJobs()
+        removed.resume(try XCTUnwrap(removed.jobs.first))
+        await settled(removed, count: 1)
+        guard case .failed? = removed.jobs.first?.state else { return XCTFail("missing account must stop the job") }
+        XCTAssertEqual(drive.resolveCredentials, ["secondary", "secondary"])
     }
 
     /// Opened as a guest, then signed in: the download must use the account, as the page shows it.

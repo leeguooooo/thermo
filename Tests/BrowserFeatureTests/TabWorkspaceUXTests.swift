@@ -34,6 +34,23 @@ final class TabWorkspaceUXTests: XCTestCase {
         XCTAssertTrue(model.selected.isEmpty)
         XCTAssertEqual(model.candidates.count, 2)
     }
+    @MainActor func testRefreshReturnsToAnOpenWindowWhenTheSelectedWindowCloses() async {
+        let remaining = page(1, window: 2)
+        let closed = page(2, window: 3)
+        let actions = TabWorkspaceActions(inventory: { app in
+            .init(app: app, generated: Date(), pages: [remaining])
+        }, archives: { [] })
+        let model = TabWorkspaceModel(app: "Fixture", actions: actions)
+        model.selectWindow(3)
+        model.selected = [closed.id]
+        model.refresh()
+        await model.work.finish()
+        XCTAssertNil(model.window)
+        XCTAssertEqual(model.pages.map(\.id), [remaining.id])
+        XCTAssertTrue(model.selected.isEmpty)
+        XCTAssertEqual(TabWorkspaceView.filter(model.pages, search: "  Page 1\n").map(\.id), [remaining.id])
+    }
+
     /// With nothing ticked, the review button offers only what the search shows (it once offered every closable tab).
     @MainActor func testUntickedArchiveFollowsSearch() {
         let pages = [page(1), page(2), page(3, protected: "Current tab"), page(12)]

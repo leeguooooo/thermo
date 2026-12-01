@@ -312,7 +312,8 @@ struct ConnectionsPage: View {
                             Image(systemName: model.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                                 .font(.system(size: 13)).foregroundStyle(model.muted ? Theme.caution : Theme.textSecondary).frame(width: 24)
                         }
-                        .buttonStyle(.plain).help(model.muted ? tr("Unmute") : tr("Mute"))
+                        .buttonStyle(.plain).disabled(!model.muteSettable)
+                        .help(model.muted ? tr("Unmute") : tr("Mute"))
                         .accessibilityLabel(model.muted ? tr("Unmute") : tr("Mute"))
                         if let volume = model.volume, model.volumeSettable {
                             Slider(value: Binding(get: { Double(volume) }, set: { model.setVolume(Float($0)) }), in: 0...1) { editing in

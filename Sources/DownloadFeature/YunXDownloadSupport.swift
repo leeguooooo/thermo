@@ -85,6 +85,7 @@ struct YunXJobRecord: Codable, Equatable, Identifiable, CustomStringConvertible,
     /// DownloadKit's task, once it has one.
     var taskId: UUID?
     var platform = ""
+    var accountID: String?
     var shareId = ""
     var passcode = ""
     var fileId = ""

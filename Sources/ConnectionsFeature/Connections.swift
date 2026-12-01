@@ -430,10 +430,16 @@ enum AudioOutputs {
         value(id, kAudioDevicePropertyMute, scope: kAudioDevicePropertyScopeOutput, initial: UInt32(0)).map { $0 != 0 }
     }
 
-    static func setMuted(_ id: AudioObjectID, _ muted: Bool) {
+    static func canSetMute(_ id: AudioObjectID) -> Bool {
+        var a = address(kAudioDevicePropertyMute, scope: kAudioDevicePropertyScopeOutput)
+        var settable: DarwinBoolean = false
+        return AudioObjectIsPropertySettable(id, &a, &settable) == noErr && settable.boolValue
+    }
+
+    static func setMuted(_ id: AudioObjectID, _ muted: Bool) -> Bool {
         var a = address(kAudioDevicePropertyMute, scope: kAudioDevicePropertyScopeOutput)
         var v: UInt32 = muted ? 1 : 0
-        AudioObjectSetPropertyData(id, &a, 0, nil, UInt32(MemoryLayout<UInt32>.size), &v)
+        return AudioObjectSetPropertyData(id, &a, 0, nil, UInt32(MemoryLayout<UInt32>.size), &v) == noErr
     }
 }
 
@@ -461,6 +467,7 @@ final class ConnectionsModel: NSObject, ObservableObject, CLLocationManagerDeleg
     @Published private(set) var volume: Float?
     @Published private(set) var volumeSettable = false
     @Published private(set) var muted = false
+    @Published private(set) var muteSettable = false
     @Published private(set) var nameAccess: NameAccess = .unknown
     /// While the slider is held, polling must not move it back.
     var draggingVolume = false
@@ -530,10 +537,14 @@ final class ConnectionsModel: NSObject, ObservableObject, CLLocationManagerDeleg
     private func readSound() {
         outputs = AudioOutputs.devices()
         defaultOutput = AudioOutputs.defaultOutput()
-        guard let id = defaultOutput else { volume = nil; volumeSettable = false; return }
+        guard let id = defaultOutput else {
+            volume = nil; volumeSettable = false; muted = false; muteSettable = false
+            return
+        }
         if !draggingVolume { volume = AudioOutputs.volume(id) }
         volumeSettable = AudioOutputs.canSetVolume(id)
         muted = AudioOutputs.muted(id) ?? false
+        muteSettable = AudioOutputs.canSetMute(id)
     }
 
     func refreshBluetooth() {
@@ -621,14 +632,18 @@ final class ConnectionsModel: NSObject, ObservableObject, CLLocationManagerDeleg
         guard let id = defaultOutput else { return }
         volume = v
         AudioOutputs.setVolume(id, v)
-        if muted && v > 0 { AudioOutputs.setMuted(id, false); muted = false }
+        if muted, v > 0, muteSettable, AudioOutputs.setMuted(id, false) { muted = false }
     }
 
     func toggleMute() {
         guard work.acceptsWork else{return}
-        guard let id = defaultOutput else { return }
-        AudioOutputs.setMuted(id, !muted)
-        muted = AudioOutputs.muted(id) ?? !muted
+        guard let id = defaultOutput, muteSettable else { return }
+        let target = !muted
+        if AudioOutputs.setMuted(id, target) {
+            muted = AudioOutputs.muted(id) ?? target
+        } else {
+            readSound()
+        }
     }
 
     func select(_ output: AudioOutput) {
@@ -676,7 +691,7 @@ final class ConnectionsModel: NSObject, ObservableObject, CLLocationManagerDeleg
         await work.finish()
         wifi=nil;wifiRead=false;nearby=nil;scanning=false;scanError=nil;bluetooth=nil
         bluetoothFailed=false;readingBluetooth=false;bluetoothTask=nil;outputs=[];defaultOutput=nil
-        volume=nil;volumeSettable=false;muted=false;actionError=nil;nameAccess = .unknown
+        volume=nil;volumeSettable=false;muted=false;muteSettable=false;actionError=nil;nameAccess = .unknown
         computerModelAccessBlocked=false;draggingVolume=false;busy=[]
     }
 

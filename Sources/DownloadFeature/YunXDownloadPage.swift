@@ -30,8 +30,8 @@ struct YunXDownloadPage: View {
                 if setup.state == .missing || setup.state == .notConnected { YunXChromeUseCard(setup: setup) }
                 pasteField
                 messages
-                if model.browsing { YunXFileList(model: model) }
-                if let video = model.video { YunXVideoList(model: model, video: video) }
+                if model.browsing { YunXFileList(model: model).disabled(model.busy) }
+                if let video = model.video { YunXVideoList(model: model, video: video).disabled(model.busy) }
                 if !model.jobs.isEmpty { YunXJobList(model: model) }
                 if !model.browsing, model.video == nil, model.jobs.isEmpty { emptyState }
             }
@@ -111,7 +111,7 @@ struct YunXDownloadPage: View {
                     .onSubmit { Task { await model.open() } }
                 if model.busy { ProgressView().controlSize(.small) }
                 Button(tr("Open")) { Task { await model.open() } }
-                    .buttonStyle(PillButtonStyle(prominent: true)).disabled(model.busy || model.link.isEmpty)
+                    .buttonStyle(PillButtonStyle(prominent: true)).disabled(model.busy || model.link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(.leading, 14).padding(.trailing, 8).frame(height: 48)
             .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.surfaceRaised))
@@ -287,7 +287,7 @@ struct YunXFileList: View {
                     .buttonStyle(.plain).lineLimit(1).truncationMode(.middle)
                     .font(index == model.path.count - 1 ? Theme.rowTitle : Theme.body)
                     .foregroundStyle(index == model.path.count - 1 ? Theme.textPrimary : Theme.textSecondary)
-                    .allowsHitTesting(index != model.path.count - 1)
+                    .disabled(index == model.path.count - 1)
             }
             Spacer(minLength: 0)
         }.padding(.horizontal, 2)
