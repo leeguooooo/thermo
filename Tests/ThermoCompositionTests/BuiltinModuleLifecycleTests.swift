@@ -123,9 +123,10 @@ import XCTest
         model.clean()
         XCTAssertTrue(model.cleaning)
         XCTAssertFalse(model.prepareToDisable())
-        await eventually { !model.cleaning }
-        XCTAssertTrue(model.prepareToDisable())
+        // Wait for the real cleanup queue. Measuring the volume can take seconds on a busy Mac.
         await model.finishDisabling()
+        XCTAssertFalse(model.cleaning)
+        XCTAssertTrue(model.prepareToDisable())
     }
     func testRefusedStopPreservesTheEnabledPreferenceAndExplainsWhy() {
         let (settings, name) = defaults(); defer { settings.removePersistentDomain(forName: name) }

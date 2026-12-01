@@ -49,7 +49,8 @@ extension DiskExitGuardIntegrationTests {
         XCTAssertEqual(AppExitGuard.reply(nativeBlocker:{store.quitBlocker($0)},show:{shown.append($0)}),.terminateCancel)
         XCTAssertEqual(shown,[.native(route)])
         XCTAssertThrowsError(try store.prepareStop(route.module));XCTAssertTrue(store.canPresent(route))
-        for _ in 0..<300 where loaded.cleaning {try? await Task.sleep(nanoseconds:10_000_000)}
+        // The session remains live while its worker drains; only prepareStop below changes its state.
+        await loaded.finishDisabling()
         XCTAssertFalse(loaded.cleaning)
         let drain=try XCTUnwrap(store.prepareStop(route.module));await drain.finish()
         XCTAssertFalse(store.status(route.module).modelLoaded)
