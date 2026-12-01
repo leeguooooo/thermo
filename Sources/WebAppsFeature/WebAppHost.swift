@@ -56,13 +56,16 @@ import WebKit
         if offlineRulesInstalled {
             entryNavigation = webView.load(URLRequest(url: URL(string: "\(Self.scheme)://\(app.slug)/index.html")!))
         } else {
-            Self.installNetworkBlock(on: webView.configuration.userContentController) { [weak self] error in
-                guard let self, !self.closed else { return }
-                if let error {
-                    self.loadState = .failed(error.localizedDescription)
-                } else {
+            Task { [weak self] in
+                do {
+                    let rules = try await Self.offlineRules()
+                    guard let self, !self.closed else { return }
+                    self.webView.configuration.userContentController.add(rules)
                     self.offlineRulesInstalled = true
                     self.loadPage()
+                } catch {
+                    guard let self, !self.closed else { return }
+                    self.loadState = .failed(error.localizedDescription)
                 }
             }
         }
@@ -78,20 +81,32 @@ import WebKit
         store = nil
     }
 
-    /// Blocks every network URL before the first page loads. If the rule list cannot compile the page
-    /// is not loaded at all rather than loaded unblocked.
-    private static func installNetworkBlock(on controller: WKUserContentController, completion: @escaping @MainActor (Error?) -> Void) {
-        // WebKit's rule regexes have no alternation, hence one rule per scheme family.
-        let rules = #"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},{"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}}]"#
-        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "dev.thermo.webapps.offline.v2", encodedContentRuleList: rules) { list, error in
-            Task { @MainActor in
-                guard let list else {
-                    completion(error ?? URLError(.cannotLoadFromNetwork))
-                    return
+    // Each enabled app uses the same rules. Compile once even when several pages open together.
+    private static var pendingRules: Task<WKContentRuleList, Error>?
+
+    private static func offlineRules() async throws -> WKContentRuleList {
+        if let pendingRules { return try await pendingRules.value }
+        let task = Task { @MainActor in
+            guard let store = WKContentRuleListStore.default() else { throw URLError(.resourceUnavailable) }
+            let identifier = "dev.thermo.webapps.offline.v2"
+            if let existing = try? await store.contentRuleList(forIdentifier: identifier) { return existing }
+            let json = #"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},{"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}}]"#
+            do {
+                guard let compiled = try await store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: json) else {
+                    throw WKError(.contentRuleListStoreCompileFailed)
                 }
-                controller.add(list)
-                completion(nil)
+                return compiled
+            } catch {
+                // Another Thermo process may have finished compiling the same list.
+                if let existing = try? await store.contentRuleList(forIdentifier: identifier) { return existing }
+                throw error
             }
+        }
+        pendingRules = task
+        do { return try await task.value }
+        catch {
+            pendingRules = nil
+            throw error
         }
     }
 }
