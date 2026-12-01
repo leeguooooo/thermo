@@ -12,13 +12,18 @@ struct FeatureCenterPage:View {
     var body:some View {
         let switches = center.switches
         WindowPage(title:tr("Feature Center"),subtitle:tr("Choose what runs in Thermo and review its declared access.")) {
-            HStack {
-                Text(tr("%1$@ of %2$@ features are on.",String(switches.filter{$0.enabled}.count),String(switches.count)))
-                    .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
-                Spacer()
-                SetupShareControls(center:center)
-                Button(tr("All operation history")){MainWindow.show(.native(.init(BuiltinModuleManifests.history.id,"home")))}
-                    .buttonStyle(PillButtonStyle())
+            let summary = Text(tr("%1$@ of %2$@ features are on.", String(switches.filter { $0.enabled }.count), String(switches.count)))
+                .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    summary.fixedSize()
+                    Spacer()
+                    actions.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    summary
+                    actions
+                }
             }
             Text(tr("Access records cover requests handled by module permissions. Other recorded changes appear in operation history."))
                 .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
@@ -41,6 +46,17 @@ struct FeatureCenterPage:View {
             ModuleMarketSection(model:ModuleMarketModel.shared(center)).padding(.top,Theme.Space.m)
         }
     }
+
+    private var actions: some View {
+        HStack(spacing: Theme.Space.s) {
+            SetupShareControls(center: center)
+            Button(tr("All operation history")) {
+                MainWindow.show(.native(.init(BuiltinModuleManifests.history.id, "home")))
+            }
+            .buttonStyle(PillButtonStyle())
+        }
+    }
+
 }
 
 /// One line of what the feature costs, sampled every few seconds while the page is open.
