@@ -236,7 +236,7 @@ if [ -n "$NOTARY_PROFILE" ]; then
 
     # Public CLI mirror and GitHub Release use the same signed universal archive.
     CLI_ARCHIVE=thermo-cli-macos-universal.tar.gz
-    tar -czf "$DIST/$CLI_ARCHIVE" -C "$DIST" thermo thermo-helper ThirdPartyNotices
+    tar --exclude .DS_Store -czf "$DIST/$CLI_ARCHIVE" -C "$DIST" thermo thermo-helper ThirdPartyNotices
     (cd "$DIST" && shasum -a 256 "$CLI_ARCHIVE" > "$CLI_ARCHIVE.sha256")
 
     spctl -a -vv "$APP"

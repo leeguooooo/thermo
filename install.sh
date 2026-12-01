@@ -11,8 +11,9 @@ thermo_archive=thermo-cli-macos-universal.tar.gz
 curl -fLSs "$THERMO_ASSET_BASE/$thermo_archive" -o "$thermo_stage/$thermo_archive"
 curl -fLSs "$THERMO_ASSET_BASE/$thermo_archive.sha256" -o "$thermo_stage/$thermo_archive.sha256"
 (cd "$thermo_stage" && shasum -a 256 -c "$thermo_archive.sha256")
-# Validate names and entry types before extraction; license directories must not be links.
-tar -tzf "$thermo_stage/$thermo_archive" | awk '
+# Older bundles can contain Finder metadata inside the license tree. Omit it from all three tar passes.
+# Validate the names and types of everything that will be extracted.
+tar --exclude .DS_Store -tzf "$thermo_stage/$thermo_archive" | awk '
     $0 == "thermo" || $0 == "thermo-helper" || $0 == "ThirdPartyNotices/" ||
     $0 ~ /^ThirdPartyNotices\/([A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*\/?$/ {
         if (seen[$0]++) bad = 1
@@ -20,11 +21,11 @@ tar -tzf "$thermo_stage/$thermo_archive" | awk '
     }
     { bad = 1 }
     END { exit bad }'
-tar -tvzf "$thermo_stage/$thermo_archive" | awk '
+tar --exclude .DS_Store -tvzf "$thermo_stage/$thermo_archive" | awk '
     substr($1, 1, 1) != "-" && substr($1, 1, 1) != "d" { bad = 1 }
     / -> | link to / { bad = 1 }
     END { exit bad }'
-tar -xzf "$thermo_stage/$thermo_archive" -C "$thermo_stage"
+tar --exclude .DS_Store -xzf "$thermo_stage/$thermo_archive" -C "$thermo_stage"
 for thermo_binary in thermo thermo-helper; do
     [ -f "$thermo_stage/$thermo_binary" ] && [ ! -L "$thermo_stage/$thermo_binary" ]
     codesign --verify --strict "$thermo_stage/$thermo_binary"

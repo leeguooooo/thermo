@@ -9,7 +9,7 @@ class InstallerTests(unittest.TestCase):
             root = pathlib.Path(tmp)
             archive = root / "thermo-cli-macos-universal.tar.gz"
             with tarfile.open(archive, "w:gz") as tar:
-                for name, data in {"thermo": b"#!/bin/sh\necho test-version\n", "thermo-helper": b"helper", "ThirdPartyNotices/MathJax/LICENSE": b"license", "ThirdPartyNotices/swift-sdk-LICENSE.txt": b"sdk"}.items():
+                for name, data in {"thermo": b"#!/bin/sh\necho test-version\n", "thermo-helper": b"helper", "ThirdPartyNotices/MathJax/LICENSE": b"license", "ThirdPartyNotices/swift-sdk-LICENSE.txt": b"sdk", "ThirdPartyNotices/.DS_Store": b"Finder metadata"}.items():
                     item = tarfile.TarInfo(name); item.size = len(data); item.mode = 0o755 if name == "thermo" else 0o644
                     tar.addfile(item, io.BytesIO(data))
                 if bad:
@@ -34,6 +34,7 @@ class InstallerTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
                 self.assertEqual((dest / "thermo-notices/MathJax/LICENSE").read_bytes(), b"license")
                 self.assertEqual((dest / "thermo-notices/swift-sdk-LICENSE.txt").read_bytes(), b"sdk")
+                self.assertFalse((dest / "thermo-notices/.DS_Store").exists())
                 self.assertTrue((dest / "thermo").is_file())
 
     def test_nested_notices(self): self.run_install()
