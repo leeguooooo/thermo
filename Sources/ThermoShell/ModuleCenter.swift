@@ -362,11 +362,13 @@ struct ModuleSceneView: NSViewControllerRepresentable {
 struct ModuleSwitches: View {
     @ObservedObject var center: ModuleCenter
     let switches: [ModuleCenter.FeatureSwitch]
+    let terms: [String]
     @State private var showingMenu: NativeUIEntryRef?
     @State private var activity: ModuleManifest?
     @State private var expanded=Set<String>()
     var body: some View {
-        let pages = Dictionary(grouping: center.rootPages, by: { $0.module.id })
+        let pages = Dictionary(grouping: center.navigationPages, by: { $0.module.id })
+            .mapValues { FeatureCatalogSearch.launchPages($0, terms: terms) }
         let conflicts = center.navigationConflicts
         ForEach(Array(switches.enumerated()), id: \.element.manifest.id) { index, status in
             if index > 0 { InspectorDivider(inset: 46) }
@@ -421,6 +423,8 @@ struct ModuleSwitches: View {
         if let first = pages.first {
             if pages.count == 1 {
                 Button(tr("Open")) { MainWindow.show(first.target) }.buttonStyle(PillButtonStyle())
+                    .help(tr("Open %@", first.title))
+                    .accessibilityLabel(tr("Open %@", first.title))
             } else {
                 Menu {
                     ForEach(pages) { page in

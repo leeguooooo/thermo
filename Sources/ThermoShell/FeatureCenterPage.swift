@@ -36,7 +36,7 @@ struct FeatureCenterPage:View {
             if matches.isEmpty && !terms.isEmpty {
                 InspectorPanel { EmptyState(symbol: "magnifyingglass", title: tr("No matching items")) }
             } else {
-                VStack(spacing: 0) { ModuleSwitches(center: center, switches: matches) }.glass(radius: Theme.radius)
+                VStack(spacing: 0) { ModuleSwitches(center: center, switches: matches, terms: terms) }.glass(radius: Theme.radius)
             }
             ModuleMarketSection(model:ModuleMarketModel.shared(center)).padding(.top,Theme.Space.m)
         }

@@ -28,6 +28,20 @@ import XCTest
         XCTAssertTrue(FeatureCatalogSearch.matches(performance, terms: [], builtin: true))
     }
 
+    func testFeatureCenterCanOpenTheMatchedChildPageWithoutAnExtraNavigationStep() {
+        let language = L10n.override
+        L10n.override = .simplifiedChinese
+        defer { L10n.override = language }
+        withService { _, center, defaults, starts in
+            let id = BuiltinModuleManifests.space.id
+            defaults.set(true, forKey: ModuleCenter.key(id))
+            let pages = center.navigationPages.filter { $0.module.id == id }
+            XCTAssertEqual(FeatureCatalogSearch.launchPages(pages, terms: []).map(\.entry.id), ["browse"])
+            XCTAssertEqual(FeatureCatalogSearch.launchPages(pages, terms: FeatureCatalogSearch.terms("space 重复")).map(\.entry.id), ["duplicates"])
+            XCTAssertEqual(starts(), 0)
+        }
+    }
+
     func testChineseRecordingIntentUsesMetadataAndRequiresReviewedEnable() throws {
         let language=L10n.override;L10n.override = .simplifiedChinese;defer{L10n.override=language}
         try withService{service,center,_,starts in

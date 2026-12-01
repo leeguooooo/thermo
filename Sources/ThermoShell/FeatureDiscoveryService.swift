@@ -71,6 +71,19 @@ enum FeatureCatalogSearch {
         return terms.allSatisfy(words.contains)
     }
 
+    /// A search for a child page such as Duplicates should open that page directly.
+    static func launchPages(_ pages: [ModuleCenter.NavigationPage], terms: [String]) -> [ModuleCenter.NavigationPage] {
+        if !terms.isEmpty, let first = pages.first {
+            let module = normalized([first.module.id, first.module.name, first.moduleTitle].joined(separator: " "))
+            let matches = pages.filter { page in
+                let entry = normalized([page.title, page.entry.title, page.entry.id].joined(separator: " "))
+                return terms.contains(where: entry.contains) && terms.allSatisfy { entry.contains($0) || module.contains($0) }
+            }
+            if !matches.isEmpty { return matches }
+        }
+        return pages.filter { $0.entry.parent == nil }
+    }
+
     private static func normalized(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
     }
