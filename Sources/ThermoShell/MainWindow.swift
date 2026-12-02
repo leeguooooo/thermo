@@ -364,7 +364,7 @@ struct MainSidebar: View {
             }
             .padding(.horizontal, 18).padding(.top, 42).padding(.bottom, 8)
             ScrollViewReader { scroller in
-            ScrollView(showsIndicators: false) {
+            ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
                     moduleRows(.overview)
                     moduleRows(.machine)
@@ -401,12 +401,7 @@ struct MainSidebar: View {
                 }
                 .padding(.bottom, 8)
             }
-            // Rows scrolling under the footer fade out instead of being cut in half.
-            .mask(VStack(spacing: 0) {
-                Color.black
-                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18)
-            })
-            // The selected row is never left half-faded under the footer (Smart Check, sub-pages).
+            // Keep the active destination in the scrollable area above the fixed footer.
             .onAppear { DispatchQueue.main.async { scroller.scrollTo(page) } }
             .onChange(of: page) { p in
                 DispatchQueue.main.async { withAnimation(Theme.standard.unlessReduced(reduceMotion)) { scroller.scrollTo(p) } }
@@ -464,6 +459,9 @@ struct MainSidebar: View {
             .background {
                 if on {
                     RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.surfaceRaised)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Theme.accent).frame(width: 3, height: indent ? 12 : 15)
+                        }
                         .matchedGeometryEffect(id: "selection", in: selectionSpace)
                 }
             }

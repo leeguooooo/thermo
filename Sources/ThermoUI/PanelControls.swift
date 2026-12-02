@@ -19,13 +19,9 @@ package struct PanelButton: View {
             }
             // A crowded row squeezes other things first; the label never breaks onto two lines.
             .fixedSize()
-            .padding(.horizontal, 10).frame(minHeight: 24)
-            .foregroundStyle(on || prominent ? Color.white : Theme.textPrimary)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(prominent ? Theme.accent : on ? Theme.accent.opacity(0.8) : Color.white.opacity(0.08)))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PillButtonStyle(prominent: on || prominent))
+        .controlSize(.small)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

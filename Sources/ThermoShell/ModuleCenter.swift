@@ -371,46 +371,71 @@ struct ModuleSwitches: View {
             .mapValues { FeatureCatalogSearch.launchPages($0, terms: terms) }
         let conflicts = center.navigationConflicts
         ForEach(Array(switches.enumerated()), id: \.element.manifest.id) { index, status in
-            if index > 0 { InspectorDivider(inset: 46) }
-            VStack(alignment:.leading,spacing:0){
-            HStack(spacing: Theme.Space.m) {
-                Image(systemName: status.manifest.symbol).frame(width: 22).foregroundStyle(Theme.textSecondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    // Built-in features are worded in the app's own string table.
-                    Text(status.builtin ? tr(status.manifest.name) : status.manifest.localized(L10n.current.rawValue).name).font(Theme.body)
-                    if !status.manifest.summary.isEmpty {
-                        Text(status.builtin ? tr(status.manifest.summary) : status.manifest.localized(L10n.current.rawValue).summary).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+            let id = status.manifest.id
+            let manifest = status.manifest.localized(L10n.current.rawValue)
+            let title = status.builtin ? tr(status.manifest.name) : manifest.name
+            let description = status.builtin ? tr(status.manifest.summary) : manifest.summary
+            let isExpanded = expanded.contains(id)
+            if index > 0 { InspectorDivider(inset: 58) }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: Theme.Space.m) {
+                    Button {
+                        if isExpanded { expanded.remove(id) } else { expanded.insert(id) }
+                    } label: {
+                        HStack(spacing: Theme.Space.m) {
+                            IconTile(symbol: status.manifest.symbol, color: status.enabled ? Theme.accent : Theme.textSecondary, size: 30)
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 5) {
+                                    Text(title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                                        .rotationEffect(.degrees(isExpanded ? 90 : 0)).foregroundStyle(Theme.textTertiary)
+                                }
+                                if !description.isEmpty {
+                                    Text(description).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }.contentShape(Rectangle())
                     }
-                    if let issue = center.switchIssues[status.manifest.id] ?? center.navigationIssue(status.manifest.id, conflicts: conflicts) {
-                        Text(issue).font(Theme.secondary).foregroundStyle(Theme.caution)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(title + ", " + tr("Access and stop details"))
+                    .accessibilityValue(tr(isExpanded ? "Expanded" : "Collapsed"))
+                    .accessibilityIdentifier("module-center-details-" + id)
+                    if status.enabled {
+                        launchControl(for: id, pages: pages[id] ?? [])
+                            .controlSize(.small).fixedSize().accessibilityIdentifier("module-center-open-" + id)
                     }
-                    if center.changing.contains(status.manifest.id) {
-                        Text(tr("stopping…")).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
-                    } else {
-                        ModuleUsageLine(center: center, id: status.manifest.id, builtin: status.builtin, enabled: status.enabled)
-                    }
+                    Toggle("", isOn: Binding(get: { status.enabled }, set: { on in
+                        center.setEnabled(id, on)
+                        if !on { expanded.insert(id) }
+                    }))
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel(title)
+                    .accessibilityIdentifier("module-center-toggle-" + id)
+                    .disabled(center.changing.contains(id))
                 }
-                Spacer()
-                if status.enabled {
-                    launchControl(for: status.manifest.id, pages: pages[status.manifest.id] ?? [])
-                        .controlSize(.small)
-                        .accessibilityIdentifier("module-center-open-" + status.manifest.id)
+                .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
+                if let issue = center.switchIssues[id] ?? center.navigationIssue(id, conflicts: conflicts) {
+                    Text(issue).font(Theme.secondary).foregroundStyle(Theme.caution)
+                        .padding(.leading, 58).padding(.trailing, Theme.Space.l).padding(.bottom, Theme.Space.s)
                 }
-                Button(tr("Access records")){activity=status.manifest.localized(L10n.current.rawValue)}
-                    .buttonStyle(PillButtonStyle()).controlSize(.small).fixedSize()
-                    .accessibilityLabel(tr("Access records for %1$@",status.builtin ? tr(status.manifest.name):status.manifest.localized(L10n.current.rawValue).name))
-                    .accessibilityIdentifier("module-center-activity-"+status.manifest.id)
-                Toggle("", isOn: Binding(get: { status.enabled }, set: { center.setEnabled(status.manifest.id,$0);if !$0{expanded.insert(status.manifest.id)} }))
-                    .labelsHidden().toggleStyle(.switch).accessibilityLabel(status.builtin ? tr(status.manifest.name):status.manifest.localized(L10n.current.rawValue).name)
-                    .accessibilityIdentifier("module-center-toggle-"+status.manifest.id)
-                    .disabled(center.changing.contains(status.manifest.id))
-            }.padding(.horizontal, Theme.Space.m).padding(.vertical, 8)
-                DisclosureGroup(tr("Access and stop details"),isExpanded:Binding(get:{expanded.contains(status.manifest.id)},set:{if $0{expanded.insert(status.manifest.id)}else{expanded.remove(status.manifest.id)}})) {
-                    ModuleCapabilityDetails(manifest:status.manifest,builtin:status.builtin).padding(.top,8)
-                    if let progress=center.stopProgress[status.manifest.id]{ModuleStopDetails(center:center,id:status.manifest.id,progress:progress).padding(.top,8)}
-                }.font(Theme.secondary).foregroundStyle(Theme.textSecondary)
-                    .accessibilityIdentifier("module-center-details-"+status.manifest.id)
-                    .padding(.leading,46).padding(.trailing,Theme.Space.m).padding(.bottom,12)
+                if center.changing.contains(id) {
+                    Text(tr("stopping…")).font(Theme.secondary).foregroundStyle(Theme.caution)
+                        .padding(.leading, 58).padding(.bottom, Theme.Space.s)
+                }
+                if isExpanded {
+                    VStack(alignment: .leading, spacing: Theme.Space.s) {
+                        ModuleUsageLine(center: center, id: id, builtin: status.builtin, enabled: status.enabled)
+                        ModuleCapabilityDetails(manifest: status.manifest, builtin: status.builtin)
+                        if let progress = center.stopProgress[id] { ModuleStopDetails(center: center, id: id, progress: progress) }
+                        Button(tr("Access records")) { activity = manifest }
+                            .buttonStyle(.link)
+                            .accessibilityLabel(tr("Access records for %1$@", title))
+                            .accessibilityIdentifier("module-center-activity-" + id)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 58).padding(.trailing, Theme.Space.l).padding(.bottom, Theme.Space.m)
+                }
             }
 
         }
@@ -418,11 +443,20 @@ struct ModuleSwitches: View {
             ModuleActivityView(manifest: target.manifest) { activity = nil }
         }
     }
+    private var openLabel: some View {
+        HStack(spacing: 4) {
+            Text(tr("Open"))
+            Image(systemName: "arrow.right").font(.system(size: 10, weight: .semibold))
+                .accessibilityHidden(true)
+        }
+    }
+
     @ViewBuilder
     private func launchControl(for id: String, pages: [ModuleCenter.NavigationPage]) -> some View {
         if let first = pages.first {
             if pages.count == 1 {
-                Button(tr("Open")) { MainWindow.show(first.target) }.buttonStyle(PillButtonStyle())
+                Button { MainWindow.show(first.target) } label: { openLabel }
+                    .buttonStyle(PillButtonStyle(.inline))
                     .help(tr("Open %@", first.title))
                     .accessibilityLabel(tr("Open %@", first.title))
             } else {
@@ -435,19 +469,20 @@ struct ModuleSwitches: View {
                 } primaryAction: {
                     MainWindow.show(first.target)
                 }
-                .fixedSize()
+                .menuStyle(.borderlessButton).foregroundStyle(Theme.accent).fixedSize()
             }
         } else if let tool = ShellTool.owning(id) {
-            Button(tr("Open")) { MainWindow.show(tool: tool) }.buttonStyle(PillButtonStyle())
+            Button { MainWindow.show(tool: tool) } label: { openLabel }
+                .buttonStyle(PillButtonStyle(.inline))
         } else if let entry = ShellNativeCatalog.catalog.menuEntries.first(where: { $0.ref.module == id }) {
-            Button(tr("Open")) {
+            Button {
                 if entry.hasContent {
                     showingMenu = entry.ref
                 } else {
                     ShellState.shared.nativeFeatures.activate(entry.ref)
                 }
-            }
-            .buttonStyle(PillButtonStyle())
+            } label: { openLabel }
+            .buttonStyle(PillButtonStyle(.inline))
             .popover(isPresented: Binding(get: { showingMenu == entry.ref }, set: { if !$0 { showingMenu = nil } })) {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
                     NativeFeatureMenuView(ref: entry.ref, placement: .popover, onSelect: { showingMenu = nil })
@@ -491,17 +526,14 @@ struct ModulePanelLinks: View {
     @ObservedObject private var center = ModuleCenter.shared
     var body: some View {
         let roots = center.rootPages
-        ForEach(Array(roots.prefix(2))) { item in
-            Button { MainWindow.show(item.target) } label: { Image(systemName: item.symbol).frame(width: 22) }
-                .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(item.navigationTitle)
-                .accessibilityLabel(item.navigationTitle)
-        }
-        if roots.count > 2 {
+        if !roots.isEmpty {
             Menu {
-                ForEach(Array(roots.dropFirst(2))) { item in
-                    Button(item.navigationTitle) { MainWindow.show(item.target) }
+                ForEach(roots) { item in
+                    Button { MainWindow.show(item.target) } label: {
+                        Label(item.navigationTitle, systemImage: item.symbol)
+                    }
                 }
-            } label: { Image(systemName: "puzzlepiece.extension").frame(width: 22) }
+            } label: { Label(tr("Features"), systemImage: "square.grid.2x2") }
             .menuStyle(.borderlessButton).fixedSize().help(tr("Features"))
         }
     }

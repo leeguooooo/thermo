@@ -9,52 +9,62 @@ struct FeatureCenterPage:View {
     @ObservedObject var center:ModuleCenter
     @State private var query = ""
 
-    var body:some View {
+    @State private var showingRuntime = false
+
+    var body: some View {
         let switches = center.switches
-        WindowPage(title:tr("Feature Center"),subtitle:tr("Choose what runs in Thermo and review its declared access.")) {
-            let summary = Text(tr("%1$@ of %2$@ features are on.", String(switches.filter { $0.enabled }.count), String(switches.count)))
-                .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    summary.fixedSize()
+        let terms = FeatureCatalogSearch.terms(query)
+        let matches = switches.filter { FeatureCatalogSearch.matches($0.manifest, terms: terms, builtin: $0.builtin) }
+        WindowPage(title: tr("Feature Center"), subtitle: tr("Choose what runs in Thermo and review its declared access."), trailing: {
+            SetupShareControls(center: center)
+        }) {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                SearchField(text: $query, prompt: tr("Search installed features"))
+                    .accessibilityIdentifier("module-center-search")
+                HStack(spacing: Theme.Space.s) {
+                    if terms.isEmpty {
+                        Text(tr("%1$@ of %2$@ features are on.", String(switches.filter { $0.enabled }.count), String(switches.count)))
+                    } else {
+                        Text(tr("Matching features: %@", String(matches.count)))
+                    }
+                    Button { showingRuntime.toggle() } label: {
+                        Image(systemName: "info.circle").frame(width: 22, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tr("Runtime and access records"))
+                    .help(tr("Runtime and access records"))
+                    .popover(isPresented: $showingRuntime) { runtimeDetails }
                     Spacer()
-                    actions.fixedSize()
+                    Button(tr("All operation history")) {
+                        MainWindow.show(.native(.init(BuiltinModuleManifests.history.id, "home")))
+                    }
+                    .buttonStyle(.link).font(Theme.secondary)
                 }
-                VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    summary
-                    actions
-                }
-            }
-            Text(tr("Access records cover requests handled by module permissions. Other recorded changes appear in operation history."))
                 .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
-            TimelineView(.periodic(from:.now,by:3)){_ in
-                if let thermo=ModuleUsage.read(getpid()) {
-                    Text(tr("Built-in features run inside Thermo, which uses %1$@ of memory now. A single feature's share can't be measured.",ModuleUsageLine.memory(thermo.footprintBytes)))
-                        .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
-                        .accessibilityIdentifier("module-center-thermo-usage")
+                if matches.isEmpty && !terms.isEmpty {
+                    InspectorPanel { EmptyState(symbol: "magnifyingglass", title: tr("No matching items")) }
+                } else {
+                    VStack(spacing: 0) { ModuleSwitches(center: center, switches: matches, terms: terms) }
+                        .glass(radius: Theme.radius)
                 }
             }
-            SearchField(text: $query, prompt: tr("Search installed features"))
-                .accessibilityIdentifier("module-center-search")
-            let terms = FeatureCatalogSearch.terms(query)
-            let matches = switches.filter { FeatureCatalogSearch.matches($0.manifest, terms: terms, builtin: $0.builtin) }
-            if matches.isEmpty && !terms.isEmpty {
-                InspectorPanel { EmptyState(symbol: "magnifyingglass", title: tr("No matching items")) }
-            } else {
-                VStack(spacing: 0) { ModuleSwitches(center: center, switches: matches, terms: terms) }.glass(radius: Theme.radius)
-            }
-            ModuleMarketSection(model:ModuleMarketModel.shared(center)).padding(.top,Theme.Space.m)
+            ModuleMarketSection(model: ModuleMarketModel.shared(center))
         }
     }
 
-    private var actions: some View {
-        HStack(spacing: Theme.Space.s) {
-            SetupShareControls(center: center)
-            Button(tr("All operation history")) {
-                MainWindow.show(.native(.init(BuiltinModuleManifests.history.id, "home")))
+    private var runtimeDetails: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            Text(tr("Runtime and access records")).font(Theme.heading)
+            TimelineView(.periodic(from: .now, by: 3)) { _ in
+                if let usage = ModuleUsage.read(getpid()) {
+                    Text(tr("Built-in features run inside Thermo, which uses %1$@ of memory now. A single feature's share can't be measured.", ModuleUsageLine.memory(usage.footprintBytes)))
+                        .accessibilityIdentifier("module-center-thermo-usage")
+                }
             }
-            .buttonStyle(PillButtonStyle())
+            Text(tr("Access records cover requests handled by module permissions. Other recorded changes appear in operation history."))
         }
+        .font(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+        .padding(Theme.Space.l).frame(width: 295, alignment: .leading)
     }
 
 }

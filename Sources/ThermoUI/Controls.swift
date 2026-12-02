@@ -30,51 +30,89 @@ extension View {
     }
 }
 
-/// Buttons in the window. `prominent` fills with the color, for the one thing a page asks you to do;
-/// the rest are quiet grey.
+/// Filled commands, secondary actions and lightweight links share the same sizing and feedback.
 package struct PillButtonStyle: ButtonStyle {
-    package init(prominent:Bool = false,color:Color = Theme.accent) {self.prominent=prominent;self.color=color}
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.controlSize) private var controlSize
-    var prominent = false
-    var color: Color = Theme.accent
+    package enum Emphasis { case primary, secondary, inline }
 
-    package func makeBody(configuration: Configuration) -> some View {
-        let small = controlSize == .small || controlSize == .mini
-        return PillBody(configuration: configuration, prominent: prominent, color: color, small: small,
-                        enabled: isEnabled, reduceMotion: reduceMotion)
+    private let emphasis: Emphasis
+    private let color: Color
+    @Environment(\.controlSize) private var controlSize
+
+    package init(prominent: Bool = false, color: Color = Theme.accent) {
+        self.init(prominent ? .primary : .secondary, color: color)
     }
 
-    private struct PillBody: View {
-        let configuration: Configuration
-        let prominent: Bool
-        let color: Color
-        let small: Bool
-        let enabled: Bool
-        let reduceMotion: Bool
-        @State private var hover = false
+    package init(_ emphasis: Emphasis, color: Color = Theme.accent) {
+        self.emphasis = emphasis
+        self.color = color
+    }
 
-        var fill: Color {
-            if prominent { return color.opacity(configuration.isPressed ? 0.75 : hover ? 1 : 0.88) }
-            return Color.white.opacity(configuration.isPressed ? 0.15 : hover ? 0.11 : 0.075)
+    package func makeBody(configuration: Configuration) -> some View {
+        Face(configuration: configuration, emphasis: emphasis,
+             tint: configuration.role == .destructive ? Theme.danger : color,
+             compact: controlSize == .small || controlSize == .mini, large: controlSize == .large)
+    }
+
+    private struct Face: View {
+        let configuration: Configuration
+        let emphasis: Emphasis
+        let tint: Color
+        let compact: Bool
+        let large: Bool
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.isFocused) private var focused
+        @Environment(\.colorSchemeContrast) private var contrast
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.displayScale) private var displayScale
+        @State private var hovered = false
+
+        private var pressed: Bool { enabled && configuration.isPressed }
+        private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: compact ? 6 : 8, style: .continuous) }
+
+        private var ink: Color {
+            guard enabled else { return .secondary }
+            switch emphasis {
+            case .primary: return .white
+            case .secondary: return .primary
+            case .inline: return tint
+            }
+        }
+
+        private var backgroundColor: Color {
+            guard enabled else { return emphasis == .inline ? .clear : .primary.opacity(0.045) }
+            switch emphasis {
+            case .primary: return tint
+            case .secondary: return .primary.opacity(pressed ? 0.15 : hovered ? 0.105 : 0.055)
+            case .inline: return tint.opacity(pressed ? 0.18 : hovered ? 0.10 : 0)
+            }
         }
 
         var body: some View {
             configuration.label
-                .font(.system(size: small ? 11.5 : 12.5, weight: prominent ? .semibold : .medium))
-                .foregroundStyle(prominent ? Color.white : Theme.textPrimary)
+                .font(.system(size: large ? 14 : compact ? 12 : 13, weight: emphasis == .primary ? .semibold : .medium))
+                .foregroundStyle(ink)
                 .lineLimit(1)
-                .padding(.horizontal, small ? 9 : 12).frame(minHeight: small ? 22 : 28)
-                .background(RoundedRectangle(cornerRadius: small ? 6 : 7, style: .continuous).fill(fill))
-                .overlay(RoundedRectangle(cornerRadius: small ? 6 : 7, style: .continuous)
-                    .strokeBorder(Color.white.opacity(prominent ? 0.16 : 0.08)))
-                .opacity(enabled ? 1 : 0.4)
-                .contentShape(Rectangle())
-                .onHover { hover = enabled && $0 }
-                .animation(reduceMotion ? nil : Theme.quick, value: hover)
-                .animation(reduceMotion ? nil : Theme.quick, value: configuration.isPressed)
+                .padding(.horizontal, emphasis == .inline ? 6 : large ? 19 : compact ? 10 : 13)
+                .frame(minHeight: large ? 38 : compact ? 24 : 30)
+                .background {
+                    shape.fill(backgroundColor)
+                    if emphasis == .primary && enabled {
+                        // Deepen the existing tint behind small white labels.
+                        shape.fill(.black.opacity(pressed ? 0.35 : hovered ? 0.20 : 0.27))
+                    }
+                }
+                .overlay {
+                    if focused && enabled {
+                        shape.strokeBorder(tint, lineWidth: 2)
+                    } else if emphasis != .inline {
+                        shape.strokeBorder(Color.primary.opacity(contrast == .increased ? 0.58 : hovered && enabled ? 0.23 : 0.12),
+                                          lineWidth: contrast == .increased ? 1.5 : 1 / max(1, displayScale))
+                    }
+                }
+                .contentShape(shape)
+                .onHover { hovered = $0 }
+                .animation(reduceMotion ? nil : Theme.quick, value: hovered)
+                .animation(reduceMotion ? nil : Theme.quick, value: pressed)
         }
     }
 }
-

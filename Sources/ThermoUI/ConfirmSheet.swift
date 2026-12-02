@@ -57,23 +57,33 @@ package struct ConfirmSheet: View {
     package var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: destructive ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                Image(systemName: destructive ? "exclamationmark.triangle.fill" : "doc.text.magnifyingglass")
                     .font(.title2).foregroundStyle(destructive ? Color.orange : Color.accentColor)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline)
+                    Text(title).font(Theme.heading).accessibilityAddTraits(.isHeader)
                     Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             // ImageRenderer cannot draw scroll views; previews get the plain list.
-            if renderingPreview { reviewContent } else { ScrollView { reviewContent }.frame(maxHeight: 220) }
+            if renderingPreview {
+                reviewContent
+            } else {
+                ViewThatFits(in: .vertical) {
+                    reviewContent.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { reviewContent }.frame(height: 220)
+                }
+                .frame(maxHeight: 220, alignment: .topLeading)
+            }
             if let accessory { accessory }
             Text(footnote).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
+            Divider()
+            HStack(spacing: Theme.Space.s) {
                 Spacer()
                 Button(tr("Cancel"), action: cancel).keyboardShortcut(.cancelAction)
+                    .buttonStyle(PillButtonStyle(.secondary))
                 Button(role: destructive ? .destructive : nil, action: confirm) { Text(confirmTitle) }
                     .disabled(!confirmEnabled)
-                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction).buttonStyle(PillButtonStyle(.primary))
             }
         }
         .padding(20)

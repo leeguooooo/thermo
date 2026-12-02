@@ -11,12 +11,17 @@ struct SetupShareControls:View {
     @State private var pending:PendingImport?
     @State private var problem:String?
     var body:some View {
-        HStack(spacing:Theme.Space.s){
-            Button(tr("Export setup…")){export()}.buttonStyle(PillButtonStyle())
+        Menu {
+            Button { export() } label: { Label(tr("Export setup…"), systemImage: "square.and.arrow.up") }
                 .accessibilityIdentifier("module-center-export-setup")
-            Button(tr("Import setup…")){choose()}.buttonStyle(PillButtonStyle())
+            Button { choose() } label: { Label(tr("Import setup…"), systemImage: "square.and.arrow.down") }
                 .accessibilityIdentifier("module-center-import-setup")
+        } label: {
+            Label(tr("Configuration"), systemImage: "slider.horizontal.3")
+                .font(Theme.secondary.weight(.medium))
         }
+        .menuStyle(.borderlessButton).fixedSize()
+        .help(tr("Import or export feature settings"))
         .sheet(item:$pending){item in SetupImportReview(center:center,review:item.review){pending=nil}}
         .alert(tr("Can't use this file"),isPresented:Binding(get:{problem != nil},set:{if !$0{problem=nil}})){
             Button(tr("OK")){problem=nil}

@@ -139,10 +139,10 @@ extension PageHeader where Trailing == EmptyView, Below == EmptyView {
 
 // MARK: - Tabs
 
-/// A segmented control drawn for the dark window: the selection slides between the options.
+/// Page destinations use a tab strip. Short filters and mutually exclusive settings use a segmented control.
 package struct ThermoTabs<Value: Hashable>: View {
     package init(selection:Binding<Value>,options:[(Value,String)],size:Size = .regular,label:String = "") {self._selection=selection;self.options=options;self.size=size;self.label=label}
-    package enum Size { case regular, small }
+    package enum Size { case regular, small, navigation }
 
     @Binding var selection: Value
     let options: [(Value, String)]
@@ -153,25 +153,51 @@ package struct ThermoTabs<Value: Hashable>: View {
     @State private var hovered: Value?
 
     package var body: some View {
-        HStack(spacing: 2) {
-            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+        if size == .navigation {
+            ViewThatFits(in: .horizontal) {
+                items.fixedSize()
+                Picker(label, selection: $selection) {
+                    ForEach(options, id: \.0) { option in Text(option.1).tag(option.0) }
+                }
+                .pickerStyle(.menu).fixedSize()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(alignment: .bottom) {
+                Rectangle().fill(Theme.hairline).frame(height: 1)
+            }
+        } else {
+            items
+                .padding(2)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .fixedSize()
+        }
+    }
+
+    private var items: some View {
+        HStack(spacing: size == .navigation ? 4 : 2) {
+            ForEach(options, id: \.0) { option in
                 let on = option.0 == selection
                 Button {
-                    withAnimation(Theme.standard.unlessReduced(reduceMotion)) { selection = option.0 }
+                    withAnimation(Theme.quick.unlessReduced(reduceMotion)) { selection = option.0 }
                 } label: {
                     Text(option.1)
-                        .font(.system(size: size == .small ? 11 : 12.5, weight: on ? .semibold : .medium))
-                        .foregroundStyle(on ? Theme.textPrimary : hovered == option.0 ? Theme.textPrimary.opacity(0.85) : Theme.textSecondary)
+                        .font(.system(size: size == .small ? 11.5 : 13, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on || hovered == option.0 ? Theme.textPrimary : Theme.textSecondary)
                         .lineLimit(1)
-                        .padding(.horizontal, size == .small ? 9 : 14)
-                        .frame(height: size == .small ? 22 : 28)
+                        .padding(.horizontal, size == .small ? 9 : 11)
+                        .frame(height: size == .navigation ? 33 : size == .small ? 23 : 27)
                         .background {
-                            if on {
-                                RoundedRectangle(cornerRadius: size == .small ? 6 : 7, style: .continuous)
-                                    .fill(Color.white.opacity(0.13))
-                                    .overlay(RoundedRectangle(cornerRadius: size == .small ? 6 : 7, style: .continuous)
-                                        .strokeBorder(Color.white.opacity(0.10)))
-                                    .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                            if size != .navigation && on {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.surfaceActive)
+                                    .matchedGeometryEffect(id: "selection", in: namespace)
+                            } else if hovered == option.0 {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.surface)
+                            }
+                        }
+                        .overlay(alignment: .bottom) {
+                            if size == .navigation && on {
+                                Capsule().fill(Theme.accent).frame(height: 2)
+                                    .padding(.horizontal, 8)
                                     .matchedGeometryEffect(id: "selection", in: namespace)
                             }
                         }
@@ -183,13 +209,10 @@ package struct ThermoTabs<Value: Hashable>: View {
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             }
         }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: size == .small ? 8 : 9, style: .continuous).fill(Color.white.opacity(0.055)))
-        .overlay(RoundedRectangle(cornerRadius: size == .small ? 8 : 9, style: .continuous).strokeBorder(Theme.hairline))
-        .fixedSize()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
     }
+
 }
 
 // MARK: - Search
@@ -206,19 +229,25 @@ package struct SearchField: View {
     package var body: some View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.textTertiary)
-            TextField(prompt, text: $text).textFieldStyle(.plain).font(.system(size: 12)).focused($focused)
+            TextField(prompt, text: $text).textFieldStyle(.plain).font(Theme.body).focused($focused)
                 .accessibilityLabel(prompt)
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)) }
+                Button {
+                    text = ""
+                    focused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 12))
+                        .frame(width: 22, height: 24).contentShape(Rectangle())
+                }
                     .buttonStyle(.plain).foregroundStyle(Theme.textTertiary)
                     .help(tr("Clear search")).accessibilityLabel(tr("Clear search"))
             }
         }
-        .padding(.horizontal, 10).frame(height: 28)
+        .padding(.leading, 10).padding(.trailing, 5).frame(height: 30)
         .frame(width: width)
         .background(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).fill(Color.white.opacity(focused ? 0.08 : 0.055)))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
-            .strokeBorder(focused ? Theme.accent.opacity(0.55) : Theme.hairline))
+            .strokeBorder(focused ? Theme.accent.opacity(0.85) : Theme.border, lineWidth: focused ? 1.5 : 1))
         .animation(Theme.quick, value: focused)
         .background(shortcutButton)
     }
@@ -353,7 +382,7 @@ package struct SectionHeader<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
     package var body: some View {
         HStack(alignment: .lastTextBaseline) {
-            Text(title).font(Theme.sectionTitle).foregroundStyle(Theme.textSecondary)
+            Text(title).font(Theme.sectionTitle).foregroundStyle(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             trailing()
@@ -481,13 +510,15 @@ package struct EmptyState: View {
     package var body: some View {
         VStack(spacing: 8) {
             Image(systemName: symbol).font(.system(size: 26, weight: .light)).foregroundStyle(Theme.textTertiary)
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.textSecondary)
+            Text(title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             if let detail {
-                Text(detail).font(Theme.caption).foregroundStyle(Theme.textTertiary).multilineTextAlignment(.center)
+                Text(detail).font(Theme.secondary).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 360)
             }
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 48)
+        .padding(.horizontal, Theme.Space.l).frame(maxWidth: .infinity).padding(.vertical, 32)
     }
 }
 

@@ -6,7 +6,7 @@ package struct ActionButtonStyle: ViewModifier {
 
     let prominent: Bool
     package func body(content: Content) -> some View {
-        if prominent { content.buttonStyle(.borderedProminent) } else { content.buttonStyle(.bordered) }
+        content.buttonStyle(PillButtonStyle(prominent: prominent))
     }
 }
 

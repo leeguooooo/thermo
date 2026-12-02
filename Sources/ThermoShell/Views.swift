@@ -68,7 +68,6 @@ struct PopoverView: View {
                 PanelButton(title: tr("Open Console"), symbol: "macwindow", prominent: true) { MainWindow.show(.overview) }
             } icons: {
                 ModulePanelLinks()
-                shortcut("stethoscope", tr("AI Agent Diagnostics"), .native(.init(BuiltinModuleManifests.agents.id,"home")))
                 ForEach(ShellNativeCatalog.catalog.menuEntries.filter{modules.isOn($0.ref.module)}) {entry in
                     if entry.hasContent {
                         Menu{NativeFeatureMenuView(ref:entry.ref,placement:.popover)} label:{Image(systemName:entry.symbol).frame(width:22)}
@@ -78,15 +77,23 @@ struct PopoverView: View {
                             .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr(entry.title))
                     }
                 }
-                shortcut("clock.arrow.circlepath", tr("History"), .native(.init(BuiltinModuleManifests.history.id,"home")))
                 // An icon like its neighbours, not a text button: the row stays short enough for one line by default.
                 shortcut("slider.horizontal.3", tr("Customize menu bar…"), .settings)
                 if ShellState.shared.updates.enabled {
                     Button { ShellState.shared.updates.checkForUpdates() } label: { Image(systemName: "arrow.triangle.2.circlepath").frame(width: 22) }
                         .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr("Check for Updates…"))
                 }
-                Button { NSApp.terminate(nil) } label: { Image(systemName: "power").frame(width: 22) }
-                    .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr("Quit Thermo"))
+                Menu {
+                    if modules.isOn(BuiltinModuleManifests.agents.id) {
+                        Button(tr("AI Agent Diagnostics")) { MainWindow.show(.native(.init(BuiltinModuleManifests.agents.id, "home"))) }
+                    }
+                    if modules.isOn(BuiltinModuleManifests.history.id) {
+                        Button(tr("History")) { MainWindow.show(.native(.init(BuiltinModuleManifests.history.id, "home"))) }
+                    }
+                    Divider()
+                    Button(tr("Quit Thermo")) { NSApp.terminate(nil) }
+                } label: { Image(systemName: "ellipsis.circle").frame(width: 22) }
+                .menuStyle(.borderlessButton).fixedSize().help(tr("More")).accessibilityLabel(tr("More"))
             }
             let left = (MenuClickAction(rawValue: menuLeftClick) ?? .panel).label
             let right = (MenuClickAction(rawValue: menuRightClick) ?? .menu).label
@@ -107,7 +114,12 @@ struct PopoverView: View {
 }
 
 
+private enum SettingsTab: String, CaseIterable {
+    case general = "General", menu = "Menu bar", tools = "Tools", about = "About"
+}
+
 struct SettingsView: View {
+    @State private var tab: SettingsTab = .general
     @ObservedObject private var installation = AppInstallationMonitor.shared
     @ObservedObject var monitor: SystemPresentation
     @AppStorage(Settings.showInDock) private var showInDock = true
@@ -141,169 +153,12 @@ struct SettingsView: View {
                     if let issue = installation.issue { Text(issue).foregroundStyle(Theme.caution) }
                 }.padding().background(Theme.caution.opacity(0.1)).cornerRadius(Theme.radius)
             }
-            section(tr("Features")) {
-                Button{MainWindow.show(.features)}label:{
-                    HStack(spacing:Theme.Space.m){Image(systemName:"puzzlepiece.extension").frame(width:22);Text(tr("Open Feature Center"));Spacer();Image(systemName:"chevron.right")}
-                        .font(Theme.body).foregroundStyle(Theme.textPrimary).padding(Theme.Space.m)
-                }.buttonStyle(.plain)
-            }
-            // Features with their own panel: one group of rows, each opening its panel.
-            section(tr("Tools")) {
-                // The tools come first, each from its own feature; then every other feature's settings rows.
-                ModuleSettingsControls(center: modules, models: .shared)
-            }
-            section(tr("General")) {
-                row(tr("Language")) {
-                    Picker("", selection: $language) {
-                        Text(tr("System")).tag("system")
-                        ForEach(Language.allCases) { Text($0.displayName).tag($0.rawValue) }
-                    }
-                    .onChange(of: language) { L10n.apply(preference: $0) }
-                }
-                Group {
-                    row(tr("Primary metric")) {
-                        Picker(tr("Primary metric"), selection: $menuPrimary) { ForEach(MenuMetric.allCases) { Text($0.label).tag($0.rawValue) } }.labelsHidden()
-                    }
-                    row(tr("Second metric")) {
-                        Picker(tr("Second metric"), selection: $menuSecondary) {
-                            Text(tr("No second metric")).tag("none")
-                            ForEach(MenuMetric.allCases) { Text($0.label).tag($0.rawValue) }
-                        }.labelsHidden()
-                    }
-                    row(tr("Menu bar shows")) {
-                        Picker(tr("Menu bar shows"), selection: $menuPresentation) {
-                            Text(tr("Icon and live data")).tag("both")
-                            Text(tr("Icon only")).tag("icon")
-                            Text(tr("Live data only")).tag("data")
-                        }.labelsHidden()
-                    }
-                    row(tr("Menu bar layout")) {
-                        Picker(tr("Menu bar layout"), selection: $menuLayout) {
-                            Text(tr("Horizontal")).tag("horizontal")
-                            Text(tr("Two lines")).tag("stacked")
-                        }.labelsHidden()
-                    }
-                    row(tr("Left click")) {
-                        Picker(tr("Left click"), selection: $menuLeft) {
-                            Text(tr("Panel")).tag("panel"); Text(tr("Main console")).tag("console"); Text(tr("Menu")).tag("menu")
-                        }.labelsHidden()
-                    }
-                    row(tr("Right click")) {
-                        Picker(tr("Right click"), selection: $menuRight) {
-                            Text(tr("Panel")).tag("panel"); Text(tr("Main console")).tag("console"); Text(tr("Menu")).tag("menu")
-                        }.labelsHidden()
-                    }
-                }
-                row(tr("Update every")) {
-                    Picker("", selection: $interval) {
-                        Text(tr("%1$@ s", "0.5")).tag(0.5); Text(tr("%1$@ s", "1")).tag(1.0); Text(tr("%1$@ s", "2")).tag(2.0); Text(tr("%1$@ s", "5")).tag(5.0)
-                    }
-                    .onChange(of: interval) { _ in monitor.reschedule() }
-                }
-                row(tr("Fahrenheit")) { Toggle("", isOn: $fahrenheit) }
-                row(tr("Show in Dock")) { Toggle("", isOn: $showInDock) }
-                row(tr("Launch at login"), last: true) {
-                    Toggle("", isOn: Binding(get: { loginItem.requested }, set: { loginItem.setRequested($0) }))
-                        .disabled(loginItem.state == .unknown || loginItem.state == .unavailable)
-                }
-            }
-            if loginItem.state == .needsApproval || loginItem.state == .unavailable || loginItem.error != nil {
-                statusPanel {
-                    if loginItem.state == .needsApproval {
-                        HStack {
-                            Label(tr("Launch at login is waiting for macOS approval."), systemImage: "hourglass")
-                            Spacer(minLength: Theme.Space.s)
-                            Button(tr("Open Login Items settings")) { loginItem.openSettings() }
-                                .buttonStyle(PillButtonStyle()).controlSize(.small)
-                        }
-                    } else if loginItem.state == .unavailable {
-                        Label(tr("macOS could not find Thermo’s login item. Open the installed app and try again."), systemImage: "exclamationmark.triangle")
-                    }
-                    if let error = loginItem.error {
-                        Text(error).foregroundStyle(Theme.caution).textSelection(.enabled)
-                    }
-                }
-            }
-            section(tr("Alerts")) {
-                row(tr("Warn me before my Mac gets slow")) {
-                    Toggle("", isOn: $slowdownAlerts)
-                        .onChange(of: slowdownAlerts) { enabled in if enabled { notifications.request() } }
-                }
-                row(tr("End left-behind AI tool processes automatically")) {
-                    Toggle("", isOn: $autoEndTools)
-                        .help(tr("When MCP servers and helpers that nobody uses add up to 1 GB or 50 processes, Thermo ends them and tells you. Sessions and apps are never closed."))
-                }
-                row(tr("Alert when hot"), last: !alertsEnabled) {
-                    Toggle("", isOn: $alertsEnabled)
-                        .onChange(of: alertsEnabled) { on in if on { SystemPresentation.requestNotificationPermission() } }
-                }
-                if alertsEnabled {
-                    // Label on the left, value and stepper on the right, like every other row.
-                    row(tr("Threshold"), last: true) {
-                        Text(fahrenheit ? tr("%1$@ °F", Settings.thresholdText(alertThreshold, fahrenheit: true)) : tr("%1$@ °C", Settings.thresholdText(alertThreshold, fahrenheit: false)))
-                            .font(Theme.figure(.row)).foregroundStyle(Theme.textPrimary).contentTransition(.numericText())
-                        Stepper("", value: Binding(
-                            get: {
-                                let value = Settings.thresholdValue(alertThreshold)
-                                return fahrenheit ? value * 9 / 5 + 32 : value
-                            },
-                            set: { alertThreshold = Settings.thresholdValue(fahrenheit ? ($0 - 32) * 5 / 9 : $0) }
-                        ), in: fahrenheit ? 140...221 : 60...105, step: fahrenheit ? 1.8 : 1)
-                            .accessibilityValue(Text(Settings.thresholdText(alertThreshold, fahrenheit: fahrenheit)))
-                    }
-                }
-            }
-            if slowdownAlerts || alertsEnabled {
-                notificationStatus
-            }
-            section(tr("AI agents")) {
-                AgentAccessRow().padding(Theme.Space.l)
-            }
-            section(tr("System helper")) {
-                row(tr("Status: %1$@", helperText), last: true, labelControl: false) {  // the section title already names it
-                    if [.running, .notRunning, .needsApproval, .outdated].contains(monitor.helperState) {
-                        HStack(spacing: 8) {
-                            if monitor.uninstallingHelper || monitor.settingUp {
-                                ProgressView().controlSize(.small)
-                                Text(tr(monitor.uninstallingHelper ? "Uninstalling…" : "Setting up…")).font(Theme.caption).foregroundStyle(Theme.textTertiary)
-                            }
-                            if monitor.helperState != .needsApproval {
-                                Button(tr("Reinstall…")) { monitor.installHelperWithPassword() }
-                                    .buttonStyle(PillButtonStyle()).controlSize(.small)
-                                    .help(tr("Reinstalling keeps fan settings but ends active charging and low-latency sessions."))
-                                    .disabled(monitor.helperBusy || monitor.settingUp)
-                            }
-                            Button(tr("Uninstall")) { monitor.uninstallHelper() }
-                                .buttonStyle(PillButtonStyle()).controlSize(.small)
-                                .disabled(monitor.helperBusy || monitor.settingUp)
-                        }
-                    }
-                }
-            }
-            section(tr("About")) {
-                if updates.enabled {
-                    row(tr("Check for updates automatically")) {
-                        Toggle("", isOn: Binding(get: { updates.automaticallyChecks }, set: { updates.automaticallyChecks = $0 }))
-                    }
-                }
-                row("Thermo \(AppInfo.version)", labelControl: false) {
-                    HStack {
-                        if updates.enabled {
-                            Button(tr("Check for Updates…")) { updates.checkForUpdates() }
-                                .buttonStyle(PillButtonStyle(prominent: true)).controlSize(.small)
-                                .disabled(!updates.canCheck)
-                                .help(updates.canCheck ? tr("Checks for a newer version of Thermo.") : tr("An update check is temporarily unavailable."))
-                        }
-                        Button(tr("Quit Thermo")) { NSApp.terminate(nil) }
-                            .buttonStyle(PillButtonStyle()).controlSize(.small)
-                    }
-                }
-                row(tr("App package source"), last: true, labelControl: false) {
-                    if let commit = AppInfo.buildMetadata.sourceCommit {
-                        Text(commit + " · " + tr(AppInfo.workingTreeLabel))
-                            .font(Theme.mono).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
-                    } else { Text(tr("Unknown")).font(Theme.secondary).foregroundStyle(Theme.textTertiary) }
-                }
+            ThermoTabs(selection: $tab, options: SettingsTab.allCases.map { ($0, tr($0.rawValue)) }, size: .navigation, label: tr("Settings"))
+            switch tab {
+            case .general: generalSettings
+            case .menu: menuSettings
+            case .tools: toolSettings
+            case .about: aboutSettings
             }
         }
         .toggleStyle(.switch)
@@ -311,6 +166,185 @@ struct SettingsView: View {
         .onAppear { notifications.refresh(); loginItem.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             notifications.refresh(); loginItem.refresh()
+        }
+    }
+
+    @ViewBuilder private var generalSettings: some View {
+        section(tr("General")) {
+            row(tr("Language")) {
+                Picker("", selection: $language) {
+                    Text(tr("System")).tag("system")
+                    ForEach(Language.allCases) { Text($0.displayName).tag($0.rawValue) }
+                }
+                .onChange(of: language) { L10n.apply(preference: $0) }
+            }
+            row(tr("Update every")) {
+                Picker("", selection: $interval) {
+                    Text(tr("%1$@ s", "0.5")).tag(0.5); Text(tr("%1$@ s", "1")).tag(1.0); Text(tr("%1$@ s", "2")).tag(2.0); Text(tr("%1$@ s", "5")).tag(5.0)
+                }
+                .onChange(of: interval) { _ in monitor.reschedule() }
+            }
+            row(tr("Fahrenheit")) { Toggle("", isOn: $fahrenheit) }
+            row(tr("Show in Dock")) { Toggle("", isOn: $showInDock) }
+            row(tr("Launch at login"), last: true) {
+                Toggle("", isOn: Binding(get: { loginItem.requested }, set: { loginItem.setRequested($0) }))
+                    .disabled(loginItem.state == .unknown || loginItem.state == .unavailable)
+            }
+        }
+        if loginItem.state == .needsApproval || loginItem.state == .unavailable || loginItem.error != nil {
+            statusPanel {
+                if loginItem.state == .needsApproval {
+                    HStack {
+                        Label(tr("Launch at login is waiting for macOS approval."), systemImage: "hourglass")
+                        Spacer(minLength: Theme.Space.s)
+                        Button(tr("Open Login Items settings")) { loginItem.openSettings() }
+                            .buttonStyle(PillButtonStyle()).controlSize(.small)
+                    }
+                } else if loginItem.state == .unavailable {
+                    Label(tr("macOS could not find Thermo’s login item. Open the installed app and try again."), systemImage: "exclamationmark.triangle")
+                }
+                if let error = loginItem.error {
+                    Text(error).foregroundStyle(Theme.caution).textSelection(.enabled)
+                }
+            }
+        }
+        section(tr("Alerts")) {
+            row(tr("Warn me before my Mac gets slow")) {
+                Toggle("", isOn: $slowdownAlerts)
+                    .onChange(of: slowdownAlerts) { enabled in if enabled { notifications.request() } }
+            }
+            row(tr("End left-behind AI tool processes automatically")) {
+                Toggle("", isOn: $autoEndTools)
+                    .help(tr("When MCP servers and helpers that nobody uses add up to 1 GB or 50 processes, Thermo ends them and tells you. Sessions and apps are never closed."))
+            }
+            row(tr("Alert when hot"), last: !alertsEnabled) {
+                Toggle("", isOn: $alertsEnabled)
+                    .onChange(of: alertsEnabled) { on in if on { SystemPresentation.requestNotificationPermission() } }
+            }
+            if alertsEnabled {
+                // Label on the left, value and stepper on the right, like every other row.
+                row(tr("Threshold"), last: true) {
+                    Text(fahrenheit ? tr("%1$@ °F", Settings.thresholdText(alertThreshold, fahrenheit: true)) : tr("%1$@ °C", Settings.thresholdText(alertThreshold, fahrenheit: false)))
+                        .font(Theme.figure(.row)).foregroundStyle(Theme.textPrimary).contentTransition(.numericText())
+                    Stepper("", value: Binding(
+                        get: {
+                            let value = Settings.thresholdValue(alertThreshold)
+                            return fahrenheit ? value * 9 / 5 + 32 : value
+                        },
+                        set: { alertThreshold = Settings.thresholdValue(fahrenheit ? ($0 - 32) * 5 / 9 : $0) }
+                    ), in: fahrenheit ? 140...221 : 60...105, step: fahrenheit ? 1.8 : 1)
+                        .accessibilityValue(Text(Settings.thresholdText(alertThreshold, fahrenheit: fahrenheit)))
+                }
+            }
+        }
+        if slowdownAlerts || alertsEnabled {
+            notificationStatus
+        }
+    }
+
+    @ViewBuilder private var toolSettings: some View {
+        section(tr("Features")) {
+            Button{MainWindow.show(.features)}label:{
+                HStack(spacing:Theme.Space.m){Image(systemName:"puzzlepiece.extension").frame(width:22);Text(tr("Open Feature Center"));Spacer();Image(systemName:"chevron.right")}
+                    .font(Theme.body).foregroundStyle(Theme.textPrimary).padding(Theme.Space.m)
+            }.buttonStyle(.plain)
+        }
+        // Features with their own panel: one group of rows, each opening its panel.
+        section(tr("Tools")) {
+            // The tools come first, each from its own feature; then every other feature's settings rows.
+            ModuleSettingsControls(center: modules, models: .shared)
+        }
+        section(tr("AI agents")) {
+            AgentAccessRow().padding(Theme.Space.l)
+        }
+        section(tr("System helper")) {
+            row(tr("Status: %1$@", helperText), last: true, labelControl: false) {  // the section title already names it
+                if [.running, .notRunning, .needsApproval, .outdated].contains(monitor.helperState) {
+                    HStack(spacing: 8) {
+                        if monitor.uninstallingHelper || monitor.settingUp {
+                            ProgressView().controlSize(.small)
+                            Text(tr(monitor.uninstallingHelper ? "Uninstalling…" : "Setting up…")).font(Theme.caption).foregroundStyle(Theme.textTertiary)
+                        }
+                        if monitor.helperState != .needsApproval {
+                            Button(tr("Reinstall…")) { monitor.installHelperWithPassword() }
+                                .buttonStyle(PillButtonStyle()).controlSize(.small)
+                                .help(tr("Reinstalling keeps fan settings but ends active charging and low-latency sessions."))
+                                .disabled(monitor.helperBusy || monitor.settingUp)
+                        }
+                        Button(tr("Uninstall")) { monitor.uninstallHelper() }
+                            .buttonStyle(PillButtonStyle()).controlSize(.small)
+                            .disabled(monitor.helperBusy || monitor.settingUp)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var aboutSettings: some View {
+        section(tr("About")) {
+            if updates.enabled {
+                row(tr("Check for updates automatically")) {
+                    Toggle("", isOn: Binding(get: { updates.automaticallyChecks }, set: { updates.automaticallyChecks = $0 }))
+                }
+            }
+            row("Thermo \(AppInfo.version)", labelControl: false) {
+                HStack {
+                    if updates.enabled {
+                        Button(tr("Check for Updates…")) { updates.checkForUpdates() }
+                            .buttonStyle(PillButtonStyle(prominent: true)).controlSize(.small)
+                            .disabled(!updates.canCheck)
+                            .help(updates.canCheck ? tr("Checks for a newer version of Thermo.") : tr("An update check is temporarily unavailable."))
+                    }
+                    Button(tr("Quit Thermo")) { NSApp.terminate(nil) }
+                        .buttonStyle(PillButtonStyle()).controlSize(.small)
+                }
+            }
+            row(tr("App package source"), last: true, labelControl: false) {
+                if let commit = AppInfo.buildMetadata.sourceCommit {
+                    Text(String(commit.prefix(12)) + " · " + tr(AppInfo.workingTreeLabel))
+                            .help(commit).contextMenu {
+                                Button(tr("Copy")) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(commit, forType: .string) }
+                            }
+                        .font(Theme.mono).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
+                } else { Text(tr("Unknown")).font(Theme.secondary).foregroundStyle(Theme.textTertiary) }
+            }
+        }
+    }
+
+    @ViewBuilder private var menuSettings: some View {
+        section(tr("Menu bar")) {
+            row(tr("Primary metric")) {
+                Picker(tr("Primary metric"), selection: $menuPrimary) { ForEach(MenuMetric.allCases) { Text($0.label).tag($0.rawValue) } }.labelsHidden()
+            }
+            row(tr("Second metric")) {
+                Picker(tr("Second metric"), selection: $menuSecondary) {
+                    Text(tr("No second metric")).tag("none")
+                    ForEach(MenuMetric.allCases) { Text($0.label).tag($0.rawValue) }
+                }.labelsHidden()
+            }
+            row(tr("Menu bar shows")) {
+                Picker(tr("Menu bar shows"), selection: $menuPresentation) {
+                    Text(tr("Icon and live data")).tag("both")
+                    Text(tr("Icon only")).tag("icon")
+                    Text(tr("Live data only")).tag("data")
+                }.labelsHidden()
+            }
+            row(tr("Menu bar layout")) {
+                Picker(tr("Menu bar layout"), selection: $menuLayout) {
+                    Text(tr("Horizontal")).tag("horizontal")
+                    Text(tr("Two lines")).tag("stacked")
+                }.labelsHidden()
+            }
+            row(tr("Left click")) {
+                Picker(tr("Left click"), selection: $menuLeft) {
+                    Text(tr("Panel")).tag("panel"); Text(tr("Main console")).tag("console"); Text(tr("Menu")).tag("menu")
+                }.labelsHidden()
+            }
+            row(tr("Right click"), last: true) {
+                Picker(tr("Right click"), selection: $menuRight) {
+                    Text(tr("Panel")).tag("panel"); Text(tr("Main console")).tag("console"); Text(tr("Menu")).tag("menu")
+                }.labelsHidden()
+            }
         }
     }
 
