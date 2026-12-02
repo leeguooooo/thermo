@@ -38,10 +38,14 @@ struct MenuBarManagerView: View {
     @ObservedObject var model: MenuBarManager
     @State private var query = ""
     @State private var showingOptions = false
+    @State private var selected: Set<String> = []
+    @State private var reviewing: MenuBarMovePlan?
+    @State private var moveNotice: String?
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let apps = model.apps.filter { term.isEmpty || $0.name.localizedCaseInsensitiveContains(term) || $0.id.localizedCaseInsensitiveContains(term) }
         let groups = Dictionary(grouping: apps, by: { model.sections[$0.id] })
+        let pickable = Set(apps.filter { model.isAssignable($0.id) }.map(\.id))
         return VStack(alignment: .leading, spacing: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
@@ -118,6 +122,12 @@ struct MenuBarManagerView: View {
                 }.buttonStyle(.borderless)
                     .accessibilityLabel(tr("Refresh")).help(tr("Refresh")).disabled(model.loading)
                 if model.loading { ProgressView().controlSize(.small) }
+                if !pickable.isEmpty {
+                    SelectAllButton(title: tr("Select visible"), available: pickable.count,
+                                    selected: selected.intersection(pickable).count,
+                                    selectAll: { selected.formUnion(pickable) }, clear: { selected.subtract(pickable) })
+                        .disabled(!model.canEdit)
+                }
                 Spacer()
                 Button { model.setReveal(.collapsed) } label: {
                     Label(tr("Collapse groups"), systemImage: "eye.slash")
@@ -132,14 +142,41 @@ struct MenuBarManagerView: View {
             HStack(alignment: .top, spacing: 12) {
                 ForEach(MenuBarSection.allCases, id: \.self) { section in
                     MenuBarDropColumn(model: model, section: section,
-                                      apps: groups[section] ?? [], searching: !term.isEmpty)
+                                      apps: groups[section] ?? [], searching: !term.isEmpty, selected: $selected)
                 }
+            }
+            if !selected.isEmpty {
+                HStack(spacing: Theme.Space.m) {
+                    let outside = selected.subtracting(pickable).count
+                    Text(outside > 0 ? tr("%1$@ selected · %2$@ outside this view", String(selected.count), String(outside)) : tr("%1$@ selected", String(selected.count)))
+                        .font(Theme.secondary.monospacedDigit())
+                    Button(tr("Clear selection")) { selected.removeAll() }
+                        .buttonStyle(.borderless)
+                    Spacer()
+                    Button(tr("Review move…")) { reviewing = model.movePlan(for: selected) }
+                        .buttonStyle(PillButtonStyle(prominent: true)).disabled(!model.canEdit)
+                        .accessibilityIdentifier("menubar.reviewMove")
+                }
+            }
+            if let moveNotice {
+                NoticeBanner(text: moveNotice, dismiss: { self.moveNotice = nil })
             }
             Text(tr("Clock, Control Center and other Apple system items are managed by macOS. App icons shown here are not live menu bar previews."))
                 .font(Theme.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(Theme.Space.xl).frame(minWidth: 720, minHeight: 540)
         .background(Theme.canvas).foregroundStyle(Theme.textPrimary)
+        .onChange(of: model.apps.map(\.id)) { selected.formIntersection($0) }
+        .sheet(item: $reviewing) { plan in
+            MenuBarMoveReview(plan: plan, cancel: { reviewing = nil }) { included, target in
+                let changed = model.move(plan, included: included, to: target)
+                let requested = Set(plan.entries.filter { included.contains($0.id) && $0.source != target }.map(\.id))
+                let skipped = requested.subtracting(changed)
+                selected.subtract(Set(plan.entries.map(\.id)).subtracting(skipped))
+                moveNotice = tr("Updated %1$@ group assignments · %2$@ skipped", String(changed.count), String(skipped.count))
+                reviewing = nil
+            }
+        }
     }
     private var status: String {
         switch model.state {
@@ -185,6 +222,7 @@ private struct MenuBarDropColumn: View {
     let section: MenuBarSection
     let apps: [ManagedMenuBarApp]
     let searching: Bool
+    @Binding var selected: Set<String>
     @State private var targeted = false
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -198,7 +236,7 @@ private struct MenuBarDropColumn: View {
             }
             ScrollView {
                 LazyVStack(spacing: 8) {
-                    ForEach(apps) { app in MenuBarDragCard(model: model, app: app) }
+                    ForEach(apps) { app in MenuBarDragCard(model: model, app: app, selected: $selected) }
                     if apps.isEmpty {
                         Label(searching ? tr("No matching items") : tr("Drop apps here"),
                               systemImage: searching ? "magnifyingglass" : "arrow.down.to.line")
@@ -224,8 +262,14 @@ private struct MenuBarDropColumn: View {
 private struct MenuBarDragCard: View {
     @ObservedObject var model: MenuBarManager
     let app: ManagedMenuBarApp
+    @Binding var selected: Set<String>
     var body: some View {
         HStack(spacing: 6) {
+            if model.isAssignable(app.id) {
+                SelectToggle(selected: selected.contains(app.id), locked: !model.canEdit, label: app.name) {
+                    if selected.contains(app.id) { selected.remove(app.id) } else { selected.insert(app.id) }
+                }.accessibilityIdentifier("menubar.select." + app.id)
+            }
             if model.canEdit && model.isAssignable(app.id) {
                 content.onDrag {
                     let provider = NSItemProvider()
@@ -248,7 +292,8 @@ private struct MenuBarDragCard: View {
                     .accessibilityLabel(tr("Move %1$@ to a group", app.name))
             }
         }
-        .padding(8).background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+        .padding(8).background(selected.contains(app.id) ? Theme.accent.opacity(0.12) : Theme.surfaceRaised,
+                                in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
         .accessibilityIdentifier("menubar.app." + app.id)
     }
     private var content: some View {
@@ -289,7 +334,7 @@ private struct MenuBarSectionDrop: DropDelegate {
     }
 }
 
-private extension MenuBarSection {
+extension MenuBarSection {
     var label: String {
         switch self {
         case .visible: return tr("Visible")

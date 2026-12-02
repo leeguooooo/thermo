@@ -63,6 +63,16 @@ enum MenuBarAppDiscovery {
     }
 }
 
+struct MenuBarMovePlan: Identifiable {
+    struct Entry: Identifiable {
+        let app: ManagedMenuBarApp
+        let source: MenuBarSection
+        var id: String { app.id }
+    }
+    let id = UUID()
+    let entries: [Entry]
+}
+
 @MainActor final class MenuBarManager: ObservableObject {
     static let enabledKey = "menuBarManagementEnabled"
     static let autoCollapseKey = "menuBarAutoCollapseSeconds"
@@ -97,6 +107,8 @@ enum MenuBarAppDiscovery {
     private var terminating = false
     var shortcuts:MenuBarShortcuts {recovery.shortcuts}
     private var known: [String: ManagedMenuBarApp] = [:]
+    private let readRunningBundles: @MainActor () -> Set<String>
+    private var running: Set<String> = []
     private let ownBundle: String
     private var controller:MenuBarSessionController {recovery.controller}
 
@@ -113,9 +125,11 @@ enum MenuBarAppDiscovery {
          featureEnabled: @escaping @MainActor () -> Bool = { true }, controller: MenuBarSessionController? = nil,
          recovery:MenuBarRecoveryAuthority? = nil,
          capabilityAvailable:@escaping @MainActor ()->Bool = {TMMenuBarSession.isAvailable()},
+         runningBundles: @escaping @MainActor () -> Set<String> = { Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)) },
          discover:@escaping @Sendable ()->[ManagedMenuBarApp] = {MenuBarAppDiscovery.snapshot()}) {
         self.capabilityAvailable=capabilityAvailable;self.discover=discover
         self.defaults = defaults
+        self.readRunningBundles = runningBundles
         self.featureEnabled = featureEnabled
         self.recovery = recovery ?? MenuBarRecoveryAuthority(makeController:{controller ?? MenuBarSessionController {try NativeMenuBarSession(configuration:$0)}},makeShortcuts:{toggle,restore in MenuBarShortcuts(defaults:defaults,backend:shortcutBackend,toggle:toggle,restore:restore)})
         self.accessibilityTrusted = accessibilityTrusted
@@ -183,8 +197,42 @@ enum MenuBarAppDiscovery {
         guard canEdit, isAssignable(bundle), sections[bundle] != section else { return }
         var next = sections
         next.assign(bundle, to: section)
-        do { try store.write(next); sections = next; apply(); updateAutoCollapse() }
-        catch { self.error = error.localizedDescription }
+        _ = saveSections(next)
+    }
+
+    func movePlan(for selection: Set<String>) -> MenuBarMovePlan? {
+        guard canEdit else { return nil }
+        let entries = apps.filter { selection.contains($0.id) && isAssignable($0.id) }
+            .map { MenuBarMovePlan.Entry(app: $0, source: sections[$0.id]) }
+        return entries.isEmpty ? nil : MenuBarMovePlan(entries: entries)
+    }
+
+    /// Validate the captured sources again, then publish one assignment change to storage and the controller.
+    func move(_ plan: MenuBarMovePlan, included: Set<String>, to target: MenuBarSection) -> Set<String> {
+        guard canEdit else { return [] }
+        let knownIDs = Set(apps.map(\.id))
+        var next = sections
+        var changed: Set<String> = []
+        for entry in plan.entries where included.contains(entry.id) && knownIDs.contains(entry.id) && isAssignable(entry.id) {
+            guard entry.source != target, sections[entry.id] == entry.source else { continue }
+            next.assign(entry.id, to: target)
+            changed.insert(entry.id)
+        }
+        guard !changed.isEmpty, saveSections(next) else { return [] }
+        return changed
+    }
+
+    private func saveSections(_ next: MenuBarSections) -> Bool {
+        do {
+            try store.write(next)
+            sections = next
+            apply()
+            updateAutoCollapse()
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
     }
 
     func dragData(for bundle: String) -> Data? {
@@ -301,7 +349,7 @@ enum MenuBarAppDiscovery {
     private func invalidateDiscovery(){scanGeneration &+= 1;loading=false;refreshPending=false}
     func finishDiscovery() async {while let task=discoveryTask{await task.value}}
 
-    func isRunning(_ bundle: String) -> Bool { NSRunningApplication.runningApplications(withBundleIdentifier: bundle).contains { !$0.isTerminated } }
+    func isRunning(_ bundle: String) -> Bool { running.contains(bundle) }
     func isAssignable(_ bundle: String) -> Bool { bundle != ownBundle && MenuBarSections.isAssignable(bundle) }
 
     func shutdown() {
@@ -343,11 +391,12 @@ enum MenuBarAppDiscovery {
             updateShortcutEligibility()
             return
         }
-        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        running = readRunningBundles()
         controller.apply(sections.configuration(running: running, ownBundle: ownBundle, reveal: reveal))
     }
 
     private func rebuildApps() {
+        running = readRunningBundles()
         var rows = known
         for bundle in sections.assignments.keys where rows[bundle] == nil {
             let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle)
