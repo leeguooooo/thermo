@@ -536,6 +536,8 @@ func captureFailureMessage(_ error:Error) -> String {
         guard !locked else{return}
         document.removeAnnotations(at:selectedAnnotations);selectedAnnotations=[]
     }
+    /// Only the canvas knows its current fit, pan and viewport.
+    var revealAnnotation: ((CGRect) -> Void)?
     var imageDisplayScale:(()->CGFloat?)?
     func displayedDocument() throws -> CaptureDocument {
         guard let scale=imageDisplayScale?() else {throw CaptureImageExportFailure.viewUnavailable}
@@ -966,6 +968,16 @@ struct CaptureCanvas: NSViewRepresentable {
             return try renderCache.image(owner:cacheOwner,source:ObjectIdentifier(model),revision:model.revision) {try render(model.document,nil,[:])}
         }
         func bindExportGeometry() {
+            model.revealAnnotation = { [weak self, weak source = model] rect in
+                guard let self, let source, model === source, scale.isFinite, scale > 0, !bounds.isEmpty else { return }
+                let target = CGRect(x: imageRect.minX + rect.minX * scale, y: imageRect.minY + rect.minY * scale,
+                                    width: rect.width * scale, height: rect.height * scale)
+                let visible = bounds.insetBy(dx: 8, dy: 8)
+                guard !visible.contains(target) else { return }
+                let dx = target.minX < visible.minX || target.maxX > visible.maxX ? visible.midX - target.midX : 0
+                let dy = target.minY < visible.minY || target.maxY > visible.maxY ? visible.midY - target.midY : 0
+                if dx != 0 || dy != 0 { pan = CGPoint(x: pan.x + dx, y: pan.y + dy) }
+            }
             model.imageDisplayScale={ [weak self,weak source=model] in
                 guard let self,let source,self.model === source,self.scale.isFinite,self.scale>0 else{return nil}
                 return self.scale

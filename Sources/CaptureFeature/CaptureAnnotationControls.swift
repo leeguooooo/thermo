@@ -6,21 +6,46 @@ import ThermoL10n
 struct CaptureAnnotationControls:View {
     @ObservedObject var model:CaptureEditorModel
     @FocusState private var arrowCommentFocused:Bool
+    @State private var showingObjects = false
     private var tool:CaptureTool {
         if let index=model.selectedAnnotation,model.document.annotations.indices.contains(index) { return model.document.annotations[index].tool }
         return model.tool
     }
     var body:some View {
         VStack(spacing:6) {
+            if !model.document.annotations.isEmpty {
+                HStack {
+                    Button {
+                        showingObjects = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "square.3.layers.3d")
+                            Text(model.selectedAnnotation.map { "#\($0+1) " + tr(model.document.annotations[$0].tool.label) } ?? tr("Annotation objects"))
+                                .lineLimit(1)
+                            Text("\(model.document.annotations.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            Image(systemName: "chevron.down").font(.caption2)
+                        }
+                    }
+                    .accessibilityLabel(tr("Annotation objects")).accessibilityIdentifier("capture-annotation-list")
+                    .popover(isPresented: $showingObjects) {
+                        CaptureAnnotationBrowser(model: model, done: { showingObjects = false })
+                    }
+                    Menu {
+                        Button(tr("Select all")) { model.selectAllAnnotations() }
+                        Button(tr("No selection")) { model.selectAnnotation(nil) }.disabled(model.selectedAnnotations.isEmpty)
+                        Divider()
+                        Button(tr("Clear annotations")) { model.document.clearAnnotations(); model.selectedAnnotation = nil }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help(tr("More actions")).accessibilityLabel(tr("More actions"))
+                    Spacer()
+                    if !model.selectedAnnotations.isEmpty {
+                        Button { model.deleteSelected() } label: { Label(tr("Delete selected annotations"), systemImage: "trash") }
+                            .buttonStyle(.borderless).disabled(model.locked)
+                    }
+                }.controlSize(.small)
+            }
             HStack {
-                if !model.document.annotations.isEmpty {
-                    Picker(tr("Annotation object"),selection:Binding(get:{ model.selectedAnnotations.count > 1 ? -2 : model.selectedAnnotation ?? -1 },set:{ if $0 != -2 {model.selectAnnotation($0 < 0 ? nil : $0)};if $0 >= 0 { model.tool = .select } })) {
-                        Text(tr("No selection")).tag(-1)
-                        if model.selectedAnnotations.count > 1 {Text(tr("Multiple annotations")).tag(-2)}
-                        ForEach(Array(model.document.annotations.enumerated()),id:\.offset) { index,item in Text("\(index+1). "+tr(item.tool.label)).tag(index) }
-                    }.frame(maxWidth:220)
-                    Button(tr("Select all")){model.selectAllAnnotations()}.disabled(model.locked)
-                }
                 if tool == .mosaic || tool == .blur {
                     Text(tr(tool == .mosaic ? "Mosaic block size" : "Blur radius"))
                     Slider(value:$model.annotationOptions.strength,in:1...128).frame(width:160)
@@ -34,10 +59,6 @@ struct CaptureAnnotationControls:View {
                 }
                 if tool == .watermark { Text(tr("Watermark angle"));Slider(value:$model.annotationOptions.angle,in:-90...90).frame(width:100) }
                 Spacer()
-                if !model.selectedAnnotations.isEmpty { Button(tr("Delete selected annotations")) { model.deleteSelected() }.disabled(model.locked) }
-                if !model.document.annotations.isEmpty {
-                    Button(tr("Clear annotations")) { model.document.clearAnnotations();model.selectedAnnotation=nil }.disabled(model.locked)
-                }
             }
             if [.line,.arrow,.number].contains(tool) {CaptureAnnotationStyleControls(model:model,tool:tool)}
             if model.tool == .line,model.connectedLine {
