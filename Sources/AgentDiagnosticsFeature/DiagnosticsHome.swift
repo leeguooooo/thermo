@@ -19,7 +19,11 @@ struct DiagnosticsHome: View {
                            subtitle: tr("Claude Code, Codex, Cursor and Gemini: hooks, tools, plugins, skills and what runs in the background."))
                 hero
                 DiagnosticScanControl(scanner: scanner)
-                if let r = scanner.report, scanner.batch.map({ $0.finished }) ?? true { cards(r) }
+                if let r = scanner.report, scanner.batch.map({ $0.finished }) ?? true {
+                    let issues = DiagnosticIssue.issues(in: r)
+                    if !issues.isEmpty { DiagnosticIssueList(scanner: scanner, issues: issues) }
+                    cards(r)
+                }
                 if !scanner.history.isEmpty { AgentActivity(scanner: scanner) }
             }
             .frame(maxWidth: Theme.pageWidth, alignment: .leading)
@@ -69,7 +73,7 @@ struct DiagnosticsHome: View {
         } else {
             DiagnosticsHero(symbol: "exclamationmark", color: scanner.report!.count(.error) > 0 ? Theme.danger : Theme.caution,
                             title: problems == 1 ? tr("1 problem found") : tr("%1$@ problems found", String(problems)),
-                            subtitle: fixable == 0 ? tr("Each one needs a decision from you; open its category to see why and what to do.")
+                            subtitle: fixable == 0 ? tr("Select a problem below to see the cause and available actions.")
                                 : fixable == problems ? tr("All of them can be fixed with one click.")
                                 : tr("%1$@ can be fixed with one click; the others need a decision from you.", String(fixable)),
                             spinning: scanner.scanning) {
@@ -434,14 +438,20 @@ struct DiagnosticScanControl: View {
 }
 
 /// One problem: what is wrong in plain words, the fix right there, the details on request.
-private struct ProblemCard: View {
+struct ProblemCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var scanner: AgentScanner
     let item: AgentItem
     @State private var details = false
     @State private var confirming: Action?
 
-    var findings: [Finding] { scanner.report?.findings(for: item) ?? [] }
+    init(scanner: AgentScanner, item: AgentItem, showingDetails: Bool = false) {
+        self.scanner = scanner
+        self.item = item
+        _details = State(initialValue: showingDetails)
+    }
+
+    var findings: [Finding] { (scanner.report?.findings(for: item) ?? []).sorted { $0.severity < $1.severity } }
     /// The config file holding a plain-text credential, when it exists on disk.
     var configFile: URL? {
         let fix = tr("move it to the keychain or an environment variable the agent inherits, then rotate it")
@@ -468,7 +478,7 @@ private struct ProblemCard: View {
                     if let f = findings.first {
                         Text(findingSentence(f.message)).font(Theme.secondary).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                         // No button to press: the advice is all there is, so it should not hide behind Details.
-                        if item.actions.isEmpty, let fix = f.fix {
+                        if !details, item.actions.isEmpty, let fix = f.fix {
                             Text(findingSentence(fix)).font(Theme.caption).foregroundStyle(Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
                         }
                     }

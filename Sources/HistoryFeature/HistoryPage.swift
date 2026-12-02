@@ -143,6 +143,8 @@ struct HistoryPage: View {
     /// Empty: every kind. Automatic tab grouping writes an entry every few minutes, so one kind can bury the rest.
     @State private var feature = ""
     @State private var query = ""
+    @State private var outcome: HistoryOutcome = .all
+    @State private var recovery: HistoryRecovery = .all
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// `--expand-rows N` (offscreen snapshots only): open the first N rows so their details can be reviewed.
@@ -160,21 +162,36 @@ struct HistoryPage: View {
                 .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.busy || model.reading)
         }) {
             if !model.records.isEmpty {
-                HStack(spacing: Theme.Space.m) {
-                    SearchField(text: $query)
-                    if counts.count > 1 || !feature.isEmpty {
-                        Menu {
-                            Button(tr("All kinds")) { feature = "" }
-                            Divider()
-                            ForEach(counts, id: \.0) { f, n in
-                                Button(Self.featureName(f) + " (\(n))") { feature = f }
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    HStack(spacing: Theme.Space.m) {
+                        SearchField(text: $query)
+                        if counts.count > 1 || !feature.isEmpty {
+                            Menu {
+                                Button(tr("All kinds")) { feature = "" }
+                                Divider()
+                                ForEach(counts, id: \.0) { f, n in
+                                    Button(Self.featureName(f) + " (\(n))") { feature = f }
+                                }
+                            } label: {
+                                Label(feature.isEmpty ? tr("All kinds") : Self.featureName(feature), systemImage: "line.3.horizontal.decrease")
                             }
-                        } label: {
-                            Label(feature.isEmpty ? tr("All kinds") : Self.featureName(feature), systemImage: "line.3.horizontal.decrease")
+                            .menuStyle(.button).controlSize(.small).fixedSize().help(tr("Show one kind of change"))
                         }
-                        .menuStyle(.button).controlSize(.small).fixedSize().help(tr("Show one kind of change"))
+                        if model.busy || model.reading { ProgressView().controlSize(.small) }
                     }
-                    if model.busy || model.reading { ProgressView().controlSize(.small) }
+                    HStack(spacing: Theme.Space.m) {
+                        Picker(tr("Outcome"), selection: $outcome) {
+                            ForEach(HistoryOutcome.allCases, id: \.self) { option in Text(option.title).tag(option) }
+                        }.labelsHidden().fixedSize().controlSize(.small).accessibilityLabel(tr("Outcome"))
+                        Picker(tr("Recovery records"), selection: $recovery) {
+                            ForEach(HistoryRecovery.allCases, id: \.self) { option in Text(option.title).tag(option) }
+                        }.labelsHidden().fixedSize().controlSize(.small).accessibilityLabel(tr("Recovery records"))
+                        Spacer(minLength: 0)
+                        if outcome != .all || recovery != .all || !feature.isEmpty || !query.isEmpty {
+                            Button(tr("Clear filters")) { outcome = .all; recovery = .all; feature = ""; query = "" }
+                                .buttonStyle(.link).controlSize(.small)
+                        }
+                    }
                 }
             }
             if let notice = model.notice { NoticeBanner(text: notice) { model.notice = nil } }
@@ -221,7 +238,8 @@ struct HistoryPage: View {
         let calendar = Calendar.current
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let shown = model.records.filter { record in
-            (feature.isEmpty || record.feature == feature) && Self.matches(record, search: search)
+            outcome.includes(record) && recovery.includes(record)
+                && (feature.isEmpty || record.feature == feature) && Self.matches(record, search: search)
         }
         let groups = Dictionary(grouping: shown) { calendar.startOfDay(for: $0.time) }
         return groups.keys.sorted(by: >).map { day in
@@ -322,28 +340,8 @@ struct HistoryPage: View {
                         Label(undo, systemImage: "arrow.uturn.backward").font(Theme.caption).foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true).padding(.bottom, Theme.Space.xs)
                     }
-                    ForEach(Array(r.items.prefix(200).enumerated()), id: \.offset) { _, item in
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Image(systemName: item.status == "done" ? "checkmark" : item.status == "skipped" ? "minus" : item.status == "partial" ? "circle.lefthalf.filled" : "xmark")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(item.status == "failed" ? Theme.caution : Theme.textTertiary).frame(width: 12)
-                                .accessibilityLabel(item.status)
-                            Text(FS.tilde(item.target)).font(Theme.mono).foregroundStyle(Theme.textSecondary)
-                                .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
-                            if let bytes = item.bytes {
-                                Text(ByteFormat.string(bytes)).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary)
-                            }
-                        }
-                        if let detail = item.detail, !detail.isEmpty {
-                            // Tab batches store how many tabs went into a group as a bare number.
-                            Text(r.feature == "tabs" && Int(detail) != nil ? trCount(Int(detail)!, "%1$@ tab", "%1$@ tabs") : tr(detail)).font(Theme.caption).foregroundStyle(Theme.textTertiary).padding(.leading, 18)
-                                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                        }
-                    }
-                    if r.items.count > 200 {
-                        Text(tr("%1$@ more in thermo history show %2$@", String(r.items.count - 200), String(r.id.prefix(8))))
-                            .font(Theme.caption).foregroundStyle(Theme.textTertiary)
-                    }
+                    HistoryImpact(record: r, parentSearch: query)
+
                 }
                 .padding(.leading, 36).padding(.top, Theme.Space.s)
                 .transition(.opacity.combined(with: .move(edge: .top)))
