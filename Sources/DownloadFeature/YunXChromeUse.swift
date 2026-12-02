@@ -185,6 +185,7 @@ private final class LineBox: @unchecked Sendable {
 /// One step at a time: install, connect, and what went wrong.
 struct YunXChromeUseCard: View {
     @ObservedObject var setup: YunXChromeUseSetup
+    var prominentAction = true
 
     var body: some View {
         InspectorPanel {
@@ -215,7 +216,7 @@ struct YunXChromeUseCard: View {
     }
 
     private var title: String {
-        setup.state == .notConnected ? tr("Connect chrome-use to Chrome") : tr("YunX Download needs chrome-use")
+        setup.state == .notConnected ? tr("Connect chrome-use to Chrome") : tr("Connect Chrome for account sign-in")
     }
 
     private var detail: String {
@@ -228,10 +229,10 @@ struct YunXChromeUseCard: View {
         switch setup.state {
         case .missing:
             Button(tr("Install chrome-use")) { Task { await setup.install() } }
-                .buttonStyle(PillButtonStyle(prominent: true)).disabled(setup.working)
+                .buttonStyle(PillButtonStyle(prominent: prominentAction)).disabled(setup.working)
         case .notConnected:
             Button(tr("Connect Chrome")) { Task { await setup.connect() } }
-                .buttonStyle(PillButtonStyle(prominent: true)).disabled(setup.working)
+                .buttonStyle(PillButtonStyle(prominent: prominentAction)).disabled(setup.working)
         case .checking, .ready: EmptyView()
         }
     }

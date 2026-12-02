@@ -336,8 +336,13 @@ struct TabWorkspaceView: View {
     }
     var scopeControls: some View {
         HStack(spacing: Theme.Space.s) {
-            ThermoTabs(selection: Binding(get: { model.allWindows }, set: { model.selectAllWindows($0) }),
-                       options: [(false, tr("One window")), (true, tr("All Chrome windows"))], size: .small, label: tr("Scope"))
+            Picker(selection: Binding(get: { model.allWindows }, set: { model.selectAllWindows($0) })) {
+                Text(tr("One window")).tag(false)
+                Text(tr("All Chrome windows")).tag(true)
+            } label: {
+                Label(tr("Scope"), systemImage: "macwindow")
+            }
+            .pickerStyle(.menu).fixedSize().controlSize(.small)
             if !model.allWindows, let inventory = model.inventory, !inventory.pages.isEmpty {
                 Picker(tr("Window"), selection: Binding(get: { model.window ?? inventory.pages.first?.tab.window ?? 0 }, set: { model.selectWindow($0) })) {
                     ForEach(Array(Set(inventory.pages.map { $0.tab.window })).sorted(), id: \.self) { id in Text(model.windowLabel(id)).tag(id) }

@@ -32,7 +32,11 @@ struct NativeTabOrganizerView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .center, spacing: Theme.Space.l) {
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
-                        if plan.count > 0 || working {
+                        if pages.isEmpty && !working {
+                            Label(tr("No tabs in this scope. Choose another window or refresh."), systemImage: "rectangle.stack")
+                                .font(Theme.body).foregroundStyle(Theme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else if plan.count > 0 || working {
                             Text(headline).font(Theme.figure(.metric)).foregroundStyle(Theme.textPrimary)
                                 .contentTransition(.numericText())
                         } else if plan.unsupported > 0 {
@@ -45,7 +49,7 @@ struct NativeTabOrganizerView: View {
                             Label(tr("Nothing to group right now"), systemImage: "checkmark.circle")
                                 .font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                         }
-                        stats
+                        if !pages.isEmpty { stats }
                     }
                     Spacer(minLength: Theme.Space.s)
                     if plan.count > 0 || working {

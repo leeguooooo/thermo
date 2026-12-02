@@ -35,7 +35,7 @@ struct ConnectionsPage: View {
 
     var hero: some View {
         InspectorPanel {
-            HStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
                 tile(symbol: "wifi", level: wifiLevel, color: model.wifi?.connected == true ? Theme.accent : Theme.textTertiary,
                      label: tr("Wi-Fi"), value: wifiTitle, detail: wifiDetail, loading: !model.wifiRead)
                 divider
@@ -45,37 +45,36 @@ struct ConnectionsPage: View {
                 tile(symbol: model.muted ? "speaker.slash.fill" : "speaker.wave.3.fill", level: model.muted ? nil : model.volume.map(Double.init),
                      color: model.muted || model.defaultOutput == nil ? Theme.textTertiary : Theme.accent,
                      label: tr("Sound"), value: soundTitle, detail: currentOutput?.name, loading: !model.wifiRead)
-            }
+            }.fixedSize(horizontal: false, vertical: true)
         }
     }
 
     var divider: some View { Rectangle().fill(Theme.hairline).frame(width: 1).padding(.vertical, Theme.Space.l) }
 
     func tile(symbol: String, level: Double?, color: Color, label: String, value: String, detail: String?, loading: Bool) -> some View {
-        HStack(spacing: Theme.Space.m) {
-            Group {
-                if let level { Image(systemName: symbol, variableValue: level) } else { Image(systemName: symbol) }
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            HStack(spacing: 6) {
+                Group {
+                    if let level { Image(systemName: symbol, variableValue: level) } else { Image(systemName: symbol) }
+                }
+                .font(.system(size: 14, weight: .medium)).foregroundStyle(color)
+                .frame(width: 18, height: 18).accessibilityHidden(true)
+                Text(label).font(Theme.label).foregroundStyle(Theme.textSecondary)
             }
-            .font(.system(size: 26, weight: .medium)).foregroundStyle(color)
-            .frame(width: 40, height: 40)
-            .animation(Theme.standard, value: level)
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label).font(Theme.label).foregroundStyle(Theme.textTertiary)
-                if loading {
-                    SkeletonBar(width: 90, height: 12).padding(.vertical, 3)
-                    SkeletonBar(width: 60, height: 8)
-                } else {
-                    Text(value).font(Theme.heading).foregroundStyle(Theme.textPrimary).lineLimit(1).contentTransition(.numericText())
-                    if let detail {
-                        Text(detail).font(Theme.caption).foregroundStyle(Theme.textSecondary).lineLimit(1)
-                    }
+            if loading {
+                SkeletonBar(width: 84, height: 14)
+                SkeletonBar(width: 60, height: 9)
+            } else {
+                Text(value).font(Theme.heading).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                    .truncationMode(.middle).help(value).contentTransition(.numericText())
+                if let detail, !detail.isEmpty {
+                    Text(detail).font(Theme.caption).foregroundStyle(Theme.textSecondary)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true).help(detail)
                 }
             }
-            Spacer(minLength: 0)
         }
-        .padding(Theme.Space.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(Theme.Space.m)
         .accessibilityElement(children: .combine)
     }
 

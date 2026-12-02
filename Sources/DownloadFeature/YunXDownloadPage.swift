@@ -15,6 +15,7 @@ struct YunXDownloadPage: View {
     @ObservedObject var model: YunXDownloadModel
     @ObservedObject var setup: YunXChromeUseSetup
     var refreshClipboard: () -> Void = {}
+    @FocusState private var linkFocused: Bool
     @State private var accountsShown = false
     @State private var settingsShown = false
 
@@ -26,10 +27,14 @@ struct YunXDownloadPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.xl) {
                 header
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
+                    pasteField
+                    messages
+                }
                 if model.keychainAuthorizationRequired { keychainAuthorization }
-                if setup.state == .missing || setup.state == .notConnected { YunXChromeUseCard(setup: setup) }
-                pasteField
-                messages
+                if setup.state == .missing || setup.state == .notConnected {
+                    YunXChromeUseCard(setup: setup, prominentAction: false)
+                }
                 if model.browsing { YunXFileList(model: model).disabled(model.busy) }
                 if let video = model.video { YunXVideoList(model: model, video: video).disabled(model.busy) }
                 if !model.jobs.isEmpty { YunXJobList(model: model) }
@@ -107,7 +112,8 @@ struct YunXDownloadPage: View {
             HStack(spacing: Theme.Space.s) {
                 Image(systemName: "link").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.textTertiary).accessibilityHidden(true)
                 TextField(tr("Paste a share, video or magnet link"), text: $model.link)
-                    .textFieldStyle(.plain).font(.system(size: 15))
+                    .textFieldStyle(.plain).font(.system(size: 15)).focused($linkFocused)
+                    .accessibilityLabel(tr("Paste a share, video or magnet link"))
                     .onSubmit { Task { await model.open() } }
                 if model.busy { ProgressView().controlSize(.small) }
                 Button(tr("Open")) { Task { await model.open() } }
@@ -115,7 +121,8 @@ struct YunXDownloadPage: View {
             }
             .padding(.leading, 14).padding(.trailing, 8).frame(height: 48)
             .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.surfaceRaised))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.border))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+                .strokeBorder(linkFocused ? Theme.accent : Theme.border, lineWidth: linkFocused ? 1.5 : 1))
             HStack(spacing: Theme.Space.m) {
                 if model.passcodeAsked || !model.passcode.isEmpty {
                     TextField(tr("Passcode (if any)"), text: $model.passcode)
@@ -125,9 +132,11 @@ struct YunXDownloadPage: View {
                         .background(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).fill(Theme.surface))
                         .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).strokeBorder(Theme.hairline))
                 }
+                Button(action: pickTorrent) {
+                    Label(tr("Open .torrent…"), systemImage: "doc.badge.plus")
+                }
+                .buttonStyle(.link).font(Theme.secondary)
                 Spacer()
-                Button(tr("Open .torrent…")) { pickTorrent() }
-                    .buttonStyle(.plain).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
             }
         }
     }
@@ -164,21 +173,30 @@ struct YunXDownloadPage: View {
 
     /// Says what the field takes, then stays out of the way.
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            hint("externaldrive.badge.icloud", tr("Drive shares"), tr("Quark, UC, Xunlei, 115, 123, 139 and more"))
-            hint("play.rectangle", tr("Video pages"), tr("Bilibili, Douyin, Xiaohongshu, Kuaishou, Weibo, AcFun, Pixiv"))
-            hint("arrow.triangle.branch", tr("Magnets and torrents"), tr("Pick the files you want before it starts"))
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            SectionHeader(title: tr("Supported links"))
+            InspectorPanel {
+                hint("externaldrive.badge.icloud", tr("Drive shares"), tr("Quark, UC, Xunlei, 115, 123, 139 and more"))
+                InspectorDivider(inset: 50)
+                hint("play.rectangle", tr("Video pages"), tr("Bilibili, Douyin, Xiaohongshu, Kuaishou, Weibo, AcFun, Pixiv"))
+                InspectorDivider(inset: 50)
+                hint("arrow.triangle.branch", tr("Magnets and torrents"), tr("Pick the files you want before it starts"))
+            }
         }
-        .padding(.top, Theme.Space.s)
     }
 
     private func hint(_ symbol: String, _ title: String, _ detail: String) -> some View {
         HStack(spacing: Theme.Space.m) {
-            Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(Theme.textTertiary).frame(width: 22).accessibilityHidden(true)
-            Text(title).font(Theme.body).foregroundStyle(Theme.textSecondary).frame(width: 110, alignment: .leading)
-            Text(detail).font(Theme.secondary).foregroundStyle(Theme.textTertiary).lineLimit(1)
+            Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
+                .frame(width: 22).accessibilityHidden(true)
+            Text(title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                .frame(minWidth: 95, alignment: .leading)
+            Text(detail).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-        }.frame(height: 34)
+        }
+        .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.s)
+        .frame(minHeight: 36).accessibilityElement(children: .combine)
     }
 
     private func pickTorrent() {
@@ -449,12 +467,17 @@ struct YunXJobRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            Text(sizeText).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
-                .lineLimit(1).frame(width: Columns.size, alignment: .trailing)
-            ZStack(alignment: .trailing) {
-                Text(statusText).font(Theme.caption.monospacedDigit()).foregroundStyle(statusColor).lineLimit(1).opacity(hover && hasActions ? 0 : 1)
-                if hover { HStack(spacing: 0) { actions } }
-            }.frame(width: Columns.trailing, height: 24, alignment: .trailing)
+            VStack(alignment: .trailing, spacing: 3) {
+                if !sizeText.isEmpty {
+                    Text(sizeText).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1).help(sizeText)
+                }
+                Text(statusText).font(Theme.caption.monospacedDigit()).foregroundStyle(statusColor)
+            }
+            .frame(width: Columns.size, alignment: .trailing)
+            HStack(spacing: 2) { actions }
+                .frame(width: 52, height: 26, alignment: .trailing)
+
         }
         .padding(.leading, Theme.Space.m + indent).padding(.trailing, Theme.Space.m).padding(.vertical, 8)
         .frame(minHeight: 40)
@@ -486,7 +509,7 @@ struct YunXJobRow: View {
     private var statusText: String {
         switch job.state {
         case .queued: return tr("Queued")
-        case .running: return job.speed > 0 ? "\(ByteFormat.string(Int64(job.speed)))/s" : ""
+        case .running: return job.speed > 0 ? "\(ByteFormat.string(Int64(job.speed)))/s" : tr("Downloading")
         case .paused: return tr("Paused")
         case .notStarted: return tr("Not started")
         case .finished: return tr("Finished")
@@ -500,14 +523,6 @@ struct YunXJobRow: View {
         case .failed: return Theme.danger
         case .finished: return Theme.good
         default: return Theme.textSecondary
-        }
-    }
-
-    private var hasActions: Bool {
-        switch job.state {
-        case .failed: return true
-        case .cancelled: return false
-        default: return true
         }
     }
 
