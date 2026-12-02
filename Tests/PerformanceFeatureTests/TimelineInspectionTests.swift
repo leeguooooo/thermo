@@ -10,6 +10,15 @@ final class TimelineInspectionTests: XCTestCase {
         HistoryPoint(time: date(t), cpu: cpu, gpu: gpu, fans: [], power: nil, load: load)
     }
 
+    func testZoomedTimeTicksAreInsideTheWindowAndLabelExactClockBoundaries() {
+        for (span, interval) in [(PerformanceTimelineSpan.oneMinute, 15.0), (.fiveMinutes, 60.0), (.fifteenMinutes, 300.0)] {
+            let window = PerformanceTimelineWindow(history: [], events: [], end: date(2397.5), span: span, anchor: date(2075))
+            let ticks = window.tickDates(for: span)
+            XCTAssertGreaterThanOrEqual(ticks.count, 2)
+            XCTAssertTrue(ticks.allSatisfy { window.domain.contains($0) && $0.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: interval) == 0 })
+        }
+    }
+
     func testSpanFiltersBothSourcesAndIncludesTheEndpoints() {
         let points = [699, 700, 940, 1000, 1001].map { point(Double($0), cpu: 55) }
         let events = points.map { TimelineEvents.Event(time: $0.time, kind: .busy, text: "Fixture") }

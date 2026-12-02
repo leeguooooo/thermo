@@ -363,7 +363,7 @@ struct HeatTimeline: View {
             AxisGridLine().foregroundStyle(Theme.hairline); AxisValueLabel { axisLabel(v.as(Double.self)) }
         } }
         .chartYAxisLabel(tr("load per core"))
-        .chartXAxis { AxisMarks(values: [0.85, 0.55, 0.25].map { window.domain.upperBound.addingTimeInterval(-$0 * span.duration) }) { v in
+        .chartXAxis { AxisMarks(values: window.tickDates(for: span)) { v in
             AxisGridLine().foregroundStyle(Theme.hairline)
             AxisValueLabel {
                 if let date = v.as(Date.self) {

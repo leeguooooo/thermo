@@ -27,6 +27,16 @@ struct PerformanceTimelineWindow {
     let history: [HistoryPoint]
     let events: [TimelineEvents.Event]
 
+    /// Align grid lines to their displayed clock time, including when a frozen window is zoomed.
+    func tickDates(for span: PerformanceTimelineSpan) -> [Date] {
+        let step: TimeInterval
+        switch span { case .oneMinute: step = 15; case .fiveMinutes: step = 60; case .fifteenMinutes: step = 300 }
+        let inset = span.duration * 0.055
+        let start = domain.lowerBound.timeIntervalSinceReferenceDate + inset
+        let last = domain.upperBound.timeIntervalSinceReferenceDate - inset
+        return stride(from: ceil(start / step) * step, through: last, by: step).map(Date.init(timeIntervalSinceReferenceDate:))
+    }
+
     init(history: [HistoryPoint], events: [TimelineEvents.Event], end: Date,
          span: PerformanceTimelineSpan, anchor: Date? = nil) {
         let start = end.addingTimeInterval(-span.duration)
