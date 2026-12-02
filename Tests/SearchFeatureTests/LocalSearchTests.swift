@@ -10,7 +10,7 @@ import SearchCore
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("thermo-search-ui-test-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
-        let model = LocalSearchModel(directory: directory) { term, _ in
+        let model = LocalSearchModel(directory: directory) { term, _, _, _ in
             if term == "old" { entered.signal(); _ = release.wait(timeout: .now() + 3) }
             return SearchResponse(query: term, items: [SearchItem(path: "/" + term, name: term, kind: .file)])
         }
@@ -30,7 +30,7 @@ import SearchCore
     func testSelectionStaysOnIdentityAfterResultsReorder() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("thermo-search-ui-test-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let model = LocalSearchModel(directory: directory) { term, _ in
+        let model = LocalSearchModel(directory: directory) { term, _, _, _ in
             let a = SearchItem(path: "/a", name: "A", kind: .file), b = SearchItem(path: "/b", name: "B", kind: .file)
             return SearchResponse(query: term, items: term == "a" ? [a, b] : [b, a])
         }
@@ -46,7 +46,7 @@ import SearchCore
         defer { try? FileManager.default.removeItem(at: root) }
         let prefix = SearchItem(path: "/report-draft", name: "report draft", kind: .file)
         let exact = SearchItem(path: "/report", name: "report", kind: .file)
-        let model = LocalSearchModel(directory: root) { term, _ in
+        let model = LocalSearchModel(directory: root) { term, _, _, _ in
             SearchResponse(query: term, items: term == "rep" ? [prefix, exact] : [exact, prefix])
         }
         model.query = "rep"
@@ -62,7 +62,7 @@ import SearchCore
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let results = ["a", "b"].map { SearchItem(path: "/" + $0, name: $0, kind: .file) }
-        let model = LocalSearchModel(directory: root) { term, _ in SearchResponse(query: term, items: results) }
+        let model = LocalSearchModel(directory: root) { term, _, _, _ in SearchResponse(query: term, items: results) }
         model.query = "files"
         for _ in 0..<100 where model.searching { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertEqual(model.selected?.name, "a")
@@ -180,7 +180,7 @@ import SearchCore
         let file=root.appendingPathComponent("owned.txt");try Data("owned".utf8).write(to:file)
         let item=SearchItem(path:file.path,name:file.lastPathComponent,kind:.file)
         var completion:LocalSearchModel.OpenCompletion?
-        let model=LocalSearchModel(directory:root.appendingPathComponent("index"),launch:{_,_,_,callback in completion=callback},executeQuery:{term,_ in .init(query:term,items:[item])})
+        let model=LocalSearchModel(directory:root.appendingPathComponent("index"),launch:{_,_,_,callback in completion=callback},executeQuery:{term,_,_,_ in .init(query:term,items:[item])})
         model.query="owned"
         for _ in 0..<100 where model.selected == nil {try await Task.sleep(nanoseconds:10_000_000)}
         model.open(item);let callback=try XCTUnwrap(completion)

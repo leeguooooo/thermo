@@ -68,6 +68,31 @@ public struct SearchPreferences: Codable, Sendable, Equatable {
     public init() {}
 }
 
+/// Explicit scopes operate on the current index. An explicitly entered local path still
+/// resolves directly, without adding or enumerating its parent folder.
+public enum SearchScope: CaseIterable, Sendable {
+    case all, applications, files, folders, favorites, recent
+
+    var predicate: String? {
+        switch self {
+        case .all: return nil
+        case .applications: return "e.kind='application'"
+        case .files: return "e.kind='file'"
+        case .folders: return "e.kind='folder'"
+        case .favorites: return "p.favorite=1"
+        case .recent: return "p.visits>0"
+        }
+    }
+
+    var browseOrder: String {
+        switch self {
+        case .recent, .favorites: return "p.opened DESC,e.name_key,e.path"
+        case .files, .folders: return "e.modified DESC,e.name_key,e.path"
+        case .all, .applications: return "e.name_key,e.path"
+        }
+    }
+}
+
 public struct SearchResponse: Codable, Sendable {
     public let schemaVersion: Int
     public var query: String
@@ -75,6 +100,8 @@ public struct SearchResponse: Codable, Sendable {
     public var roots: [SearchRoot]
     public var complete: Bool
     public var limited: Bool
+    /// More ranked rows were available within the candidate budget. Older responses omit this field.
+    public var hasMoreResults: Bool?
     public var issues: [String]
     public init(query: String, items: [SearchItem], roots: [SearchRoot] = [], complete: Bool = true, issues: [String] = [], limited: Bool = false) {
         self.schemaVersion = 1

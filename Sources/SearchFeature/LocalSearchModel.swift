@@ -7,7 +7,29 @@ import ThermoL10n
 import UniformTypeIdentifiers
 
 @MainActor final class LocalSearchModel: ObservableObject {
-    @Published var query = "" { didSet { if query != oldValue { error = nil; submit() } } }
+    @Published var query = "" {
+        didSet { if query != oldValue { resultLimit = 50; error = nil; submit() } }
+    }
+    @Published private(set) var scope: SearchScope = .all
+    private(set) var resultLimit = 50
+    var canShowMore: Bool { response.query == query && response.hasMoreResults == true && resultLimit < 200 }
+
+    func selectScope(_ newScope: SearchScope) {
+        guard enabled, scope != newScope else { return }
+        scope = newScope
+        resultLimit = 50
+        selection = nil
+        userSelection = nil
+        error = nil
+        response = SearchResponse(query: query, items: [])
+        submit()
+    }
+
+    func showMoreResults(continuingAfter anchor: String? = nil) {
+        guard enabled, !searching, canShowMore else { return }
+        resultLimit += 50
+        submit(continuingAfter: anchor)
+    }
     @Published private(set) var response = SearchResponse(query: "", items: [])
     @Published private(set) var searching = false
     @Published private(set) var indexing = false
@@ -43,10 +65,10 @@ import UniformTypeIdentifiers
     typealias OpenCompletion = @Sendable (NSRunningApplication?,Error?)->Void
     typealias Launcher = @MainActor (URL,SearchItemKind,URL?,@escaping OpenCompletion)->Void
     private let launch:Launcher
-    private let executeQuery: (@Sendable (String, SearchCancellation) throws -> SearchResponse)?
+    private let executeQuery: (@Sendable (String, SearchScope, Int, SearchCancellation) throws -> SearchResponse)?
     var visibleItems: [SearchItem] { response.query == query ? response.items : [] }
     var selected: SearchItem? { visibleItems.first { $0.id == selection } }
-    init(directory: URL = SearchStore.defaultDirectory, module: ModuleManifest? = nil, defaults: UserDefaults = .standard, enabled:@escaping ()->Bool = {true}, launch:Launcher? = nil, executeQuery: (@Sendable (String, SearchCancellation) throws -> SearchResponse)? = nil) {
+    init(directory: URL = SearchStore.defaultDirectory, module: ModuleManifest? = nil, defaults: UserDefaults = .standard, enabled:@escaping ()->Bool = {true}, launch:Launcher? = nil, executeQuery: (@Sendable (String, SearchScope, Int, SearchCancellation) throws -> SearchResponse)? = nil) {
         self.launch=launch ?? Self.launchItem
         self.acceptsWork=enabled
         self.executeQuery = executeQuery
@@ -132,12 +154,12 @@ import UniformTypeIdentifiers
               let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Preview") else { return }
         open(selected, using: app)
     }
-    func submit() {
+    func submit(continuingAfter anchor: String? = nil) {
         guard featureOn, !suspended else { return }
-        featureChoices=discovery.matches(query)
+        featureChoices = scope == .all ? discovery.matches(query) : []
         guard let store else{return}
         generation &+= 1
-        let current = generation, term = query
+        let current = generation, term = query, searchScope = scope, limit = resultLimit
         directPath = nil
         cancellation?.cancel(); queryTask?.cancel()
         let token = SearchCancellation(); cancellation = token; searching = true
@@ -148,7 +170,7 @@ import UniformTypeIdentifiers
                 if !term.isEmpty { try await Task.sleep(nanoseconds: 25_000_000) }
                 let executeQuery = self?.executeQuery
                 let (result, path) = try await Task.detached(priority: .userInitiated) {
-                    (try executeQuery?(term, token) ?? store.query(term, cancellation: token), SearchDirectPath.path(from: term))
+                    (try executeQuery?(term, searchScope, limit, token) ?? store.query(term, limit: limit, scope: searchScope, cancellation: token), SearchDirectPath.path(from: term))
                 }.value
                 guard !Task.isCancelled, let self, current == self.generation else { return }
                 // A refreshed list keeps its highlight. New input follows the new ranking unless
@@ -157,7 +179,11 @@ import UniformTypeIdentifiers
                 self.response = result; self.directPath = path; self.searching = false
                 let choices = self.choiceIDs
                 if let picked = self.userSelection, !choices.contains(picked) { self.userSelection = nil }
-                self.selection = preferred.flatMap { choices.contains($0) ? $0 : nil } ?? choices.first
+                if let anchor, self.selection == anchor, let index = choices.firstIndex(of: anchor), index + 1 < choices.count {
+                    self.select(choices[index + 1])
+                } else {
+                    self.selection = preferred.flatMap { choices.contains($0) ? $0 : nil } ?? choices.first
+                }
             } catch is CancellationError { }
             catch {
                 guard let self, current == self.generation else { return }
@@ -175,6 +201,10 @@ import UniformTypeIdentifiers
         let choices=choiceIDs
         guard !choices.isEmpty else{return}
         if let selection, let index = choices.firstIndex(of: selection) {
+            if delta > 0, index == choices.count - 1, canShowMore {
+                showMoreResults(continuingAfter: selection)
+                return
+            }
             select(choices[min(choices.count-1, max(0, index+delta))])
         } else {
             select(delta < 0 ? choices[choices.count-1] : choices[0])

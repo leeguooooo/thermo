@@ -106,6 +106,19 @@ import ThermoL10n
 
 extension Notification.Name { static let localSearchFocus = Notification.Name("dev.thermo.search.focus") }
 
+extension SearchScope {
+    var title: String {
+        switch self {
+        case .all: return tr("All results")
+        case .applications: return tr("Applications")
+        case .files: return tr("Files")
+        case .folders: return tr("Folders")
+        case .favorites: return tr("Indexed favorites")
+        case .recent: return tr("Recently opened")
+        }
+    }
+}
+
 struct LocalSearchView: View {
     @ObservedObject var model: LocalSearchModel
     @ObservedObject var shortcut:LocalSearchShortcut
@@ -116,6 +129,19 @@ struct LocalSearchView: View {
                 Image(systemName: "magnifyingglass").font(.system(size: 23, weight: .light)).foregroundStyle(Theme.textSecondary)
                 LocalSearchInput(model: model).frame(height: 42)
                 if model.searching { ProgressView().controlSize(.small).frame(width: 20) }
+                if model.directPath == nil {
+                    Picker(tr("Search scope"), selection: Binding(get: { model.scope }, set: { scope in
+                        model.selectScope(scope)
+                        DispatchQueue.main.async {
+                            NotificationCenter.default.post(name: .localSearchFocus, object: nil, userInfo: ["continueTyping": true])
+                        }
+                    })) {
+                        ForEach(SearchScope.allCases, id: \.self) { scope in Text(scope.title).tag(scope) }
+                    }
+                    .labelsHidden().fixedSize().controlSize(.small)
+                    .accessibilityLabel(tr("Search scope"))
+                    .help(tr("Choose a search scope (⌘1–6)."))
+                }
                 Button { model.showSettings = true } label: { Image(systemName: "slider.horizontal.3").frame(width: 28, height: 28).contentShape(Rectangle()) }
                     .buttonStyle(.borderless).help(tr("Search settings")).accessibilityLabel(tr("Search settings"))
             }.padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 14)
@@ -170,15 +196,22 @@ struct LocalSearchView: View {
                         }
                         if model.visibleItems.isEmpty && model.featureChoices.isEmpty && !model.searching {
                             VStack(alignment: .leading, spacing: 10) {
-                                Text(model.directPath != nil ? tr("This path is unavailable") : model.query.isEmpty ? tr("Your apps, one shortcut away") : tr("No matching apps or files")).font(Theme.heading)
+                                Text(emptyTitle).font(Theme.heading)
                                 if let path = model.directPath {
                                     Text(tr("Check the path. The item may have moved, been deleted, or its disk may be disconnected.")).font(Theme.body).foregroundStyle(Theme.textSecondary)
                                     Text(path).font(Theme.caption).foregroundStyle(Theme.textTertiary).textSelection(.enabled)
-                                } else if model.preferences.roots.isEmpty {
+                                } else if model.scope == .favorites && model.query.isEmpty {
+                                    Text(tr("Use Add favorite on an indexed search result to keep it here.")).font(Theme.body).foregroundStyle(Theme.textSecondary)
+                                } else if model.scope == .recent && model.query.isEmpty {
+                                    Text(tr("Indexed items opened from Thermo search appear here, most recent first.")).font(Theme.body).foregroundStyle(Theme.textSecondary)
+                                } else if model.preferences.roots.isEmpty && [.all, .files, .folders].contains(model.scope) {
                                     Text(tr("Add folders to search local files. Everything stays on this Mac.")).font(Theme.body).foregroundStyle(Theme.textSecondary)
                                     Button(tr("Add folders…")) { model.chooseFolder() }
                                 } else {
                                     Text(model.indexing ? tr("Indexing file names. More results will appear as folders are read.") : tr("Try part of a name, an abbreviation or a different spelling.")).font(Theme.body).foregroundStyle(Theme.textSecondary)
+                                }
+                                if model.scope != .all && model.directPath == nil {
+                                    Button(tr("Search all results")) { model.selectScope(.all) }.buttonStyle(.link)
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading).padding(28)
                         }
@@ -248,9 +281,17 @@ struct LocalSearchView: View {
                 } else if model.indexing { ProgressView().controlSize(.mini); Text(tr("Indexing…")) }
                 else if model.response.limited { Text(tr("More matches; refine search")).foregroundStyle(Theme.caution) }
                 else if !model.response.complete { Text(tr("Some results are unavailable")).foregroundStyle(Theme.caution) }
+                else if model.scope != .all { Text(model.scope.title) }
                 else if model.preferences.roots.isEmpty {
                     Button(tr("Add folders…")) { model.chooseFolder() }.buttonStyle(.plain).foregroundStyle(Theme.accent)
                 } else { Text(tr("Local search")) }
+                if model.response.query == model.query && model.response.hasMoreResults == true {
+                    Text(tr("Showing %1$@ results", String(model.visibleItems.count)))
+                    if model.canShowMore {
+                        Button(tr("Show more results")) { model.showMoreResults() }
+                            .buttonStyle(.link).disabled(model.searching)
+                    } else if !model.response.limited { Text(tr("More matches; refine search")).foregroundStyle(Theme.caution) }
+                }
                 Spacer()
                 if let selected = model.selected {
                     Text(selected.name).lineLimit(1).truncationMode(.middle).help(selected.path)
@@ -270,6 +311,12 @@ struct LocalSearchView: View {
             }
             .sheet(item: $model.aliasTarget) { item in LocalSearchAlias(model: model, item: item) }
     }
+    private var emptyTitle: String {
+        if model.directPath != nil { return tr("This path is unavailable") }
+        if model.scope == .all { return model.query.isEmpty ? tr("Your apps, one shortcut away") : tr("No matching apps or files") }
+        return tr("No results in this scope")
+    }
+
     @ViewBuilder private func resultActions(_ item: SearchItem) -> some View {
         Button(tr("Open")) { model.select(item.id); model.open(item) }
         Button(tr("Show in Finder")) { model.select(item.id); model.revealSelected() }
@@ -351,6 +398,11 @@ private struct LocalSearchInput: NSViewRepresentable {
         override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); DispatchQueue.main.async { [weak self] in if let self { self.window?.makeFirstResponder(self) } } }
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             guard event.modifierFlags.contains(.command), (currentEditor() as? NSTextView)?.hasMarkedText() != true else { return super.performKeyEquivalent(with: event) }
+            if model?.directPath == nil, event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+               let key = event.charactersIgnoringModifiers.flatMap(Int.init), (1...SearchScope.allCases.count).contains(key) {
+                model?.selectScope(SearchScope.allCases[key - 1])
+                return true
+            }
             if event.keyCode == 16 { model?.panel?.previewSelected(); return true }
             if event.keyCode == 36 { model?.revealSelected(); return true }
             if event.keyCode == 8, event.modifierFlags.contains(.shift) { model?.copySelectedPath(); return true }
@@ -364,8 +416,14 @@ private struct LocalSearchInput: NSViewRepresentable {
         init(model: LocalSearchModel) {
             self.model = model
             super.init()
-            focus = NotificationCenter.default.addObserver(forName: .localSearchFocus, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { if let field = self?.field { field.window?.makeFirstResponder(field) } }
+            focus = NotificationCenter.default.addObserver(forName: .localSearchFocus, object: nil, queue: .main) { [weak self] note in
+                let continueTyping = note.userInfo?["continueTyping"] as? Bool == true
+                MainActor.assumeIsolated {
+                    guard let field = self?.field, field.window?.makeFirstResponder(field) == true else { return }
+                    if continueTyping, let editor = field.currentEditor() as? NSTextView {
+                        editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+                    }
+                }
             }
         }
         deinit { if let focus { NotificationCenter.default.removeObserver(focus) } }

@@ -85,7 +85,7 @@ import XCTest
         let preview=Preview(),authority=SearchShortcutAuthority(makeShortcut:{_ in XCTFail("unexpected key registration");return LocalSearchShortcut(backend:Keys(),spotlight:Spotlight().adapter,action:{},record:{_ in})})
         var sessions:[SearchSession]=[]
         let definition=NativeFeatureDefinition(manifest:BuiltinModuleManifests.search,makeSession:{availability in
-            let s=SearchSession(availability:availability,authority:authority,makeModel:{LocalSearchModel(directory:root,enabled:$0,executeQuery:{term,_ in reader.query(term)})},preview:{preview});authority.current=s;sessions.append(s);return s
+            let s=SearchSession(availability:availability,authority:authority,makeModel:{LocalSearchModel(directory:root,enabled:$0,executeQuery:{term,_,_,_ in reader.query(term)})},preview:{preview});authority.current=s;sessions.append(s);return s
         })
         let store=NativeFeatureStore(definitions:[definition],enabled:{_ in true}),ref=NativeUIEntryRef(id,"settings")
         XCTAssertTrue(store.admitUIEntryOwner(ref));let old=sessions[0];old.model.query="old"

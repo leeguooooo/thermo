@@ -43,7 +43,7 @@ import XCTest
         defaults.set(false,forKey:ModulePreferences.key(BuiltinModuleManifests.search.id))
         let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:directory)}
-        let model=LocalSearchModel(directory:directory,module:BuiltinModuleManifests.search,defaults:defaults) {_,_ in XCTFail("query while off");return .init(query:"",items:[])}
+        let model=LocalSearchModel(directory:directory,module:BuiltinModuleManifests.search,defaults:defaults) {_,_,_,_ in XCTFail("query while off");return .init(query:"",items:[])}
         let backend=Backend(),spotlight=Spotlight()
         let shortcuts=LocalSearchShortcut(backend:backend,spotlight:spotlight.adapter,defaults:defaults,module:BuiltinModuleManifests.search,action:{XCTFail("key while off")},record:{_ in})
         defer {shortcuts.shutdown()}
@@ -57,7 +57,7 @@ import XCTest
         let entered=expectation(description:"old query entered"),reader=Reader(entered)
         let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {reader.release.signal();try? FileManager.default.removeItem(at:directory)}
-        let model=LocalSearchModel(directory:directory) {term,_ in reader.query(term)}
+        let model=LocalSearchModel(directory:directory) {term,_,_,_ in reader.query(term)}
         model.query="old";await fulfillment(of:[entered],timeout:2)
         model.query="new"
         for _ in 0..<100 where model.response.query != "new" {try await Task.sleep(nanoseconds:10_000_000)}

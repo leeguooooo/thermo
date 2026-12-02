@@ -35,7 +35,8 @@ public final class SearchStore: @unchecked Sendable {
                     words TEXT NOT NULL,grams TEXT NOT NULL,seen TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS entries_root ON entries(root);
                 CREATE INDEX IF NOT EXISTS entries_name ON entries(name_key);
-                CREATE INDEX IF NOT EXISTS entries_kind ON entries(kind);
+                CREATE INDEX IF NOT EXISTS entries_kind_modified ON entries(kind,modified DESC);
+                DROP INDEX IF EXISTS entries_kind;
                 CREATE TABLE IF NOT EXISTS roots(path TEXT PRIMARY KEY,indexed REAL NOT NULL DEFAULT 0,
                     count INTEGER NOT NULL DEFAULT 0,issue TEXT,available INTEGER NOT NULL DEFAULT 1);
                 CREATE TABLE IF NOT EXISTS item_preferences(path TEXT PRIMARY KEY,alias TEXT,favorite INTEGER NOT NULL DEFAULT 0,
@@ -182,7 +183,7 @@ public final class SearchStore: @unchecked Sendable {
         try synchronized { try run("INSERT INTO item_preferences(path,visits,opened) VALUES(?,1,?) ON CONFLICT(path) DO UPDATE SET visits=min(100000,item_preferences.visits+1),opened=excluded.opened", [path, String(Date().timeIntervalSince1970)]) }
     }
     public func clearHistory() throws { try synchronized { try run("UPDATE item_preferences SET visits=0,opened=0") } }
-    public func query(_ query: String, limit: Int = 50, cancellation: SearchCancellation? = nil) throws -> SearchResponse {
+    public func query(_ query: String, limit: Int = 50, scope: SearchScope = .all, cancellation: SearchCancellation? = nil) throws -> SearchResponse {
         guard !query.contains("\0"), (1...200).contains(limit) else { throw SearchFailure("Use a query of at most 256 characters and a limit from 1 to 200.") }
         if let path = SearchDirectPath.path(from: query) {
             if cancellation?.isCancelled == true { throw CancellationError() }
@@ -203,8 +204,9 @@ public final class SearchStore: @unchecked Sendable {
         }
         guard query.count <= 256 else { throw SearchFailure("Use a query of at most 256 characters and a limit from 1 to 200.") }
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let browsing = q.isEmpty && scope != .all
         var response = try synchronized {
-            let roots = try rootsReport()
+            let roots = scope == .applications ? [] : try rootsReport()
             let context = cancellation.map { Unmanaged.passRetained($0).toOpaque() }
             if let context {
                 sqlite3_progress_handler(db, 1000, { pointer in
@@ -220,15 +222,21 @@ public final class SearchStore: @unchecked Sendable {
             sqlite3_finalize(state)
             let columns = "e.path,e.name,e.kind,e.alternate,e.modified,p.alias,coalesce(p.favorite,0),coalesce(p.visits,0),coalesce(p.opened,0)"
             let join = " LEFT JOIN item_preferences p ON p.path=e.path LEFT JOIN roots r ON r.path=e.root "
-            var sql = "SELECT \(columns) FROM entries e\(join)WHERE (e.root='@applications' OR r.available=1) AND (e.kind='application'"
+            var sql = "SELECT \(columns) FROM entries e\(join)WHERE (e.root='@applications' OR r.available=1)"
+            if let filter = scope.predicate { sql += " AND " + filter }
             var bindings: [String?] = []
-            if let expression = SearchText.matchExpression(q) {
-                sql += " OR e.path IN (SELECT path FROM filenames WHERE filenames MATCH ?) OR p.alias IS NOT NULL)"
-                bindings.append(expression)
-            } else { sql += " OR p.favorite=1 OR p.visits>0)" }
-            // Work bound is explicit in the response; exact/prefix intent is inspected before broader candidates.
-            sql += " ORDER BY CASE WHEN p.alias=? COLLATE NOCASE THEN 0 WHEN e.name_key=? THEN 1 WHEN e.name_key>=? AND e.name_key<? THEN 2 WHEN p.alias IS NOT NULL THEN 3 WHEN e.kind='application' THEN 4 ELSE 5 END,p.favorite DESC,p.opened DESC,e.modified DESC LIMIT 20001"
-            let key = SearchText.normalized(q); bindings += [key, key, key, key + "\u{10ffff}"]
+            if browsing {
+                // The requested subset is ordered by SQLite before its display limit. Empty file
+                // and folder scopes can therefore browse even items that have never been opened.
+                sql += " ORDER BY " + scope.browseOrder + " LIMIT \(limit + 1)"
+            } else {
+                if let expression = SearchText.matchExpression(q) {
+                    sql += " AND (e.kind='application' OR e.path IN (SELECT path FROM filenames WHERE filenames MATCH ?) OR p.alias IS NOT NULL)"
+                    bindings.append(expression)
+                } else { sql += " AND (e.kind='application' OR p.favorite=1 OR p.visits>0)" }
+                sql += " ORDER BY CASE WHEN p.alias=? COLLATE NOCASE THEN 0 WHEN e.name_key=? THEN 1 WHEN e.name_key>=? AND e.name_key<? THEN 2 WHEN p.alias IS NOT NULL THEN 3 WHEN e.kind='application' THEN 4 ELSE 5 END,p.favorite DESC,p.opened DESC,e.modified DESC,e.path LIMIT 20001"
+                let key = SearchText.normalized(q); bindings += [key, key, key, key + "\u{10ffff}"]
+            }
             let s = try statement(sql, bindings); defer { sqlite3_finalize(s) }
             var items: [SearchItem] = [], truncated = false
             while true {
@@ -243,12 +251,16 @@ public final class SearchStore: @unchecked Sendable {
                                         favorite: sqlite3_column_int(s, 6) != 0, visits: Int(sqlite3_column_int64(s, 7)), lastOpened: sqlite3_column_double(s, 8)))
             }
             var issues = roots.compactMap(\.issue)
-            if !applicationsComplete { issues.append("Applications are not fully indexed. Refresh the search index.") }
+            let needsApplications = scope != .files && scope != .folders
+            let applicationsReady = !needsApplications || applicationsComplete
+            if !applicationsReady { issues.append("Applications are not fully indexed. Refresh the search index.") }
             if truncated { issues.append("There are more matching files. Refine your search.") }
             return SearchResponse(query: query, items: items, roots: roots,
-                                  complete: applicationsComplete && !truncated && roots.allSatisfy { $0.available && $0.indexedAt > 0 && $0.issue == nil }, issues: issues, limited: truncated)
+                                  complete: applicationsReady && !truncated && roots.allSatisfy { $0.available && $0.indexedAt > 0 && $0.issue == nil }, issues: issues, limited: truncated)
         }
-        response.items = SearchRanking.sorted(response.items, query: q, limit: limit, cancellation: cancellation)
+        let ranked = browsing ? response.items : SearchRanking.sorted(response.items, query: q, limit: limit + 1, cancellation: cancellation)
+        response.hasMoreResults = ranked.count > limit ? true : nil
+        response.items = Array(ranked.prefix(limit))
         if cancellation?.isCancelled == true { throw CancellationError() }
         return response
     }

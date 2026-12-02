@@ -15,7 +15,7 @@ import XCTest
     func testKeyboardSelectionReviewsBeforeEnablingAndCancelDoesNotEnable() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent("thermo-owned-discovery-search-"+UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:root)}
-        let service=SearchDiscoveryProbe(),model=LocalSearchModel(directory:root,executeQuery:{term,_ in .init(query:term,items:[])})
+        let service=SearchDiscoveryProbe(),model=LocalSearchModel(directory:root,executeQuery:{term,_,_,_ in .init(query:term,items:[])})
         model.discovery=service;model.query="record"
         for _ in 0..<100 where model.searching {try await Task.sleep(nanoseconds:10_000_000)}
         XCTAssertEqual(model.featureChoices,[service.item]);XCTAssertEqual(service.enableCalls,0)

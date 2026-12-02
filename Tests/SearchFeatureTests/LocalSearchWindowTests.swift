@@ -55,7 +55,7 @@ import XCTest
         for url in [firstURL,secondURL] {try Data("%PDF-1.4 fixture".utf8).write(to:url)}
         let first=SearchItem(path:firstURL.path,name:firstURL.lastPathComponent,kind:.file)
         let second=SearchItem(path:secondURL.path,name:secondURL.lastPathComponent,kind:.file)
-        let model=LocalSearchModel(directory:directory.appendingPathComponent("index")) {term,_ in .init(query:term,items:[term=="first" ? first:second])}
+        let model=LocalSearchModel(directory:directory.appendingPathComponent("index")) {term,_,_,_ in .init(query:term,items:[term=="first" ? first:second])}
         let controller=LocalSearchPanel(model:model,shortcut:Self.shortcut(),preview:SearchWindowPreview())
         controller.window?.alphaValue=0
         defer {controller.hide(restoreFocus:false);model.stop();try? FileManager.default.removeItem(at:directory)}
