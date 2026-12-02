@@ -521,16 +521,16 @@ struct SafetyTag: View {
 
 extension DiskModel {
     /// The items of `category` the AI is asked about: the ones the user could tick.
-    func aiQuestion(_ category: CleanCategory) -> LocalAICleanQuestion {
-        let items = (report?.items ?? []).filter { $0.category == category && isEligible($0) }
+    func aiQuestion(_ category: CleanCategory, visibleIDs: Set<String>? = nil) -> LocalAICleanQuestion {
+        let items = (report?.items ?? []).filter { $0.category == category && isEligible($0) && (visibleIDs?.contains($0.id) ?? true) }
         return LocalAICleanQuestion(category: category.title, items: items.map(LocalAICleanQuestion.Item.init))
     }
 
     /// Asks the local AI about every item on the page and ticks the ones it calls safe to delete.
     /// Never cleans: the user still reviews and presses Clean.
-    @MainActor func aiPick(_ category: CleanCategory, using backend: LocalAIBackend) {
+    @MainActor func aiPick(_ category: CleanCategory, using backend: LocalAIBackend, visibleIDs: Set<String>? = nil) {
         guard acceptsWork, aiPicking == nil, !scanning, !cleaning else { return }
-        let question = aiQuestion(category)
+        let question = aiQuestion(category, visibleIDs: visibleIDs)
         guard !question.items.isEmpty else { return }
         let asked = report?.started
         aiPicking = category; aiError = nil
@@ -542,9 +542,10 @@ extension DiskModel {
                 guard self.report?.started == asked, !self.scanning else { return }
                 self.aiVerdicts.merge(answer.verdicts) { _, new in new }
                 self.aiSummaries[category] = answer.summary
-                let current = (self.report?.items ?? []).filter { $0.category == category && self.isEligible($0) }
+                let askedIDs = Set(question.items.map(\.id))
+                let current = (self.report?.items ?? []).filter { askedIDs.contains($0.id) && self.isEligible($0) }
                 let ids = LocalAI.picks(answer, items: current)
-                for id in ids { self.selected.insert(id); self.excluded[id] = nil }
+                for id in ids where !self.selected.contains(id) { self.selected.insert(id); self.excluded[id] = nil }
                 self.aiPicked[category] = ids
             } catch {
                 self.aiError = error.localizedDescription

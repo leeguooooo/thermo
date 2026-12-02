@@ -11,6 +11,7 @@ import ThermoL10n
 struct AIPickButton: View {
     @ObservedObject var model: DiskModel
     let category: CleanCategory
+    var visibleIDs: Set<String>? = nil
     @ObservedObject private var store = LocalAIStore.shared
     @State private var preview: LocalAICleanQuestion?
 
@@ -18,7 +19,7 @@ struct AIPickButton: View {
         let busy = model.aiPicking == category
         Button {
             guard model.acceptsWork, let backend = store.backend else { return }
-            if store.consented { model.aiPick(category, using: backend) } else { preview = model.aiQuestion(category) }
+            if store.consented { model.aiPick(category, using: backend, visibleIDs: visibleIDs) } else { preview = model.aiQuestion(category, visibleIDs: visibleIDs) }
         } label: {
             HStack(spacing: 4) {
                 if busy { ProgressView().controlSize(.mini) } else { Image(systemName: "sparkles") }
@@ -27,7 +28,7 @@ struct AIPickButton: View {
         }
         .buttonStyle(PillButtonStyle()).controlSize(.small)
         .disabled(!model.acceptsWork || store.backend == nil || model.report == nil || model.scanning || model.cleaning || model.aiPicking != nil
-                  || model.aiQuestion(category).items.isEmpty)
+                  || model.aiQuestion(category, visibleIDs: visibleIDs).items.isEmpty)
         .help(store.backend.map { tr("Ask %1$@ to tick what is safe to delete. Nothing is cleaned until you press Clean.", $0.label) }
               ?? tr("No AI found on this Mac (magpie, Ollama, LM Studio or Claude Code)."))
         .onAppear {if model.acceptsWork {store.discover()}}
@@ -58,7 +59,7 @@ struct AIPickButton: View {
                 Button(tr("Send")) {
                     guard model.acceptsWork else{return}
                     store.consented = true; preview = nil
-                    if let backend = store.backend { model.aiPick(category, using: backend) }
+                    if let backend = store.backend { model.aiPick(category, using: backend, visibleIDs: Set(q.items.map(\.id))) }
                 }
                 .keyboardShortcut(.defaultAction)
             }

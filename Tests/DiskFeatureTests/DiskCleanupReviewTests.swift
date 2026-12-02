@@ -11,6 +11,22 @@ final class DiskCleanupReviewTests: XCTestCase {
         let model = DiskModel(report: .init(items: [a,b], denied: [], started: Date(timeIntervalSince1970: 100), duration: 0))
         model.selected = [a.id]; return (model,a,b)
     }
+    @MainActor func testFilterLimitsSafeAndAISelectionWithoutChangingHiddenOrProtectedItems() throws {
+        let cache = CleanItem(id: "cache", category: .system, title: "Xcode", safety: .safe, bytes: 32, paths: ["/fixture/cache"])
+        var hidden = cache; hidden.id = "hidden"
+        var protected = cache; protected.id = "protected"; protected.blocked = "retained"
+        let keep = CleanItem(id: "already-selected", category: .system, title: "Archive", safety: .review, bytes: 9, paths: ["/fixture/archive"])
+        let model = DiskModel(report: .init(items: [cache, hidden, protected, keep], denied: [], started: Date(), duration: 0))
+        model.selected = [keep.id]
+        model.selectVisibleSafe([cache.id, protected.id])
+        XCTAssertEqual(model.selected, [cache.id, keep.id])
+        XCTAssertEqual(model.aiQuestion(.system, visibleIDs: [cache.id, protected.id]).items.map(\.id), [cache.id])
+        XCTAssertTrue(DiskResultFilter.unavailable.matches(protected, model: model))
+        XCTAssertFalse(DiskResultFilter.permanent.matches(protected, model: model))
+        XCTAssertTrue(DiskResultFilter.permanent.matches(cache, model: model))
+        XCTAssertTrue(DiskResultFilter.trash.matches(keep, model: model))
+        XCTAssertEqual(Set(try XCTUnwrap(model.cleanupReview()).items.map(\.id)), [cache.id, keep.id])
+    }
     @MainActor func testConfirmationContentDoesNotFollowLaterSelection() throws {
         let (model,a,b) = model()
         let review = try XCTUnwrap(model.cleanupReview())

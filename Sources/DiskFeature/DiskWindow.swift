@@ -78,6 +78,11 @@ extension DiskModel {
     var safeBytes: Int64 { safeItems.reduce(0) { $0 + $1.bytes } }
 
     func selectSafe() { selected = Set(safeItems.map(\.id)) }
+
+    func selectVisibleSafe(_ visibleIDs: Set<String>) {
+        guard acceptsWork, !scanning, !cleaning else { return }
+        for item in safeItems where visibleIDs.contains(item.id) && !selected.contains(item.id) { toggle(item) }
+    }
 }
 
 /// Shared by the main window and the opt-in native UI acceptance harness.
@@ -373,28 +378,49 @@ struct DiskHome: View {
 
 // MARK: - Category page
 
+enum DiskResultFilter: String, CaseIterable {
+    case all = "All results", selected = "Selected", trash = "Move to Trash"
+    case permanent = "Permanent removal", unavailable = "Unavailable"
+
+    static func removesPermanently(_ item: CleanItem) -> Bool {
+        !(item.commands ?? []).isEmpty || item.runsNativeClean(.auto) || !RemovalMode.auto.trashes(item)
+    }
+
+    @MainActor func matches(_ item: CleanItem, model: DiskModel) -> Bool {
+        switch self {
+        case .all: return true
+        case .selected: return model.selectedItem(item) != nil
+        case .unavailable: return !model.isEligible(item)
+        case .trash: return model.isEligible(item) && !Self.removesPermanently(item)
+        case .permanent: return model.isEligible(item) && Self.removesPermanently(item)
+        }
+    }
+}
+
 struct DiskCategoryPage: View {
     @ObservedObject var model: DiskModel
     let category: CleanCategory
     let clean: () -> Void
     var cleanOne: (CleanItem) -> Void = { _ in }
     @State private var search = ""
+    @State private var filter: DiskResultFilter = .all
     @State private var open: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var items: [CleanItem] {
         if category == .aiSessions && model.sessionRetentionDays == nil { return [] }
         if category == .aiSessions && model.scopeNeedsRefresh(category: category) { return [] }
-        var list = (model.report?.items ?? []).filter { $0.category == category }
+        var list = (model.report?.items ?? []).filter { $0.category == category && filter.matches($0, model: model) }
         if !search.isEmpty {
             let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
-            list = list.filter { ($0.title + " " + $0.detail + " " + ($0.note ?? "") + " " + $0.paths.joined(separator: " "))
+            list = list.filter { ($0.title + " " + $0.detail + " " + ($0.note ?? "") + " " + ($0.blocked ?? "") + " " + $0.paths.joined(separator: " "))
                 .localizedCaseInsensitiveContains(q) }
         }
         return list.sorted { $0.bytes > $1.bytes }
     }
 
     var body: some View {
+        let list = items
         VStack(spacing: 0) {
             header.padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.l)
             VStack(alignment: .leading, spacing: Theme.Space.s) {
@@ -435,7 +461,6 @@ struct DiskCategoryPage: View {
                     DiskProtectionNotice(model: model)
                     DiskCleanupResult(model: model)
                     AIPickBanner(model: model, category: category)
-                    let list = items
                     let groups = Dictionary(grouping: list, by: { $0.group ?? "" })
                     if category == .projects && groups.count > 1 {
                         // One block per project folder: its build outputs together, last use shown once.
@@ -470,7 +495,7 @@ struct DiskCategoryPage: View {
                 }
                 .padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.xl)
             }
-            footer
+            footer(list)
         }
         .onAppear { model.loadSaved(category: category) }
     }
@@ -483,9 +508,12 @@ struct DiskCategoryPage: View {
             SkeletonList(rows: 5)
         } else if model.report == nil || model.scopeNeedsRefresh(category: category) {
             categoryScanPrompt(title: tr("Find space you can free"), action: tr("Scan"))
-        } else if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        } else if filter != .all || !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             // The search hid every row: say so. A stopped or incomplete scan already has its banner above the list.
-            EmptyState(symbol: "magnifyingglass", title: tr("No matching items"))
+            VStack(spacing: Theme.Space.s) {
+                EmptyState(symbol: "line.3.horizontal.decrease.circle", title: tr("No matching items"))
+                Button(tr("Clear filters")) { search = ""; filter = .all }.buttonStyle(PillButtonStyle())
+            }.frame(maxWidth: .infinity)
         } else if model.report?.cancelled == true {
             categoryScanPrompt(title: tr("Scan stopped. These are partial results."), action: tr("Scan again"))
         } else if model.report?.resultState == .incomplete {
@@ -516,12 +544,11 @@ struct DiskCategoryPage: View {
 
     /// Ticks every item of `rows` that can be cleaned, or clears them all when they already are.
     func selectAll(_ rows: [CleanItem], title: String? = nil) -> some View {
-        let pickable = rows.filter { $0.bulkSelectable && model.isEligible($0) }
+        let pickable = rows.filter { $0.bulkSelectable && $0.safety != .risky && model.isEligible($0) }
         return SelectAllButton(title: title, available: pickable.count,
                                selected: pickable.filter { model.selected.contains($0.id) }.count,
                                selectAll: {
-                                   for i in pickable where !model.selected.contains(i.id) { model.selected.insert(i.id) }
-                                   for i in pickable { model.excluded[i.id] = nil }
+                                   for i in pickable where !model.selected.contains(i.id) { model.toggle(i) }
                                },
                                clear: { model.selected.subtract(pickable.map(\.id)) })
             .disabled(model.cleaning)
@@ -537,8 +564,12 @@ struct DiskCategoryPage: View {
                                  ByteFormat.string(selected.reduce(0) { $0 + $1.bytes }))) {
             CleanupProtectionsButton(disk: model, compact: true)
         } below: {
-            SearchField(text: $search)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: Theme.Space.s) {
+                SearchField(text: $search, prompt: tr("Search names or paths"))
+                Picker(tr("Filter results"), selection: $filter) {
+                    ForEach(DiskResultFilter.allCases, id: \.self) { Text(tr($0.rawValue)).tag($0) }
+                }.labelsHidden().fixedSize().accessibilityIdentifier("disk-result-filter")
+            }
         }
     }
 
@@ -560,10 +591,15 @@ struct DiskCategoryPage: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(i.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary).lineLimit(1).help(i.title)
-                        StatusTag(text: tag, color: tagColor)
+                        StatusTag(text: i.blocked == nil ? tag : tr("Unavailable"), color: i.blocked == nil ? tagColor : Theme.caution)
+                    }
+                    if eligible {
+                        Label(tr(DiskResultFilter.removesPermanently(i) ? "Permanent removal" : "Move to Trash"),
+                              systemImage: DiskResultFilter.removesPermanently(i) ? "exclamationmark.circle" : "trash")
+                            .font(Theme.caption).foregroundStyle(DiskResultFilter.removesPermanently(i) ? Theme.caution : Theme.textSecondary)
                     }
                     Text(i.blocked ?? [i.detail, i.lastUsed.map { AgeFormat.string($0) }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(Theme.caption).foregroundStyle(i.blocked != nil ? Theme.caution : Theme.textTertiary).lineLimit(1).truncationMode(.middle)
+                        .font(Theme.caption).foregroundStyle(i.blocked != nil ? Theme.caution : Theme.textTertiary).lineLimit(i.blocked == nil ? 1 : 2).truncationMode(.middle).help(i.blocked ?? i.detail)
                     if let ai = model.aiVerdicts[i.id] {
                         let (label, color) = AskAIPanel.verdict(ai.verdict)
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -612,34 +648,38 @@ struct DiskCategoryPage: View {
                       : tr("%1$@ selected in all · %2$@ on this page", "\(total)", "\(here)")
     }
 
-    var footer: some View {
-        ActionBar {
-            if model.scanning {
-                ProgressView().controlSize(.small)
-                Text(model.progress).font(Theme.caption).foregroundStyle(Theme.textSecondary).lineLimit(1)
-                Spacer()
-                Button(model.stopping ? tr("stopping…") : tr("Stop")) { model.stop() }
-                    .buttonStyle(PillButtonStyle()).disabled(model.stopping)
-                Button(model.selectedItems.isEmpty ? tr("Clean") : tr("Clean %1$@", ByteFormat.string(model.selectedBytes)), action: clean)
-                    .buttonStyle(PillButtonStyle(prominent: true))
-                    .disabled(model.selectedItems.isEmpty || model.cleaning)
-            } else {
-                selectAll(items)
-                Button(tr("Safe")) {
-                    let ids = model.safeItems.filter { $0.category == category }.map(\.id)
-                    model.selected.formUnion(ids)
+    func footer(_ visible: [CleanItem]) -> some View {
+        let chosen = model.selectedItems
+        let visibleIDs = Set(visible.map(\.id))
+        let hidden = chosen.filter { !visibleIDs.contains($0.id) }
+        let safe = visible.filter { $0.automaticallySelected && model.isEligible($0) }
+        return VStack(alignment: .leading, spacing: 0) {
+            if !hidden.isEmpty {
+                HStack {
+                    Label(tr("%1$@ selected outside this view", String(hidden.count)), systemImage: "line.3.horizontal.decrease.circle")
+                        .font(Theme.secondary).foregroundStyle(Theme.caution)
+                    Spacer()
+                    Button(tr("Deselect hidden")) { model.selected.subtract(hidden.map(\.id)) }
+                        .buttonStyle(.borderless).disabled(model.cleaning)
+                }.padding(.horizontal, Theme.pagePadding).padding(.vertical, Theme.Space.xs)
+            }
+            ActionBar {
+                if model.scanning {
+                    ProgressView().controlSize(.small)
+                    Button(model.stopping ? tr("stopping…") : tr("Stop")) { model.stop() }
+                        .buttonStyle(PillButtonStyle()).disabled(model.stopping)
+                } else {
+                    selectAll(visible)
+                    Button(tr("Safe")) { model.selectVisibleSafe(visibleIDs) }
+                        .buttonStyle(PillButtonStyle()).controlSize(.small)
+                        .help(tr("Select safe results shown here")).disabled(safe.isEmpty || model.cleaning)
+                    AIPickButton(model: model, category: category, visibleIDs: visibleIDs)
                 }
-                .buttonStyle(PillButtonStyle()).controlSize(.small)
-                .help(tr("Safe: this is regenerated automatically (caches, logs, build output). It is deleted, not moved to the Trash."))
-                .disabled(model.report == nil || model.scanning || model.cleaning)
-                AIPickButton(model: model, category: category)
-                Spacer()
-                Text(Self.selectionText(total: model.selectedItems.count,
-                                        here: model.selectedItems.filter { $0.category == category }.count))
-                    .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary)
-                Button(model.selectedItems.isEmpty ? tr("Clean") : tr("Clean %1$@", ByteFormat.string(model.selectedBytes)), action: clean)
-                    .buttonStyle(PillButtonStyle(prominent: true))
-                    .disabled(model.selectedItems.isEmpty || model.cleaning)
+                Spacer(minLength: Theme.Space.xs)
+                Text(trCount(chosen.count, "%1$@ item selected", "%1$@ items selected"))
+                    .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
+                Button(chosen.isEmpty ? tr("Review selection…") : tr("Review %1$@…", ByteFormat.string(chosen.reduce(0) { $0 + $1.bytes })), action: clean)
+                    .buttonStyle(PillButtonStyle(prominent: true)).disabled(chosen.isEmpty || model.cleaning)
             }
         }
     }

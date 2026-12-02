@@ -48,6 +48,7 @@ final class AppsModel: ObservableObject {
     @Published private(set) var orphanScanComplete = false
     @Published private(set) var scanningOrphans = false
     @Published var selectedOrphans: Set<String> = []
+    @Published private(set) var orphanFailures: [String: [String: String]] = [:]
     @Published var orphanReview: OrphanRemovalReview?
     @Published private(set) var reviewingOrphans = false
     @Published var plan: UninstallPlan?
@@ -175,7 +176,7 @@ final class AppsModel: ObservableObject {
     func stopFeature() { work.stop(); retire() }
     func finishFeatureStop() async {
         await work.finish()
-        apps=[];running=[];lastOpened=[:];orphans=nil;orphanIssues=[];selectedOrphans=[]
+        apps=[];running=[];lastOpened=[:];orphans=nil;orphanIssues=[];selectedOrphans=[];orphanFailures=[:]
         measured=0;sizeNotice=nil;measurementComplete=false;orphanScanComplete=false
         planning=nil;reviewingOrphans=false;scanningOrphans=false;outcome=nil
     }
@@ -200,6 +201,7 @@ final class AppsModel: ObservableObject {
         orphanIssues = []
         orphanScanComplete = false
         selectedOrphans.removeAll()
+        orphanFailures.removeAll()
     }
 
     nonisolated static func runningPaths(_ apps: [InstalledApp]) -> Set<String> {
@@ -275,7 +277,9 @@ final class AppsModel: ObservableObject {
                 self.orphans = found
                 self.orphanIssues = report.issues
                 self.orphanScanComplete = report.complete
-                self.selectedOrphans.formIntersection(found.map(\.id))
+                self.selectedOrphans.formIntersection(found.filter { $0.blocked == nil }.map(\.id))
+                let current = Set(found.map(\.id))
+                self.orphanFailures = self.orphanFailures.filter { current.contains($0.key) }
             }
         }
     }
@@ -333,7 +337,11 @@ final class AppsModel: ObservableObject {
             await MainActor.run {
                 self.working = false
                 self.outcome = Self.summary(results)
-                self.selectedOrphans = []
+                self.selectedOrphans.subtract(picked.map(\.id))
+                for result in results where result.id.hasPrefix("leftovers:") {
+                    let id = String(result.id.dropFirst("leftovers:".count))
+                    self.orphanFailures[id] = result.failed.isEmpty ? nil : result.failed
+                }
                 self.orphans = Self.afterRemoval(self.orphans ?? [], removed: Set(results.flatMap(\.removed)))
             }
         }
@@ -373,6 +381,11 @@ final class AppsModel: ObservableObject {
     }
 }
 
+enum SoftwareResultFilter: String {
+    case all = "All results", available = "Available to remove", selected = "Selected"
+    case blocked = "Unavailable", failed = "Last attempt failed", running = "Running", protected = "Protected"
+}
+
 struct AppsPage: View {
     @ObservedObject var model: AppsModel
     let startup: StartupItemsModel
@@ -381,6 +394,9 @@ struct AppsPage: View {
     let store: AppStoreModel
     @Binding var tab: AppsTab
     @State private var search = ""
+    @State private var residualSearch = ""
+    @State private var installedFilter: SoftwareResultFilter = .all
+    @State private var residualFilter: SoftwareResultFilter = .all
     @AppStorage("apps.sort") private var sort = AppSort.size
     @State private var open: Set<String> = []
 
@@ -495,15 +511,25 @@ struct AppsPage: View {
         } below: {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 SoftwareTabPicker(tab: $tab)
-                if tab == .installed {
-                    HStack(spacing: Theme.Space.m) {
-                        SearchField(text: $search)
+                HStack(spacing: Theme.Space.s) {
+                    if tab == .installed {
+                        SearchField(text: $search, prompt: tr("Search names or paths"))
+                        resultPicker($installedFilter, options: [.all, .available, .running, .protected])
                         Picker(tr("Sort"), selection: $sort) { ForEach(AppSort.allCases) { Text($0.title).tag($0) } }
-                            .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.small).help(tr("Sort apps"))
+                            .labelsHidden().fixedSize().controlSize(.small).help(tr("Sort apps"))
+                    } else {
+                        SearchField(text: $residualSearch, prompt: tr("Search app IDs or paths"))
+                        resultPicker($residualFilter, options: [.all, .available, .selected, .blocked, .failed])
                     }
                 }
             }
         }
+    }
+
+    private func resultPicker(_ choice: Binding<SoftwareResultFilter>, options: [SoftwareResultFilter]) -> some View {
+        Picker(tr("Filter results"), selection: choice) {
+            ForEach(options, id: \.self) { Text(tr($0.rawValue)).tag($0) }
+        }.labelsHidden().fixedSize().controlSize(.small).accessibilityIdentifier("software-result-filter")
     }
 
     var subtitle: String {
@@ -525,7 +551,15 @@ struct AppsPage: View {
 
     var filtered: [InstalledApp] {
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        let list = q.isEmpty ? model.apps : model.apps.filter { ($0.name + " " + ($0.bundleID ?? "")).localizedCaseInsensitiveContains(q) }
+        let list = model.apps.filter { app in
+            guard q.isEmpty || [app.name, app.bundleID ?? "", app.path].contains(where: { $0.localizedCaseInsensitiveContains(q) }) else { return false }
+            switch installedFilter {
+            case .running: return model.running.contains(app.path)
+            case .protected: return app.protected != nil
+            case .available: return app.protected == nil && !model.running.contains(app.path)
+            default: return true
+            }
+        }
         switch sort {
         case .size: return list.sorted { $0.totalBytes > $1.totalBytes }
         case .name: return list.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -544,7 +578,12 @@ struct AppsPage: View {
         let list = filtered
         if list.isEmpty {
             if model.loading { SkeletonList(rows: 6) }
-            else { EmptyState(symbol: "magnifyingglass", title: tr("No matching items")) }
+            else {
+                EmptyState(symbol: "magnifyingglass", title: tr("No matching items"))
+                if !search.isEmpty || installedFilter != .all {
+                    Button(tr("Clear filters")) { search = ""; installedFilter = .all }.buttonStyle(PillButtonStyle())
+                }
+            }
         } else {
             RowList(items: list, inset: 62) { appCard($0) }
         }
@@ -680,18 +719,23 @@ struct AppsPage: View {
                     .padding(Theme.Space.m)
                 }
             }
-            let pickable = orphanPickable
-            if !orphans.isEmpty {
+            let visible = visibleOrphans
+            let pickable = visible.filter { $0.blocked == nil }
+            if !visible.isEmpty {
             HStack(spacing: Theme.Space.xs) {
-                SelectAllButton(title: tr("Leftovers"), available: pickable.count,
+                SelectAllButton(title: tr("Visible results"), available: pickable.count,
                                 selected: pickable.filter { model.selectedOrphans.contains($0.id) }.count,
                                 selectAll: { model.selectedOrphans.formUnion(pickable.map(\.id)) },
                                 clear: { model.selectedOrphans.subtract(pickable.map(\.id)) })
+                    .disabled(model.working || model.scanningOrphans || model.reviewingOrphans)
                 InfoButton(text: tr("Data of apps that are no longer installed: not running, untouched for 30 days, and Spotlight knows no app with that ID."))
                 Spacer()
             }
             .padding(.horizontal, Theme.Space.xs)
-            RowList(items: orphans, inset: 54) { orphanCard($0) }
+            RowList(items: visible, inset: 54) { orphanCard($0) }
+            } else if !orphans.isEmpty {
+                EmptyState(symbol: "line.3.horizontal.decrease.circle", title: tr("No matching items"))
+                Button(tr("Clear filters")) { residualSearch = ""; residualFilter = .all }.buttonStyle(PillButtonStyle())
             } else if model.orphanScanComplete {
                 EmptyState(symbol: "checkmark.circle", title: tr("No data left behind by deleted apps."))
             } else if !model.scanningOrphans {
@@ -706,9 +750,19 @@ struct AppsPage: View {
         }
     }
 
-    /// Leftovers a tick can be put on right now.
-    var orphanPickable: [OrphanData] {
-        model.working || model.reviewingOrphans ? [] : (model.orphans ?? []).filter { $0.blocked == nil }
+    var visibleOrphans: [OrphanData] {
+        let q = residualSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (model.orphans ?? []).filter { item in
+            guard q.isEmpty || item.bundleID.localizedCaseInsensitiveContains(q) ||
+                    item.items.contains(where: { $0.path.localizedCaseInsensitiveContains(q) }) else { return false }
+            switch residualFilter {
+            case .selected: return item.blocked == nil && model.selectedOrphans.contains(item.id)
+            case .blocked: return item.blocked != nil
+            case .available: return item.blocked == nil
+            case .failed: return model.orphanFailures[item.id]?.isEmpty == false
+            default: return true
+            }
+        }
     }
 
     func orphanCard(_ o: OrphanData) -> some View {
@@ -719,9 +773,13 @@ struct AppsPage: View {
                 SelectToggle(selected: ticked, locked: o.blocked != nil, label: tr("Select %1$@", o.bundleID)) {
                     if ticked { model.selectedOrphans.remove(o.id) } else { model.selectedOrphans.insert(o.id) }
                 }
-                .disabled(model.working || model.reviewingOrphans)
+                .disabled(model.working || model.scanningOrphans || model.reviewingOrphans)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(o.bundleID).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                    if let failure = model.orphanFailures[o.id]?.sorted(by: { $0.key < $1.key }).first {
+                        Label(tr("Last attempt: %1$@", failure.value), systemImage: "exclamationmark.circle")
+                            .font(Theme.caption).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
+                    }
                     Text(o.blocked ?? [trCount(o.items.count, "%1$@ place", "%1$@ places"), o.lastUsed.map { tr("last changed %1$@", AgeFormat.string($0)) }]
                             .compactMap { $0 }.joined(separator: " · "))
                         .font(Theme.caption).foregroundStyle(o.blocked == nil ? Theme.textTertiary : Theme.caution)
@@ -735,7 +793,14 @@ struct AppsPage: View {
             .contentShape(Rectangle())
             .onTapGesture { toggle(o.id) }
             if expanded {
-                VStack(alignment: .leading, spacing: 5) { ForEach(o.items, id: \.path) { pathRow($0.path, $0.bytes, state: $0.effectiveSizeState) } }
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(o.items, id: \.path) { file in
+                        pathRow(file.path, file.bytes, state: file.effectiveSizeState)
+                        if let failure = model.orphanFailures[o.id]?[file.path] {
+                            Text(failure).font(Theme.caption).foregroundStyle(Theme.caution).textSelection(.enabled)
+                        }
+                    }
+                }
                     .padding(.leading, 40)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -766,16 +831,19 @@ struct AppsPage: View {
                 }
                 Button(tr("Scan again")) { model.load() }.buttonStyle(PillButtonStyle()).disabled(model.loading || model.working)
             } else {
-                let pickable = orphanPickable
-                if !pickable.isEmpty {
-                    SelectAllButton(available: pickable.count, selected: pickable.filter { model.selectedOrphans.contains($0.id) }.count,
-                                    selectAll: { model.selectedOrphans.formUnion(pickable.map(\.id)) },
-                                    clear: { model.selectedOrphans.subtract(pickable.map(\.id)) })
+                let selected = model.pickedOrphans
+                let visibleIDs = Set(visibleOrphans.map(\.id))
+                let hidden = selected.filter { !visibleIDs.contains($0.id) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(trCount(selected.count, "%1$@ item selected", "%1$@ items selected")).font(Theme.secondary)
+                    if !hidden.isEmpty {
+                        Text(tr("%1$@ selected outside this view", String(hidden.count))).font(Theme.caption).foregroundStyle(Theme.caution)
+                    }
                 }
                 if model.scanningOrphans || model.working || model.reviewingOrphans { ProgressView().controlSize(.small) }
                 Spacer()
                 Button(tr("Scan again")) { model.scanOrphans() }.buttonStyle(PillButtonStyle()).disabled(model.scanningOrphans || model.working || model.reviewingOrphans)
-                Button(model.reviewingOrphans ? tr("Reviewing selected residual data…") : model.pickedOrphans.isEmpty ? tr("Move to Trash") : tr("Move %1$@ to Trash", orphanSize(model.pickedOrphans))) { model.reviewPickedOrphans() }
+                Button(model.reviewingOrphans ? tr("Reviewing selected residual data…") : selected.isEmpty ? tr("Review selection…") : tr("Review %1$@…", orphanSize(selected))) { model.reviewPickedOrphans() }
                     .buttonStyle(PillButtonStyle(prominent: true))
                     .disabled(model.pickedOrphans.isEmpty || model.working || model.scanningOrphans || model.reviewingOrphans)
             }

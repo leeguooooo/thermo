@@ -94,6 +94,26 @@ final class DuplicateSelectionRefreshTests: XCTestCase {
         model.pickAllButOldest(); XCTAssertTrue(model.basket.isEmpty); XCTAssertTrue(model.outcomeIsWarning)
     }
 
+    @MainActor func testFilterRetainsKeeperAndBulkSelectionTouchesOnlyMatchedGroups() async throws {
+        let first = try group()
+        let otherKeeper = root.appendingPathComponent("Downloads/archive-original"), otherCopy = root.appendingPathComponent("Downloads/archive-copy")
+        for url in [otherKeeper, otherCopy] { try Data("fixture archive".utf8).write(to: url) }
+        let second = DuplicateGroup(hash: "second", size: 15, paths: [otherKeeper.path, otherCopy.path], reclaimable: 8,
+            reviewIdentities: [otherKeeper.path: try XCTUnwrap(ManualRemoval.reviewIdentity(otherKeeper.path)),
+                               otherCopy.path: try XCTUnwrap(ManualRemoval.reviewIdentity(otherCopy.path))], privateBytes: [otherCopy.path: 8])
+        let model = SpaceLensModel(services: FixtureSpaceServices(), root: root.path, home: root.path, cache: root.appendingPathComponent("cache"),
+                                   searchDuplicates: { _, _, _ in .init(groups: [first, second]) })
+        model.findDuplicates(); try await idle(model)
+        model.toggle(manual, bytes: 13)
+        let matches = SpacePage.matchingGroups([first, second], query: "ARCHIVE-copy", selectedOnly: false, picked: [])
+        XCTAssertEqual(matches.map(\.paths), [[otherKeeper.path, otherCopy.path]])
+        model.pickAllButOldest(in: matches)
+        XCTAssertEqual(Set(model.basket.keys), [manual, otherCopy.path])
+        let review = try XCTUnwrap(model.removalReview())
+        XCTAssertEqual(Set(review.required.keys), [otherKeeper.path])
+        XCTAssertEqual(SpacePage.matchingGroups([first, second], query: "", selectedOnly: true, picked: Set(model.basket.keys)), [second])
+    }
+
     @MainActor private func idle(_ model: SpaceLensModel) async throws {
         for _ in 0..<200 where model.findingDuplicates { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertFalse(model.findingDuplicates)

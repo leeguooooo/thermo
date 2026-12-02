@@ -349,7 +349,10 @@ final class SpaceLensModel: ObservableObject {
     }
 
     var duplicateSizeText: String {
-        let groups = duplicates ?? [], bytes = groups.reduce(Int64(0)) { $0 + $1.reclaimable }
+        duplicateSizeText(in: duplicates ?? [])
+    }
+    func duplicateSizeText(in groups: [DuplicateGroup]) -> String {
+        let bytes = groups.reduce(Int64(0)) { $0 + $1.reclaimable }
         let states = groups.map { $0.reclaimableState ?? .unavailable } +
             (duplicateReport?.complete == true && !duplicateStopped ? [] : [.incomplete])
         return AppSize.text(bytes, state: AppSize.combined(states, bytes: bytes))
@@ -458,8 +461,11 @@ final class SpaceLensModel: ObservableObject {
 
     /// Review every choice first, including files already selected on another page.
     func pickAllButOldest() {
-        guard work.acceptsWork else {return}
-        guard !working, let choices = duplicateChoices(in: duplicates ?? []) else { return }
+        pickAllButOldest(in: duplicates ?? [])
+    }
+
+    func pickAllButOldest(in groups: [DuplicateGroup]) {
+        guard work.acceptsWork, !working, let choices = duplicateChoices(in: groups) else { return }
         applyDuplicateChoices(choices)
     }
 
@@ -500,9 +506,7 @@ final class SpaceLensModel: ObservableObject {
 
     /// Picks every copy but the kept one in `group`, with the same review as "Keep the oldest of each".
     func pickAllButOldest(in group: DuplicateGroup) {
-        guard work.acceptsWork else {return}
-        guard !working, let choices = duplicateChoices(in: [group]) else { return }
-        applyDuplicateChoices(choices)
+        pickAllButOldest(in: [group])
     }
 }
 
@@ -511,6 +515,8 @@ struct SpacePage: View {
     @Binding var tab: SpaceTab
     @State private var confirming: ManualRemovalReview?
     @State private var olderThan = 0
+    @State private var duplicateQuery = ""
+    @State private var selectedGroupsOnly = false
     @State private var asking: LocalAIQuestion?
     @State private var tidying: LocalAIFolderQuestion?
     @ObservedObject private var ai = LocalAIStore.shared
@@ -589,8 +595,15 @@ struct SpacePage: View {
                 Button(tr("Clear")) { model.clearBasket() }.buttonStyle(PillButtonStyle()).disabled(model.working)
             }
             Spacer()
-            Text(model.basket.isEmpty ? tr("Tick files or folders to remove them") : trCount(model.basket.count, "%1$@ picked", "%1$@ picked"))
-                .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(model.basket.isEmpty ? tr("Tick files or folders to remove them") : trCount(model.basket.count, "%1$@ picked", "%1$@ picked"))
+                    .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
+                if tab == .duplicates, !model.basket.isEmpty {
+                    let visible = Set(visibleDuplicateGroups.flatMap(\.paths))
+                    let hidden = Set(model.basket.keys).subtracting(visible).count
+                    if hidden > 0 { Text(tr("%1$@ selected outside this view", String(hidden))).font(Theme.caption).foregroundStyle(Theme.caution) }
+                }
+            }
             Button(model.basket.isEmpty ? tr("Move to Trash") : tr("Review %1$@…", model.basketSizeText)) { confirming = model.removalReview() }
                 .buttonStyle(PillButtonStyle(prominent: true))
                 .disabled(model.basket.isEmpty || model.working || model.stopping)
@@ -852,18 +865,44 @@ struct SpacePage: View {
 
     // MARK: Duplicates
 
+    /// Keep the entire comparison group visible when any of its paths matches, including the retained reference.
+    static func matchingGroups(_ groups: [DuplicateGroup], query: String, selectedOnly: Bool, picked: Set<String>) -> [DuplicateGroup] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return groups.filter { group in
+            (!selectedOnly || group.paths.contains(where: picked.contains)) &&
+                (query.isEmpty || group.paths.contains { $0.localizedCaseInsensitiveContains(query) })
+        }
+    }
+
+    private var visibleDuplicateGroups: [DuplicateGroup] {
+        Self.matchingGroups(model.duplicates ?? [], query: duplicateQuery, selectedOnly: selectedGroupsOnly, picked: Set(model.basket.keys))
+    }
+
     @ViewBuilder var duplicateList: some View {
+        let groups = visibleDuplicateGroups
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Space.m) {
+            LazyVStack(alignment: .leading, spacing: Theme.Space.m) {
                 if model.findingDuplicates || model.duplicates != nil {
+                    if model.duplicates?.isEmpty == false {
+                        HStack(spacing: Theme.Space.m) {
+                            SearchField(text: $duplicateQuery, prompt: tr("Search names or paths"))
+                            Toggle(tr("Selected"), isOn: $selectedGroupsOnly).toggleStyle(.checkbox)
+                                .accessibilityIdentifier("duplicates-show-selected")
+                        }
+                    }
                     HStack(spacing: Theme.Space.s) {
-                        if let groups = model.duplicates, !groups.isEmpty, !model.findingDuplicates {
+                        if model.duplicates?.isEmpty == false && !model.findingDuplicates {
                             let copies = groups.flatMap { $0.paths.dropFirst() }
-                            SelectAllButton(title: tr("Duplicates"), available: copies.count,
-                                            selected: copies.filter { model.basket[$0] != nil }.count,
-                                            selectAll: { model.pickAllButOldest() },
-                                            clear: { model.unpick(Array(copies)) })
-                                .disabled(model.working)
+                            let selected = copies.filter { model.basket[$0] != nil }
+                            SelectAllButton(title: tr("Matching groups: %1$@", String(groups.count)), available: copies.count,
+                                            selected: selected.count,
+                                            selectAll: { model.pickAllButOldest(in: groups) },
+                                            clear: { model.unpick(copies) })
+                                .disabled(model.working || groups.isEmpty)
+                            if !selected.isEmpty && selected.count < copies.count {
+                                Button(tr("Deselect visible")) { model.unpick(selected) }
+                                    .buttonStyle(.borderless).disabled(model.working)
+                            }
                         } else {
                             Text(tr("Duplicates")).font(Theme.sectionTitle).foregroundStyle(Theme.textSecondary)
                         }
@@ -873,12 +912,8 @@ struct SpacePage: View {
                             Button(tr(model.stoppingDuplicates ? "Stopping…" : "Stop")) { model.stopDuplicates() }
                                 .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.stoppingDuplicates)
                         } else {
-                            if let d = model.duplicates, !d.isEmpty {
-                                Button(tr("Keep the oldest of each")) { model.pickAllButOldest() }
-                                    .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.working)
-                            }
-                            Button(model.duplicates == nil ? tr("Find duplicates") : tr("Look again")) { model.findDuplicates() }
-                                .buttonStyle(PillButtonStyle(prominent: model.duplicates == nil)).controlSize(.small).disabled(model.working)
+                            Button(tr("Look again")) { model.findDuplicates() }
+                                .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.working)
                         }
                     }
                     .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
@@ -905,15 +940,18 @@ struct SpacePage: View {
                         }
                         .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
                     }
-                    if let groups = model.duplicates {
-                        if groups.isEmpty {
+                    if let allGroups = model.duplicates {
+                        if groups.isEmpty && !allGroups.isEmpty {
+                            EmptyState(symbol: "line.3.horizontal.decrease.circle", title: tr("No matching items"))
+                            Button(tr("Clear filters")) { duplicateQuery = ""; selectedGroupsOnly = false }.buttonStyle(PillButtonStyle())
+                        } else if groups.isEmpty {
                             if model.duplicateReport?.complete == true && !model.duplicateStopped {
                                 EmptyState(symbol: "checkmark.circle", title: tr("No duplicate files found."))
                             } else {
                                 EmptyState(symbol: "questionmark.circle", title: tr("No confirmed duplicate groups in this incomplete scan."))
                             }
                         } else {
-                            Label(tr("%1$@ could be freed by keeping one copy of each.", model.duplicateSizeText), systemImage: "doc.on.doc")
+                            Label(tr("%1$@ could be freed by keeping one copy of each.", model.duplicateSizeText(in: groups)), systemImage: "doc.on.doc")
                                 .font(Theme.heading).foregroundStyle(Theme.textPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, Theme.Space.xs)
@@ -961,6 +999,9 @@ struct SpacePage: View {
                         .frame(width: 24, height: 24).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).disabled(model.working)
+                .contextMenu {
+                    Button(tr("Deselect visible")) { model.unpick(copies) }.disabled(pickedCount == 0 || model.working)
+                }
                 .accessibilityLabel(tr("Select all in %1$@", (g.paths.first.map { ($0 as NSString).lastPathComponent }) ?? ""))
                 .accessibilityValue(tr("%1$@ of %2$@ selected", String(pickedCount), String(copies.count)))
                 Text((g.paths.first.map { ($0 as NSString).lastPathComponent }) ?? "").font(Theme.rowTitle)
@@ -972,13 +1013,26 @@ struct SpacePage: View {
             .padding(.horizontal, Theme.Space.m + 2).padding(.vertical, Theme.Space.s)
             ForEach(Array(g.paths.enumerated()), id: \.element) { i, p in
                 let picked = model.basket[p] != nil || model.isCovered(p)
+                let refusal = i == 0 ? tr("This copy is kept as the comparison reference") : model.refusal(p)
                 InspectorDivider(inset: 46)
                 HStack(spacing: Theme.Space.s) {
-                    tick(p, bytes: g.privateBytes?[p] ?? 0, picked: picked, refusal: i == 0 ? tr("This copy is kept as the comparison reference") : model.refusal(p), name: (p as NSString).lastPathComponent, action: { model.toggleDuplicate(p, group: g) })
-                    Text(FS.tilde(p)).font(Theme.mono).foregroundStyle(Theme.textSecondary).lineLimit(1).truncationMode(.middle)
-                        .textSelection(.enabled)
-                    if i == 0 { StatusTag(text: tr("oldest"), color: Theme.good) }
-                    Spacer()
+                    tick(p, bytes: g.privateBytes?[p] ?? 0, picked: picked, refusal: refusal, name: (p as NSString).lastPathComponent, action: { model.toggleDuplicate(p, group: g) })
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(FS.tilde(p)).font(Theme.mono).foregroundStyle(Theme.textSecondary).lineLimit(1).truncationMode(.middle)
+                            .textSelection(.enabled).help(p)
+                        if i > 0, let reason = refusal {
+                            Label(reason, systemImage: "lock.fill").font(Theme.caption).foregroundStyle(Theme.caution)
+                        }
+                    }
+                    if i == 0 {
+                        StatusTag(text: picked ? tr("Selected for removal elsewhere") : tr("Keep this copy") + " · " + tr("oldest"),
+                                  color: picked ? Theme.caution : Theme.good)
+                    }
+                    Spacer(minLength: Theme.Space.xs)
+                    if i > 0, let bytes = g.privateBytes?[p] {
+                        Text(tr("%1$@ reclaimable", ByteFormat.string(bytes))).font(Theme.caption.monospacedDigit())
+                            .foregroundStyle(Theme.textSecondary).fixedSize()
+                    }
                 }
                 .padding(.leading, Theme.Space.m + 2 + 16).padding(.trailing, Theme.Space.m + 2).padding(.vertical, 4)
                 .background(picked ? Theme.accent.opacity(0.07) : .clear)

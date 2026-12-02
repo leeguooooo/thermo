@@ -18,6 +18,21 @@ final class AppsModelTests: XCTestCase {
         var paths: [String] { lock.lock(); defer { lock.unlock() }; return items.flatMap { $0.items.map(\.path) } }
     }
 
+    @MainActor func testPartialRemovalKeepsTheFailureOnTheAffectedAppAndLeavesUnreviewedSelections() async throws {
+        let good = AppLeftover(path: "/fixture/removed", bytes: 4), kept = AppLeftover(path: "/fixture/kept", bytes: 8)
+        let first = OrphanData(bundleID: "app.first", items: [good, kept])
+        let untouched = OrphanData(bundleID: "app.other", items: [.init(path: "/fixture/other", bytes: 2)])
+        let model = AppsModel(readOrphans: { _ in [first, untouched] }, removeOrphanData: { _ in
+            var result = CleanResult(id: "leftovers:app.first", trashed: true)
+            result.removed = [good.path]; result.failed = [kept.path: "permission denied"]; return [result]
+        })
+        model.scanOrphans(); await model.work.finish()
+        model.selectedOrphans = [first.id, untouched.id]
+        model.removeOrphans([first]); await model.work.finish()
+        XCTAssertEqual(model.orphans?.first(where: { $0.id == first.id })?.items.map(\.path), [kept.path])
+        XCTAssertEqual(model.orphanFailures[first.id], [kept.path: "permission denied"])
+        XCTAssertEqual(model.selectedOrphans, [untouched.id])
+    }
     @MainActor func testOpeningLeftoversDoesNotMeasureInstalledApps() async {
         let inventories = OrphanCalls(), leftovers = OrphanCalls()
         let model = AppsModel(inventory: { _ in _ = inventories.next(); return [] },
