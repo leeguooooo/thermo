@@ -29,11 +29,13 @@ final class ChromePagesModel: ObservableObject {
     var appMemoryKB: Int?
     var gpuKB: Int?
     @Published var phase: ChromeInspector.Phase?
-    @Published var diagnosis: ChromeInspector.Diagnosis?
+    @Published var diagnosis: ChromeInspector.Diagnosis? { didSet { pageCache = nil; windowOrder = nil } }
     @Published var closing: String?
     @Published var closeFailed: String?
-    @Published private(set) var resultsStale = false
-    @Published private(set) var tabsSnapshot: [ChromeInspector.Tab]?
+    @Published private(set) var resultsStale = false { didSet { pageCache = nil } }
+    @Published private(set) var tabsSnapshot: [ChromeInspector.Tab]? { didSet { pageCache = nil; windowOrder = nil } }
+    private var pageCache: (language: Language, pages: [ChromeInspector.PageChoice])?
+    private var windowOrder: [Int: Int]?
     @Published var selected: Set<String> = []
     @Published private(set) var closeResults: [ChromeInspector.TabCloseResult] = []
     @Published private(set) var inventoryStale = false
@@ -70,24 +72,36 @@ final class ChromePagesModel: ObservableObject {
     }
 
     var pages: [ChromeInspector.PageChoice] {
+        let language = L10n.current
+        if let pageCache, pageCache.language == language { return pageCache.pages }
         let tabs = tabsSnapshot ?? diagnosis?.tabs ?? (diagnosis?.report?.pages.enumerated().map {
             ChromeInspector.Tab(window: 0, index: $0.offset + 1, url: $0.element.url, title: $0.element.title)
         } ?? [])
-        return ChromeInspector.pageChoices(tabs: tabs, report: diagnosis?.report, stale: resultsStale)
+        let choices = ChromeInspector.pageChoices(tabs: tabs, report: diagnosis?.report, stale: resultsStale)
+        pageCache = (language, choices)
+        return choices
     }
     func position(_ tab: ChromeInspector.Tab) -> String? {
         guard tab.window != 0, tab.index > 0 else { return nil }
-        let tabs = tabsSnapshot ?? diagnosis?.tabs ?? []
-        var windows: [Int] = []
-        for item in tabs where !windows.contains(item.window) { windows.append(item.window) }
-        guard let index = windows.firstIndex(of: tab.window) else { return nil }
-        return tr("Window %1$@ · tab %2$@", String(index + 1), String(tab.index))
+        if windowOrder == nil {
+            var order: [Int: Int] = [:]
+            for item in tabsSnapshot ?? diagnosis?.tabs ?? [] where order[item.window] == nil {
+                order[item.window] = order.count + 1
+            }
+            windowOrder = order
+        }
+        guard let number = windowOrder?[tab.window] else { return nil }
+        return tr("Window %1$@ · tab %2$@", String(number), String(tab.index))
     }
     var selectedPages: [ChromeInspector.PageChoice] { pages.filter { selected.contains($0.id) && $0.tab.canSelect } }
     var recommendedPages: [ChromeInspector.PageChoice] { inventoryStale ? [] : pages.filter(\.recommended) }
     var busy: Bool { running || closing != nil || work.count>0 }
     var canCloseSelected: Bool { !busy && !inventoryStale && !selectedPages.isEmpty }
-    func selectRecommended() { guard work.acceptsWork else{return};guard !busy else { return }; selected.formUnion(recommendedPages.map(\.id)) }
+    func selectRecommended(in visibleIDs: Set<String>? = nil) {
+        guard work.acceptsWork, !busy, !inventoryStale else { return }
+        let eligible = recommendedPages.filter { page in page.tab.canSelect && (visibleIDs?.contains(page.id) ?? true) }
+        selected.formUnion(eligible.map(\.id))
+    }
     func accept(_ diagnosis: ChromeInspector.Diagnosis, tabs: [ChromeInspector.Tab]?) {
         guard work.acceptsWork else{return}
         self.diagnosis = diagnosis
@@ -230,7 +244,8 @@ struct ChromePagesView: View {
     var embedded = false
     @State private var confirming: ClosePlan?
     @State private var search = ""
-    @State private var onlyRecommended = false
+    private enum PageFilter { case all, recommended, selected }
+    @State private var pageFilter = PageFilter.all
     @Binding var section:BrowserSection
     struct ClosePlan: Identifiable { let id = UUID(); let tabs: [ChromeInspector.Tab] }
 
@@ -258,13 +273,13 @@ struct ChromePagesView: View {
         .onAppear { if embedded && model.diagnosis == nil && !model.running { model.start() } }
         .onDisappear { if model.running { model.stop() } }
         .sheet(item: $confirming) { plan in
-            ConfirmSheet(title: trCount(plan.tabs.count, "Close %1$@ selected page?", "Close %1$@ selected pages?"),
-                         summary: tr("The selected tabs close in %1$@. Unsaved input may be lost. Check that you no longer need these pages.", model.app),
-                         destructive: true, heading: tr("Selected pages"),
-                         lines: plan.tabs.map { [model.position($0), $0.title.isEmpty ? $0.url : $0.title, $0.url].compactMap { $0 }.joined(separator: "\n") },
-                         footnote: tr("Only the pages in this list are closed. Changed or newly active pages are skipped. Browser memory and system pressure are checked again after 5 seconds."),
-                         confirmTitle: tr("Close and recheck"),
-                         confirm: { confirming = nil; model.close(plan.tabs) }, cancel: { confirming = nil })
+            BrowserTabReview(tabs: plan.tabs, title: tr("Review selected pages"),
+                             summary: tr("The selected tabs close in %1$@. Unsaved input may be lost. Check that you no longer need these pages.", model.app),
+                             footnote: tr("Only the pages in this list are closed. Changed or newly active pages are skipped. Browser memory and system pressure are checked again after 5 seconds."),
+                             confirmTitle: tr("Close and recheck"), position: model.position, cancel: { confirming = nil }) { tabs, _ in
+                model.selected.subtract(Set(plan.tabs.map(\.selectionID)).subtracting(tabs.map(\.selectionID)))
+                confirming = nil; model.close(tabs)
+            }
         }
     }
 
@@ -275,20 +290,40 @@ struct ChromePagesView: View {
 
     var selectionFooter: some View {
         ActionBar {
-            SelectAllButton(available: selectablePages.count,
-                            selected: selectablePages.filter { model.selected.contains($0.id) }.count,
-                            selectAll: { model.selected.formUnion(selectablePages.map(\.id)) },
-                            clear: { model.selected.subtract(selectablePages.map(\.id)) })
-            Text(trCount(model.selectedPages.count, "%1$@ page selected", "%1$@ pages selected"))
-                .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary)
-                .contentTransition(.numericText())
-            Spacer()
-            Button(tr("Clear selection")) { model.selected = [] }
-                .buttonStyle(PillButtonStyle()).disabled(model.busy || model.selected.isEmpty)
-            Button(model.closing ?? tr("Close selected pages")) {
-                confirming = ClosePlan(tabs: model.selectedPages.map(\.tab))
+            ViewThatFits(in: .horizontal) {
+                HStack { selectionSummary; Spacer(); reviewActions }.frame(minWidth: 500)
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    selectionSummary
+                    HStack { Spacer(); reviewActions }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(PillButtonStyle(prominent: true, color: Theme.danger)).disabled(!model.canCloseSelected)
+        }
+    }
+
+    private var selectionSummary: some View {
+        let candidates = selectablePages
+        let outsideView = model.selected.subtracting(visiblePages.map(\.id)).count
+        return HStack(spacing: Theme.Space.s) {
+            SelectAllButton(title: tr("Select visible"), available: candidates.count,
+                            selected: candidates.filter { model.selected.contains($0.id) }.count,
+                            selectAll: { model.selected.formUnion(candidates.map(\.id)) },
+                            clear: { model.selected.subtract(candidates.map(\.id)) })
+            if !model.selected.isEmpty {
+                Text(outsideView > 0 ? tr("%1$@ selected · %2$@ outside this view", String(model.selectedPages.count), String(outsideView))
+                     : trCount(model.selectedPages.count, "%1$@ page selected", "%1$@ pages selected"))
+                    .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
+            }
+        }
+    }
+
+    private var reviewActions: some View {
+        HStack(spacing: Theme.Space.s) {
+            if !model.selected.isEmpty {
+                Button(tr("Clear selection")) { model.selected.removeAll(); if pageFilter == .selected { pageFilter = .all } }
+                    .buttonStyle(.borderless).disabled(model.busy)
+            }
+            Button(model.closing ?? tr("Review selected pages")) { confirming = ClosePlan(tabs: model.selectedPages.map(\.tab)) }
+                .buttonStyle(PillButtonStyle(prominent: true)).disabled(!model.canCloseSelected)
         }
     }
 
@@ -429,27 +464,26 @@ struct ChromePagesView: View {
     var visiblePages: [ChromeInspector.PageChoice] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return model.pages.filter { page in
-            (!onlyRecommended || page.recommended) && (query.isEmpty || (page.tab.title + " " + page.tab.url).localizedCaseInsensitiveContains(query))
+            (pageFilter != .recommended || page.recommended) && (pageFilter != .selected || model.selected.contains(page.id))
+                && (query.isEmpty || (page.tab.title + " " + page.tab.url).localizedCaseInsensitiveContains(query))
         }
     }
 
     var pageSelection: some View {
         let shown = visiblePages
+        let suggested = shown.filter { $0.recommended && $0.tab.canSelect && !model.selected.contains($0.id) }
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
             HStack(spacing: Theme.Space.m) {
-                SelectAllButton(title: tr("Choose pages to close"), available: selectablePages.count,
-                                selected: selectablePages.filter { model.selected.contains($0.id) }.count,
-                                selectAll: { model.selected.formUnion(selectablePages.map(\.id)) },
-                                clear: { model.selected.subtract(selectablePages.map(\.id)) })
+                Text(tr("Choose pages to close")).font(Theme.heading)
                 InfoButton(text: tr("Recommendations are candidates, not automatic closures. Current pages are excluded; unsaved input, pinned status and audio are not inspected."))
                 Spacer()
-                Button(tr("Select recommended (%1$@)", String(model.recommendedPages.count))) { model.selectRecommended() }
+                Button(tr("Select recommended (%1$@)", String(suggested.count))) { model.selectRecommended(in: Set(suggested.map(\.id))) }
                     .buttonStyle(PillButtonStyle()).controlSize(.small)
-                    .disabled(model.busy || model.recommendedPages.isEmpty)
+                    .disabled(model.busy || model.inventoryStale || suggested.isEmpty)
             }
             HStack(spacing: Theme.Space.s) {
                 SearchField(text: $search, prompt: tr("Search pages"))
-                ThermoTabs(selection: $onlyRecommended, options: [(false, tr("All pages")), (true, tr("Recommended"))],
+                ThermoTabs(selection: $pageFilter, options: [(.all, tr("All pages")), (.recommended, tr("Recommended")), (.selected, tr("Selected"))],
                            size: .small, label: tr("Pages"))
             }
             if !model.pages.isEmpty && !model.pages.contains(where: { $0.tab.canSelect }) {

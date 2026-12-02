@@ -329,6 +329,34 @@ final class YunXModelTests: XCTestCase {
         XCTAssertEqual(YunXJobStore(backend: jobs).load(), [])
     }
 
+    func testFilteredQueueClearsOnlyReviewedCompletedFilesAndCannotDiscardARestartedTransfer() async throws {
+        let drive = FakeDrive()
+        drive.tree = ["": [file("alpha.bin"), file("beta.bin")]]
+        let model = model(drive)
+        model.link = shareURL
+        await model.open()
+        model.selected = ["alpha.bin", "beta.bin"]
+        model.downloadSelected()
+        await settled(model, count: 2)
+        let downloaded = model.jobs
+        let failed = YunXJob(id: UUID(), name: "capture.wav", relativeName: "Audio/capture.wav",
+                             received: 128, state: .failed("fixture volume full"))
+        let stopped = YunXJob(id: UUID(), name: "notes.pdf", state: .paused)
+        model.loadPageForTesting(jobs: [failed, stopped] + downloaded)
+        XCTAssertEqual(YunXQueueFilter.failed.matching(model.jobs, search: " VOLUME ").map(\.id), [failed.id])
+        XCTAssertEqual(YunXQueueFilter.all.matching(model.jobs, search: "audio/").map(\.id), [failed.id])
+        XCTAssertEqual(YunXQueueFilter.waiting.matching(model.jobs, search: "").map(\.id), [stopped.id])
+        let reviewed = YunXQueueFilter.finished.matching(model.jobs, search: "alpha")
+        XCTAssertEqual(reviewed.count, 1)
+        model.clearFinished(ids: Set(reviewed.map(\.id) + [failed.id, stopped.id]))
+        XCTAssertEqual(Set(model.jobs.map(\.name)), ["capture.wav", "notes.pdf", "beta.bin"])
+        XCTAssertEqual(try String(contentsOf: temp.appendingPathComponent("out/alpha.bin"), encoding: .utf8), "data")
+        var resumed = failed; resumed.state = .running
+        model.loadPageForTesting(jobs: [resumed])
+        model.discard(failed)
+        XCTAssertEqual(model.jobs, [resumed])
+    }
+
     func testWalkerStopsAtTheFileCap() async {
         let many = (0...YunXFolderWalker.maxFiles).map { file("f\($0)") }
         do {

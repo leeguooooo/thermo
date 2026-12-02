@@ -8,6 +8,9 @@ import ThermoL10n
 struct ConnectionsPage: View {
     @ObservedObject var model: ConnectionsModel
     @State private var showAllDevices = false
+    @State private var showAllNetworks = false
+    @State private var networkSearch = ""
+    @State private var deviceSearch = ""
     @State private var confirmDisconnect: BluetoothDevice?
 
     var body: some View {
@@ -185,10 +188,33 @@ struct ConnectionsPage: View {
                     if nearby.isEmpty {
                         InspectorPanel { EmptyState(symbol: "wifi.exclamationmark", title: tr("No other networks heard")) }
                     } else {
-                        RowList(items: Array(nearby.prefix(12)), inset: 44) { networkRow($0) }
+                        if nearby.count > 12 || !networkSearch.isEmpty {
+                            SearchField(text: $networkSearch, prompt: tr("Search networks"))
+                        }
+                        let matches = Self.matchingNetworks(nearby, search: networkSearch)
+                        let searching = !networkSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        if matches.isEmpty {
+                            EmptyState(symbol: "magnifyingglass", title: tr("No matching networks"))
+                        } else {
+                            RowList(items: showAllNetworks || searching ? matches : Array(matches.prefix(12)), inset: 44) { networkRow($0) }
+                        }
+                        if !searching && nearby.count > 12 {
+                            Button(showAllNetworks ? tr("Show fewer") : tr("Show all %1$@", String(nearby.count))) {
+                                showAllNetworks.toggle()
+                            }.buttonStyle(.borderless)
+                        }
                     }
                 }
             }
+        }
+    }
+
+    static func matchingNetworks(_ networks: [WiFiNetwork], search: String) -> [WiFiNetwork] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return networks }
+        return networks.filter {
+            [$0.ssid ?? "", $0.channel.map(String.init) ?? "", $0.band?.rawValue ?? ""]
+                .contains { $0.localizedCaseInsensitiveContains(query) }
         }
     }
 
@@ -234,8 +260,19 @@ struct ConnectionsPage: View {
                 } else if r.devices.isEmpty {
                     InspectorPanel { EmptyState(symbol: "dot.radiowaves.left.and.right", title: tr("No paired devices")) }
                 } else {
-                    RowList(items: showAllDevices ? r.devices : r.defaultDevices, inset: 50) { deviceRow($0) }
-                    if r.devices.count > r.defaultDevices.count {
+                    if r.devices.count > r.defaultDevices.count || r.devices.count > 8 || !deviceSearch.isEmpty {
+                        SearchField(text: $deviceSearch, prompt: tr("Search paired devices"))
+                    }
+                    let query = deviceSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let shown = query.isEmpty ? (showAllDevices ? r.devices : r.defaultDevices) : r.devices.filter {
+                        $0.name.localizedCaseInsensitiveContains(query) || $0.address.localizedCaseInsensitiveContains(query)
+                    }
+                    if shown.isEmpty {
+                        EmptyState(symbol: "magnifyingglass", title: tr("No matching devices"))
+                    } else {
+                        RowList(items: shown, inset: 50) { deviceRow($0) }
+                    }
+                    if query.isEmpty && r.devices.count > r.defaultDevices.count {
                         Button(showAllDevices ? tr("Show fewer") : tr("Show all %1$@ paired devices", String(r.devices.count))) {
                             withAnimation(Theme.standard) { showAllDevices.toggle() }
                         }

@@ -53,6 +53,24 @@ final class BrowserSelectionStateTests: XCTestCase {
         XCTAssertEqual(model.selected, Set(tabs.dropFirst().map(\.selectionID)))
         XCTAssertTrue(fixture.submitted.isEmpty, "recommendations only change checkboxes")
     }
+    @MainActor func testSelectingRecommendationsInAFilteredListAndRefiningTheReviewOnlySubmitsThatSubset() async throws {
+        let tabs = tabs()
+        let fixture = PageActionFixture(initial: tabs, remaining: tabs)
+        let model = ChromePagesModel(app: "Fixture", appMemoryKB: nil, gpuKB: nil, actions: fixture.actions)
+        model.accept(.init(app: "Fixture", mode: .tabs, tabs: tabs, duplicates: []), tabs: tabs)
+        model.selectRecommended(in: [tabs[1].selectionID])
+        XCTAssertEqual(model.selected, [tabs[1].selectionID])
+        model.selected.insert(tabs[2].selectionID)
+        var review = BrowserTabReviewSelection(model.selectedPages.map(\.tab))
+        XCTAssertTrue(review.matching("not present").isEmpty)
+        review.included.remove(tabs[1].selectionID)
+        model.selected.insert(tabs[0].selectionID)
+        XCTAssertEqual(review.chosen.map(\.selectionID), [tabs[2].selectionID])
+        model.close(review.chosen)
+        try await finish(model)
+        XCTAssertEqual(fixture.submitted, [[tabs[2].selectionID]])
+    }
+
     @MainActor func testConfirmedPlanDoesNotExpandAndPartialFailuresStaySelected() async throws {
         let tabs = tabs(); let fixture = PageActionFixture(initial: tabs, remaining: Array(tabs.dropFirst()))
         let model = ChromePagesModel(app: "Fixture", appMemoryKB: nil, gpuKB: nil, actions: fixture.actions)

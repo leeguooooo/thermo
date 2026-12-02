@@ -19,6 +19,16 @@ final class ConnectionsTests: XCTestCase {
     }]}
     """
 
+    @MainActor func testNearbySearchIncludesRowsPastTheDefaultPreviewAndUnknownNames() {
+        var networks = (1...17).map { index in
+            WiFiNetwork(id: String(index), ssid: "Fixture network " + String(index), rssi: -30-index, channel: index, band: nil, secure: true)
+        }
+        networks.append(WiFiNetwork(id: "hidden", ssid: nil, rssi: -81, channel: 149, band: nil, secure: false))
+        XCTAssertEqual(ConnectionsPage.matchingNetworks(networks, search: "  network 17 ").map(\.id), ["17"])
+        XCTAssertEqual(ConnectionsPage.matchingNetworks(networks, search: "149").map(\.id), ["hidden"])
+        XCTAssertEqual(ConnectionsPage.matchingNetworks(networks, search: " ").count, 18)
+    }
+
     func testParsesConnectedFirstWithBatteryLevels() throws {
         let r = try XCTUnwrap(BluetoothReport.parse(Data(report.utf8)))
         XCTAssertTrue(r.powerOn)

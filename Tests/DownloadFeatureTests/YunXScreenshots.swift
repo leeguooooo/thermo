@@ -59,8 +59,8 @@ final class YunXScreenshots: XCTestCase {
             let resolved = model(); resolved.link = "https://pan.quark.cn/s/1a2b3c4d"
             resolved.loadPageForTesting(files: files, path: ["美剧合集", "第二季"]); resolved.selected = ["a", "c"]
             shot(page(resolved), "page-resolved", size, dark: dark, dir: dir)
-            let active = model(); active.link = "https://pan.quark.cn/s/1a2b3c4d"
-            active.loadPageForTesting(files: files, path: ["美剧合集"], jobs: [run, wait, done, bad])
+            let active = model()
+            active.loadPageForTesting(jobs: [run, wait, done, bad])
             shot(page(active), "page-downloading", CGSize(width: 900, height: 760), dark: dark, dir: dir)
             let acc = model(); acc.loadPageForTesting(accounts: accounts)
             shot(YunXAccountsSheet(model: acc, setup: ready), "accounts", CGSize(width: 640, height: 560), dark: dark, dir: dir)

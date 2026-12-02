@@ -56,10 +56,15 @@ final class TabWorkspaceModel: ObservableObject {
     var pages: [TabWorkspace.Page] {
         (inventory?.pages ?? []).filter { allWindows || $0.tab.window == (window ?? inventory?.pages.first?.tab.window) }
     }
+    func windowNumber(_ id: Int) -> Int? {
+        var seen = Set<Int>()
+        for page in inventory?.pages ?? [] where seen.insert(page.tab.window).inserted {
+            if page.tab.window == id { return seen.count }
+        }
+        return nil
+    }
     func windowLabel(_ id: Int) -> String {
-        var ids: [Int] = []
-        for page in inventory?.pages ?? [] where !ids.contains(page.tab.window) { ids.append(page.tab.window) }
-        let label = tr("Window %1$@", String((ids.firstIndex(of: id) ?? 0) + 1))
+        let label = tr("Window %1$@", String(windowNumber(id) ?? 1))
         let active = inventory?.pages.first { $0.tab.window == id && $0.tab.active == true }
         return label + (active.map { " · " + String(($0.tab.title.isEmpty ? TabWorkspace.site($0.tab.url) : $0.tab.title).prefix(28)) } ?? "")
     }
@@ -128,7 +133,7 @@ final class TabWorkspaceModel: ObservableObject {
             do {
                 let record = try await Task.detached { try await actions.archive(selection,app,name) }.value
                 notice = tr("Saved %1$@ pages; closed %2$@. Skipped or unconfirmed pages remain listed in the saved batch.", String(record.entries.count), String(record.closed))
-                selected.subtract(selection.map(\.id))
+                selected.subtract(record.entries.filter { $0.status == "closed" }.map { $0.page.id })
             } catch { self.error = tr(error.localizedDescription) }
             busy = false; mutating=false; refresh(keepError: true)
         }
@@ -200,7 +205,7 @@ struct TabWorkspaceView: View {
     @StateObject private var model: TabWorkspaceModel
     @State private var search = ""
     @State private var groupName = ""
-    @State private var batchName = ""
+    @State private var onlySelected = false
     @State private var plan: Plan?
     @State private var categorizing = false
     @State private var collapsed: Set<String> = []
@@ -221,7 +226,9 @@ struct TabWorkspaceView: View {
         _model = StateObject(wrappedValue:model)
         _task = task
     }
-    var filtered: [TabWorkspace.Page] { Self.filter(model.pages, search: search) }
+    var filtered: [TabWorkspace.Page] {
+        Self.filter(onlySelected ? model.chosen : model.pages, search: search)
+    }
     static func filter(_ pages: [TabWorkspace.Page], search: String) -> [TabWorkspace.Page] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return pages }
@@ -270,6 +277,8 @@ struct TabWorkspaceView: View {
             }
         }
         .onAppear { model.refresh() }
+        .onChange(of: model.window) { _ in onlySelected = false }
+        .onChange(of: model.allWindows) { _ in onlySelected = false }
         .onReceive(NotificationCenter.default.publisher(for: BrowserArchiveState.notification,object:archive)) { _ in model.refresh() }
         .onChange(of: model.busy) { busy in
             if !busy && archive.requested && model.app == "Google Chrome" {
@@ -287,22 +296,27 @@ struct TabWorkspaceView: View {
                              footnote: tr("Put it back from the Trash in Finder if you need it again."),
                              confirmTitle: tr("Move to Trash"),
                              confirm: { plan = nil; model.forget(record) }, cancel: { plan = nil })
+            } else if let record = value.archive {
+                ConfirmSheet(title: tr("Reopen saved tabs?"),
+                             summary: tr("Only tabs confirmed closed and not already reopened will be opened. Other entries stay as they are."),
+                             destructive: false, heading: tr("Pages affected"),
+                             lines: record.entries.filter { $0.status == "closed" && $0.restoreState == nil }.map { $0.page.tab.title + " · " + TabWorkspace.site($0.page.tab.url) },
+                             footnote: tr("Pages load fresh from their saved links; earlier form input and scroll position do not come back."),
+                             confirmTitle: tr("Reopen tabs"), confirm: { plan = nil; model.restore(record, destinationWindow: value.destinationWindow) },
+                             cancel: { plan = nil })
             } else {
-            ConfirmSheet(title: value.archive == nil ? tr("Save links and close %1$@ tabs?", String(value.pages.count)) : tr("Reopen saved tabs?"),
-                         summary: value.archive == nil ? tr("Links are saved on this Mac first, then only the listed tabs are closed. You can reopen them from Saved for later.")
-                             : tr("Only tabs confirmed closed and not already reopened will be opened. Other entries stay as they are."),
-                         destructive: value.archive == nil, heading: tr("Pages affected"),
-                         lines: value.archive.map { $0.entries.filter { $0.status == "closed" && $0.restoreState == nil }.map { $0.page.tab.title + " · " + TabWorkspace.site($0.page.tab.url) } }
-                             ?? value.pages.map { $0.tab.title + " · " + TabWorkspace.site($0.tab.url) },
-                         footnote: value.archive == nil
-                             ? tr("Unsaved form input and page state are not saved. Current, pinned, audio, private and agent tabs stay open; pages that changed are skipped.")
-                             : tr("Pages load fresh from their saved links; earlier form input and scroll position do not come back."),
-                         confirmTitle: value.archive == nil ? tr("Save links and close tabs") : tr("Reopen tabs"),
-                         confirm: {
-                             plan = nil
-                             if let record = value.archive { model.restore(record, destinationWindow: value.destinationWindow) }
-                             else { model.archive(value.pages, name: value.name) }
-                         }, cancel: { plan = nil })
+                BrowserTabReview(tabs: value.pages.map(\.tab), name: value.name, title: tr("Review selected pages"),
+                                 summary: tr("Links are saved on this Mac first, then only the listed tabs are closed. You can reopen them from Saved for later."),
+                                 footnote: tr("Unsaved form input and page state are not saved. Current, pinned, audio, private and agent tabs stay open; pages that changed are skipped."),
+                                 confirmTitle: tr("Save links and close tabs"), position: { tab in
+                                     model.windowNumber(tab.window).map { tr("Window %1$@ · tab %2$@", String($0), String(tab.index)) }
+                                 }, cancel: { plan = nil }) { tabs, name in
+                    let included = Set(tabs.map(\.selectionID))
+                    model.selected.subtract(Set(value.pages.map(\.id)).subtracting(included))
+                    plan = nil
+                    guard let picked = Self.archivePlan(value.pages.filter { included.contains($0.tab.selectionID) }, name: name ?? value.name) else { return }
+                    model.archive(picked.pages, name: picked.name)
+                }
             }
         }
     }
@@ -362,7 +376,7 @@ struct TabWorkspaceView: View {
         return Plan(pages: pages, name: name.isEmpty ? tr("Saved tabs") : name)
     }
     func requestArchive(_ pages: [TabWorkspace.Page], name: String? = nil) {
-        plan = Self.archivePlan(pages, name: name ?? batchName)
+        plan = Self.archivePlan(pages, name: name ?? "")
     }
     var archiveTabs: some View {
         let visiblePages = filtered
@@ -380,7 +394,8 @@ struct TabWorkspaceView: View {
                     }
                     HStack(spacing: Theme.Space.s) {
                         SearchField(text: $search, prompt: tr("Search title, website or category"))
-                        archiveName.frame(maxWidth: 260)
+                        ThermoTabs(selection: $onlySelected, options: [(false, tr("All pages")), (true, tr("Selected"))],
+                                   size: .small, label: tr("Pages"))
                     }
                     if model.candidates.isEmpty && !model.busy {
                         Text(tr("No tabs can be safely closed in this scope. Protected tabs are kept."))
@@ -418,24 +433,23 @@ struct TabWorkspaceView: View {
                                 selectAll: { model.selected.formUnion(all.map(\.id)) },
                                 clear: { model.selected.subtract(all.map(\.id)) })
                 if !model.selected.isEmpty {
-                    Text(tr("%1$@ selected · %2$@ can be saved and closed", String(model.chosen.count), String(eligibleSelection.count)))
+                    let outsideView = model.selected.subtracting(visiblePages.map(\.id)).count
+                    Text(outsideView > 0 ? tr("%1$@ selected · %2$@ outside this view", String(model.chosen.count), String(outsideView))
+                         : tr("%1$@ selected · %2$@ can be saved and closed", String(model.chosen.count), String(eligibleSelection.count)))
                         .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary)
                         .contentTransition(.numericText())
                 }
                 Spacer()
+                if !model.selected.isEmpty {
+                    Button(tr("Clear selection")) { model.selected = []; onlySelected = false }.buttonStyle(.borderless)
+                }
                 archivePrimary
             }
         }
     }
-    var archiveName: some View {
-        TextField(tr("Name this saved set (optional)"), text: $batchName).textFieldStyle(.plain).font(Theme.secondary)
-            .padding(.horizontal, 10).frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).fill(Color.white.opacity(0.055)))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).strokeBorder(Theme.hairline))
-    }
     /// With nothing ticked, the button offers every closable tab the list currently shows — never
     /// tabs hidden by the search, which the user cannot see before reviewing.
-    var archiveDefault: [TabWorkspace.Page] { Self.archiveDefault(model, search: search) }
+    var archiveDefault: [TabWorkspace.Page] { onlySelected ? eligibleSelection : Self.archiveDefault(model, search: search) }
     static func archiveDefault(_ model: TabWorkspaceModel, search: String) -> [TabWorkspace.Page] {
         model.selected.isEmpty ? filter(model.pages, search: search).filter(\.canArchive) : model.chosen.filter(\.canArchive)
     }

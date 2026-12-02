@@ -239,7 +239,7 @@ final class YunXDownloadModel: ObservableObject {
         if let cleanup=previewCleanup {previewCleanup=nil;await cleanup()}
         if let gopeed {await gopeed.stop()}
         engine=nil;gopeed=nil;source=nil;videoLink=nil;shareLink=nil;storedDrives=nil;storedParsers=nil
-        files=[];path=[];selected=[];video=nil;jobs=[];accounts=[];tasks=[:];runners=[:];p2pTasks=[:];retryAfter=[:]
+        files=[];path=[];selected=[];video=nil;jobs=[];lastEnqueued=nil;accounts=[];tasks=[:];runners=[:];p2pTasks=[:];retryAfter=[:]
         link="";passcode="";passcodeAsked=false;error=nil;notice=nil;login=nil;chromeWaiting=nil
         savePicker=nil;torrentPick=nil;pendingP2P=nil;pendingFfmpeg=nil;drivesOverride=nil
         settings=YunXSettings();limit.value=0;YunXKeychainSession.shared.forgetCachedValues()
@@ -260,6 +260,7 @@ final class YunXDownloadModel: ObservableObject {
     @Published var selected: Set<String> = []
     @Published private(set) var video: VideoParseResult?
     @Published private(set) var jobs: [YunXJob] = []
+    @Published private(set) var lastEnqueued: UUID?
     @Published private(set) var accounts: [YunXAccount] = []
     @Published var login: YunXLoginTarget?
     @Published private(set) var importingLogin = false
@@ -904,6 +905,7 @@ final class YunXDownloadModel: ObservableObject {
             jobStore.update(id) { $0.failure = nil }
         } else {
             jobs.insert(YunXJob(id: id, name: leafName(name), relativeName: name, saveDirectory: directory.path, usesSlot: usesSlot, state: .queued), at: 0)
+            lastEnqueued = id
         }
         runners[id] = Task { [weak self] in
             do {
@@ -1366,27 +1368,42 @@ final class YunXDownloadModel: ObservableObject {
     }
 
     func pause(_ job: YunXJob) {
-        guard work.acceptsWork else{return}
+        guard work.acceptsWork, let current = jobs.first(where: { $0.id == job.id }),
+              current.state == .running, current.canPause else { return }
         work.runOnMain { [self] in
-            if let task = p2pTasks[job.id], let gopeed { try? await gopeed.pauseTask(task) } else { await tasks[job.id]?.pause() }
-            update(job.id) { $0.state = .paused }
+            do {
+                if let id = p2pTasks[job.id], let gopeed { try await gopeed.pauseTask(id) }
+                else if let task = tasks[job.id] { await task.pause() }
+                else { return }
+                update(job.id) { if $0.state == .running { $0.state = .paused } }
+            } catch { self.error = error.localizedDescription }
         }
     }
 
     func resume(_ job: YunXJob) {
-        guard work.acceptsWork else{return}
-        if runners[job.id] == nil, let record = jobStore.load().first(where: { $0.id == job.id }) {
+        guard work.acceptsWork, let current = jobs.first(where: { $0.id == job.id }) else { return }
+        switch current.state {
+        case .paused, .notStarted: break
+        case .failed where current.canRetry: break
+        default: return
+        }
+        if runners[job.id] == nil {
+            guard let record = jobStore.load().first(where: { $0.id == job.id }) else { return }
             continueRecord(record)
             return
         }
         work.runOnMain { [self] in
-            if let task = p2pTasks[job.id], let gopeed { try? await gopeed.continueTask(task) } else { await tasks[job.id]?.start() }
-            update(job.id) { $0.state = .running }
+            do {
+                if let id = p2pTasks[job.id], let gopeed { try await gopeed.continueTask(id) }
+                else if let task = tasks[job.id] { await task.start() }
+                else { return }
+                update(job.id) { if $0.state == .paused { $0.state = .running } }
+            } catch { self.error = error.localizedDescription }
         }
     }
 
     func cancel(_ job: YunXJob) {
-        guard work.acceptsWork else{return}
+        guard work.acceptsWork, let current = jobs.first(where: { $0.id == job.id }), current.state.isActive else { return }
         if let runner = runners[job.id] { runner.cancel(); return }
         // A job restored from the last run has nothing running yet.
         forget(job)
@@ -1413,9 +1430,9 @@ final class YunXDownloadModel: ObservableObject {
     /// Removes one ended download from the list and deletes what it left in Thermo's download store.
     func discard(_ job: YunXJob) {
         guard work.acceptsWork else{return}
-        guard !job.state.isActive else { return }
-        forget(job)
-        jobs.removeAll { $0.id == job.id }
+        guard let current = jobs.first(where: { $0.id == job.id }), current.state == job.state, !current.state.isActive else { return }
+        forget(current)
+        jobs.removeAll { $0.id == current.id }
     }
 
     /// Unfinished parts that failed or cancelled downloads still keep on disk.
@@ -1428,10 +1445,13 @@ final class YunXDownloadModel: ObservableObject {
         }
     }
 
-    func clearFinished() {
-        guard work.acceptsWork else{return}
-        for job in jobs where !job.state.isActive { forget(job) }
-        jobs.removeAll { !$0.state.isActive }
+    /// Completed files already live at their destinations. Clear only the reviewed history rows.
+    func clearFinished(ids: Set<UUID>) {
+        guard work.acceptsWork else { return }
+        jobs.removeAll { job in
+            guard ids.contains(job.id), case .finished = job.state else { return false }
+            return true
+        }
     }
 
     func reveal(_ url: URL) {

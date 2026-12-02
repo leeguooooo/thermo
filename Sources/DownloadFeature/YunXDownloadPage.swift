@@ -9,8 +9,9 @@ import ThermoL10n
 import UniformTypeIdentifiers
 import VideoKit
 
-/// One column with one job: paste a link, see what it holds, watch it download. Accounts and
-/// settings are a click away in the toolbar, not part of the flow.
+private enum DownloadWorkspace { case add, queue }
+
+/// Link inspection and the transfer queue keep their own place while downloads continue in the background.
 struct YunXDownloadPage: View {
     @ObservedObject var model: YunXDownloadModel
     @ObservedObject var setup: YunXChromeUseSetup
@@ -18,33 +19,58 @@ struct YunXDownloadPage: View {
     @FocusState private var linkFocused: Bool
     @State private var accountsShown = false
     @State private var settingsShown = false
+    @State private var chosenWorkspace: DownloadWorkspace?
+    @State private var queueFilter = YunXQueueFilter.all
+    @State private var queueSearch = ""
+    @State private var newJobsAvailable = false
+    @State private var queueTop = 0
+    private var workspace: DownloadWorkspace {
+        chosenWorkspace ?? (model.jobs.isEmpty || model.browsing || model.video != nil || !model.link.isEmpty ? .add : .queue)
+    }
 
     /// A column narrower than the page reads as one task, and keeps the size column near the name.
     /// It starts where every other page starts, so switching pages does not shift the title.
     static let columnWidth: CGFloat = 760
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Space.xl) {
-                header
-                VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    pasteField
-                    messages
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            header
+            HStack(spacing: Theme.Space.m) {
+                ThermoTabs(selection: Binding(get: { workspace }, set: { chosenWorkspace = $0 }),
+                           options: [(.add, tr("New download")), (.queue, tr("Queue (%1$@)", String(model.jobs.count)))],
+                           label: tr("Downloads"))
+                if newJobsAvailable {
+                    Button(tr("View new downloads")) {
+                        queueFilter = .all; queueSearch = ""; queueTop += 1
+                        chosenWorkspace = .queue; newJobsAvailable = false
+                    }.buttonStyle(.borderless)
                 }
-                if model.keychainAuthorizationRequired { keychainAuthorization }
-                if setup.state == .missing || setup.state == .notConnected {
-                    YunXChromeUseCard(setup: setup, prominentAction: false)
-                }
-                if model.browsing { YunXFileList(model: model).disabled(model.busy) }
-                if let video = model.video { YunXVideoList(model: model, video: video).disabled(model.busy) }
-                if !model.jobs.isEmpty { YunXJobList(model: model) }
-                if !model.browsing, model.video == nil, model.jobs.isEmpty { emptyState }
             }
-            .frame(maxWidth: Self.columnWidth, alignment: .leading)
-            .frame(maxWidth: Theme.pageWidth, alignment: .leading)
-            .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.xxl)
-            .frame(maxWidth: .infinity)
+            if workspace == .queue {
+                YunXJobList(model: model, filter: $queueFilter, search: $queueSearch,
+                            newDownload: { chosenWorkspace = .add; linkFocused = true }).id(queueTop)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.Space.l) {
+                        pasteField
+                        messages
+                        if model.keychainAuthorizationRequired { keychainAuthorization }
+                        if setup.state == .missing || setup.state == .notConnected {
+                            YunXChromeUseCard(setup: setup, prominentAction: false)
+                        }
+                        if model.browsing { YunXFileList(model: model).disabled(model.busy) }
+                        if let video = model.video { YunXVideoList(model: model, video: video).disabled(model.busy) }
+                        if !model.browsing, model.video == nil { emptyState }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, Theme.Space.xl)
+                }
+            }
         }
+        .frame(maxWidth: Self.columnWidth, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: Theme.pageWidth, alignment: .leading)
+        .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop)
+        .frame(maxWidth: .infinity)
         // The Theme is drawn for the dark window; a light system must not recolor fields on it.
         .environment(\.colorScheme, .dark)
         .onAppear {
@@ -58,7 +84,13 @@ struct YunXDownloadPage: View {
             try? await Task.sleep(for: .seconds(4))
             if !Task.isCancelled { withAnimation(Theme.quick) { model.notice = nil } }
         }
-        .onChange(of: model.link) { _ in if model.passcode.isEmpty { model.passcodeAsked = false } }
+        .onChange(of: model.lastEnqueued) { id in
+            if id != nil { newJobsAvailable = true }
+        }
+        .onChange(of: model.link) { newLink in
+            if model.passcode.isEmpty { model.passcodeAsked = false }
+            if !newLink.isEmpty { chosenWorkspace = .add }
+        }
         .sheet(isPresented: $accountsShown) { YunXAccountsSheet(model: model, setup: setup) }
         .sheet(isPresented: $settingsShown) { YunXSettingsSheet(model: model, refreshClipboard: refreshClipboard) }
         .sheet(item: Binding(get: { model.preview }, set: { if $0 == nil { model.closePreview() } })) { preview in
@@ -397,35 +429,100 @@ struct YunXVideoList: View {
     }
 }
 
+enum YunXQueueFilter: CaseIterable, Hashable {
+    case all, transferring, waiting, failed, finished, cancelled
+
+    init(_ state: YunXJob.State) {
+        switch state {
+        case .running, .queued: self = .transferring
+        case .notStarted, .paused: self = .waiting
+        case .failed: self = .failed
+        case .finished: self = .finished
+        case .cancelled: self = .cancelled
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .all: return tr("All downloads")
+        case .transferring: return tr("In progress")
+        case .waiting: return tr("Awaiting resume")
+        case .failed: return tr("Failed")
+        case .finished: return tr("Finished")
+        case .cancelled: return tr("Cancelled")
+        }
+    }
+
+    func matching(_ jobs: [YunXJob], search: String) -> [YunXJob] {
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return jobs.filter { job in
+            guard self == .all || self == Self(job.state) else { return false }
+            if term.isEmpty || job.name.localizedCaseInsensitiveContains(term) || job.relativeName.localizedCaseInsensitiveContains(term) { return true }
+            if case let .failed(message) = job.state { return message.localizedCaseInsensitiveContains(term) }
+            return false
+        }
+    }
+}
+
 struct YunXJobList: View {
     @ObservedObject var model: YunXDownloadModel
+    @Binding var filter: YunXQueueFilter
+    @Binding var search: String
+    let newDownload: () -> Void
     @State private var collapsed: Set<String> = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            SectionHeader(title: tr("Downloads")) {
-                Button(model.leftoverBytes > 0 ? tr("Clear finished (frees %1$@)", ByteFormat.string(model.leftoverBytes)) : tr("Clear finished")) { model.clearFinished() }
-                    .buttonStyle(.plain).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
-                    .disabled(!model.jobs.contains { !$0.state.isActive })
+        let visible = filter.matching(model.jobs, search: search)
+        let counts = model.jobs.reduce(into: [YunXQueueFilter: Int]()) { counts, job in
+            counts[YunXQueueFilter(job.state), default: 0] += 1
+        }
+        let options = YunXQueueFilter.allCases.map { kind in
+            (kind, kind.title + " " + String(kind == .all ? model.jobs.count : counts[kind, default: 0]))
+        }
+        let completed = Set(visible.compactMap { job in YunXQueueFilter(job.state) == .finished ? job.id : nil })
+        return VStack(alignment: .leading, spacing: Theme.Space.m) {
+            if let error = model.error { NoticeBanner(text: error, dismiss: { model.error = nil }) }
+            ViewThatFits(in: .horizontal) {
+                ThermoTabs(selection: $filter, options: options, size: .small, label: tr("Download status")).fixedSize()
+                Picker(tr("Download status"), selection: $filter) {
+                    ForEach(options, id: \.0) { kind, label in Text(label).tag(kind) }
+                }.fixedSize()
             }
-            InspectorPanel {
-                let groups = model.jobGroups
-                ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
-                    if index > 0 { InspectorDivider(inset: 0) }
-                    if group.isFolder {
-                        groupRow(group)
-                        if !collapsed.contains(group.id) {
-                            ForEach(group.jobs) { job in
-                                InspectorDivider(inset: 40)
-                                YunXJobRow(model: model, job: job, indent: 22)
+            HStack(spacing: Theme.Space.s) {
+                SearchField(text: $search, prompt: tr("Search names, folders or errors"))
+                if !completed.isEmpty {
+                    Button(tr("Clear completed (%1$@)", String(completed.count))) { model.clearFinished(ids: completed) }
+                        .buttonStyle(.borderless).help(tr("Remove these completed entries from the queue. Downloaded files stay on disk."))
+                }
+            }
+            if visible.isEmpty {
+                VStack(spacing: Theme.Space.m) {
+                    EmptyState(symbol: model.jobs.isEmpty ? "tray" : "magnifyingglass",
+                               title: model.jobs.isEmpty ? tr("No downloads yet") : tr("No matching downloads"))
+                    Button(model.jobs.isEmpty ? tr("New download") : tr("Show all downloads")) {
+                        if model.jobs.isEmpty { newDownload() } else { search = ""; filter = .all }
+                    }.buttonStyle(PillButtonStyle())
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                let groups = YunXJobGroup.make(visible, globalRoot: model.saveDirectoryLabel)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(groups) { group in
+                            if group.isFolder { groupRow(group) }
+                            if !group.isFolder || !collapsed.contains(group.id) {
+                                ForEach(group.jobs) { job in
+                                    YunXJobRow(model: model, job: job, indent: group.isFolder ? 22 : 0)
+                                }
                             }
+                            Divider()
                         }
-                    } else if let job = group.jobs.first {
-                        YunXJobRow(model: model, job: job, indent: 0)
                     }
+                    .padding(.bottom, Theme.Space.xl)
                 }
             }
         }
+        .onChange(of: filter) { _ in collapsed.removeAll() }
+        .onChange(of: search) { _ in collapsed.removeAll() }
     }
 
     private func groupRow(_ group: YunXJobGroup) -> some View {
@@ -436,12 +533,18 @@ struct YunXJobList: View {
             HStack(spacing: Theme.Space.s) {
                 DisclosureChevron(expanded: !shut)
                 Image(systemName: "folder.fill").font(.system(size: 13)).foregroundStyle(Theme.accent).accessibilityHidden(true)
-                Text(group.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                Text(tr("%1$@ files", String(group.jobs.count))).font(Theme.caption).foregroundStyle(Theme.textTertiary)
-                Spacer(minLength: Theme.Space.s)
-                Text(group.total > 0 ? "\(ByteFormat.string(group.received)) / \(ByteFormat.string(group.total))" : "")
-                    .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
-                    .frame(width: Columns.size + Columns.trailing, alignment: .trailing)
+                Text(group.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1).help(group.title).layoutPriority(1)
+                Text(filter == .all && search.isEmpty ? tr("%1$@ files", String(group.jobs.count))
+                     : tr("%1$@ matching files", String(group.jobs.count)))
+                    .font(Theme.caption).foregroundStyle(Theme.textSecondary).fixedSize()
+                Spacer(minLength: Theme.Space.xs)
+                if group.total > 0 {
+                    ViewThatFits(in: .horizontal) {
+                        Text(ByteFormat.string(group.received) + " / " + ByteFormat.string(group.total)).fixedSize()
+                        Text(ByteFormat.string(group.total)).fixedSize()
+                    }.font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
+                }
             }
             .padding(.leading, Theme.Space.s).padding(.trailing, Theme.Space.m).frame(height: 36).contentShape(Rectangle())
         }.buttonStyle(.plain).hoverHighlight()
@@ -449,41 +552,74 @@ struct YunXJobList: View {
 }
 
 struct YunXJobRow: View {
-    @ObservedObject var model: YunXDownloadModel
+    let model: YunXDownloadModel
     let job: YunXJob
     let indent: CGFloat
     @State private var hover = false
+    @State private var errorExpanded = false
+    @State private var removal: YunXJob?
 
     private var failure: String? { if case let .failed(message) = job.state { return message } else { return nil } }
 
     var body: some View {
-        HStack(spacing: Theme.Space.s) {
-            Image(systemName: YunXFileIcon.symbol(job.name)).font(.system(size: 13)).foregroundStyle(Theme.textTertiary).frame(width: 18).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(job.name).font(Theme.body).foregroundStyle(Theme.textPrimary).lineLimit(1).truncationMode(.middle)
-                if job.state.isActive { progress }
-                if let failure {
-                    Text(Self.explain(failure, held: job.received)).font(Theme.caption).foregroundStyle(Theme.danger).lineLimit(2).textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Space.m) {
+                    name.frame(minWidth: 170, maxWidth: .infinity, alignment: .leading)
+                    information.fixedSize()
+                    controls.fixedSize()
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .trailing, spacing: 3) {
-                if !sizeText.isEmpty {
-                    Text(sizeText).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1).help(sizeText)
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    name
+                    HStack { information; Spacer(); controls }
                 }
-                Text(statusText).font(Theme.caption.monospacedDigit()).foregroundStyle(statusColor)
             }
-            .frame(width: Columns.size, alignment: .trailing)
-            HStack(spacing: 2) { actions }
-                .frame(width: 52, height: 26, alignment: .trailing)
-
+            if job.state == .running || job.state == .queued || job.state == .paused { progress }
+            if let failure {
+                let message = Self.explain(failure, held: job.received)
+                DisclosureGroup(isExpanded: $errorExpanded) {
+                    Text(message).font(Theme.secondary).foregroundStyle(Theme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, Theme.Space.xs)
+                } label: {
+                    Text(errorExpanded ? tr("Failure details") : message)
+                        .font(Theme.caption).foregroundStyle(Theme.danger).lineLimit(1)
+                        .help(message)
+                }
+            }
         }
         .padding(.leading, Theme.Space.m + indent).padding(.trailing, Theme.Space.m).padding(.vertical, 8)
-        .frame(minHeight: 40)
         .background(hover ? Theme.surface : .clear)
-        .contentShape(Rectangle())
         .onHover { hover = $0 }
+        .alert(item: $removal) { target in
+            let cancelling = target.state.isActive
+            return Alert(title: Text(cancelling ? tr("Cancel this download?") : tr("Remove this download?")),
+                         message: Text([target.relativeName.isEmpty ? target.name : target.relativeName,
+                                        !cancelling && target.received > 0 ? tr("Remove and free %1$@", ByteFormat.string(target.received)) : nil]
+                            .compactMap { $0 }.joined(separator: "\n")),
+                         primaryButton: .destructive(Text(cancelling ? tr("Cancel download") : tr("Remove"))) {
+                             if cancelling { model.cancel(target) } else { model.discard(target) }
+                         }, secondaryButton: .cancel(Text(tr("Keep download"))))
+        }
+    }
+
+    private var name: some View {
+        HStack(spacing: Theme.Space.s) {
+            Image(systemName: YunXFileIcon.symbol(job.name)).foregroundStyle(Theme.textTertiary).accessibilityHidden(true)
+            Text(job.name).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                .lineLimit(1).truncationMode(.middle).help(job.relativeName.isEmpty ? job.name : job.relativeName)
+        }
+    }
+
+    private var information: some View {
+        HStack(spacing: Theme.Space.s) {
+            Text(statusText).foregroundStyle(statusColor)
+            if !sizeText.isEmpty { Text(sizeText).foregroundStyle(Theme.textSecondary) }
+        }.font(Theme.caption.monospacedDigit()).lineLimit(1)
+    }
+
+    private var controls: some View {
+        HStack(spacing: Theme.Space.s) { actions }.controlSize(.small)
     }
 
     /// A thin bar, so a long list of downloads stays calm.
@@ -536,21 +672,20 @@ struct YunXJobRow: View {
 
     @ViewBuilder private var actions: some View {
         switch job.state {
-        case .queued:
-            YunXRowIcon(symbol: "xmark", label: tr("Cancel")) { model.cancel(job) }
-        case .running:
-            if job.canPause { YunXRowIcon(symbol: "pause", label: tr("Pause")) { model.pause(job) } }
-            YunXRowIcon(symbol: "xmark", label: tr("Cancel")) { model.cancel(job) }
+        case .running where job.canPause:
+            Button(tr("Pause")) { model.pause(job) }.buttonStyle(PillButtonStyle())
         case .paused, .notStarted:
-            YunXRowIcon(symbol: "play", label: tr("Resume")) { model.resume(job) }
-            YunXRowIcon(symbol: "xmark", label: tr("Cancel")) { model.cancel(job) }
+            Button(tr("Resume")) { model.resume(job) }.buttonStyle(PillButtonStyle())
         case let .finished(url):
             YunXRowIcon(symbol: "magnifyingglass", label: tr("Show in Finder")) { model.reveal(url) }
-        case .failed:
-            if job.canRetry { YunXRowIcon(symbol: "arrow.clockwise", label: tr("Retry")) { model.resume(job) } }
-            // A failed download keeps its parts on disk; removing the row deletes them.
-            YunXRowIcon(symbol: "trash", label: job.received > 0 ? tr("Remove and free %1$@", ByteFormat.string(job.received)) : tr("Remove")) { model.discard(job) }
-        case .cancelled: EmptyView()
+        case .failed where job.canRetry:
+            Button(tr("Retry")) { model.resume(job) }.buttonStyle(PillButtonStyle())
+        default: EmptyView()
+        }
+        if job.state.isActive {
+            YunXRowIcon(symbol: "xmark", label: tr("Cancel download")) { removal = job }
+        } else if YunXQueueFilter(job.state) != .finished {
+            YunXRowIcon(symbol: "trash", label: job.received > 0 ? tr("Remove and free %1$@", ByteFormat.string(job.received)) : tr("Remove")) { removal = job }
         }
     }
 }
