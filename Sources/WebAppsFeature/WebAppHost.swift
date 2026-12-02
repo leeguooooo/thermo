@@ -20,19 +20,28 @@ import WebKit
     private var store: WebAppLocalStore?
     private enum DownloadState {
         case choosingDestination
-        case writing(WebAppExport)
+        case writing(UUID, WebAppExport)
+        case cancelling(UUID, WebAppExport)
     }
     private var downloads: [WKDownload: DownloadState] = [:]
+    let exports = WebExportHistory()
+    private let chooseExport: (String) -> URL?
     private var closed = false
     var exporting: Bool { !downloads.isEmpty }
 
-    init(app: WebApp, root: URL) {
+    init(app: WebApp, root: URL, dataStore: WKWebsiteDataStore? = nil, chooseExport: ((String) -> URL?)? = nil) {
+        self.chooseExport = chooseExport ?? { filename in
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = filename
+            panel.canCreateDirectories = true
+            return panel.runModal() == .OK ? panel.url : nil
+        }
         self.app = app
         files = WebAppSchemeHandler(root: root)
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(files, forURLScheme: Self.scheme)
         // Separate storage per app: one app cannot read another's local data.
-        config.websiteDataStore = .dedicated(for: app)
+        config.websiteDataStore = dataStore ?? .dedicated(for: app)
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
         let controller = config.userContentController
         controller.addUserScript(.init(source: app.offlineScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -171,36 +180,59 @@ extension WebAppHost: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { adopt(download) }
 
     private func adopt(_ download: WKDownload) {
+        guard !closed else { download.cancel(nil); return }
         downloads[download] = .choosingDestination
         download.delegate = self
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping @MainActor (URL?) -> Void) {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = suggestedFilename
-        panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let url = panel.url else {
+        guard !closed, case .choosingDestination? = downloads[download],
+              let url = chooseExport(suggestedFilename), !closed else {
             downloads[download] = nil
             return completionHandler(nil)
         }
+        let id = exports.begin(url, progress: download.progress)
         do {
             let export = try WebAppExport(destination: url)
-            downloads[download] = .writing(export)
+            downloads[download] = .writing(id, export)
             completionHandler(export.stagedFile)
         } catch {
             downloads[download] = nil
+            exports.update(id, .failed(error.localizedDescription))
             completionHandler(nil)
-            NSApp.presentError(error)
         }
     }
-    func downloadDidFinish(_ download: WKDownload) {
-        guard case let .writing(export)? = downloads.removeValue(forKey: download) else { return }
-        do { try export.finish() }
-        catch { NSApp.presentError(error) }
+
+    func cancelExport(_ id: UUID) {
+        guard let (download, state) = downloads.first(where: { entry in
+            if case let .writing(token, _) = entry.value { return token == id }
+            return false
+        }), case let .writing(_, export) = state else { return }
+        downloads[download] = .cancelling(id, export)
+        exports.update(id, .stopping)
+        download.cancel { [weak self] _ in
+            guard let self, case .cancelling? = self.downloads.removeValue(forKey: download) else { return }
+            self.exports.update(id, .cancelled)
+        }
     }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        switch downloads.removeValue(forKey: download) {
+        case let .writing(id, export):
+            do { try export.finish(); exports.update(id, .saved) }
+            catch { exports.update(id, .failed(error.localizedDescription)) }
+        case let .cancelling(id, _): exports.update(id, .cancelled)
+        default: break
+        }
+    }
+
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-        guard downloads.removeValue(forKey: download) != nil else { return }
-        NSApp.presentError(error)
+        switch downloads.removeValue(forKey: download) {
+        case let .writing(id, _): exports.update(id, .failed(error.localizedDescription))
+        case let .cancelling(id, _): exports.update(id, .cancelled)
+        case .choosingDestination: NSApp.presentError(error)
+        case nil: break
+        }
     }
 
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void) {
@@ -339,6 +371,9 @@ struct WebAppPage: View {
                     .padding().frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.background)
                 }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                WebExportShelf(history: host.exports, cancel: host.cancelExport)
             }
     }
 }
