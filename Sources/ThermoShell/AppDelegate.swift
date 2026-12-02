@@ -498,7 +498,19 @@ private final class PageMenuTarget: NSObject, NSMenuItemValidation {
         guard MainWindow.window?.attachedSheet == nil, let page = item.representedObject as? MainPage else { return }
         MainWindow.show(page)
     }
-    func validateMenuItem(_ item: NSMenuItem) -> Bool { MainWindow.window?.attachedSheet == nil }
+    @objc func navigate() { MainWindow.showNavigator() }
+    @objc func back() { MainWindow.state.travel(.back, center: .shared) }
+    @objc func forward() { MainWindow.state.travel(.forward, center: .shared) }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard MainWindow.window?.attachedSheet == nil && NSApp.modalWindow == nil else { return false }
+        if item.action == #selector(back) || item.action == #selector(forward) {
+            let state = MainWindow.state
+            return MainWindow.window?.isKeyWindow == true && state.trail.next(item.action == #selector(back) ? .back : .forward,
+                                                       current: state.page, allowed: ModuleCenter.shared.canRevisit) != nil
+        }
+        return true
+    }
 }
 
 /// AppKit routes text editing shortcuts through the menu even for SwiftUI text fields.
@@ -547,6 +559,12 @@ private final class PageMenuTarget: NSObject, NSMenuItemValidation {
         item.target = PageMenuTarget.shared
         item.representedObject = page
     }
+    viewMenu.addItem(.separator())
+    let navigator = viewMenu.addItem(withTitle: tr("Go to…"), action: #selector(PageMenuTarget.navigate), keyEquivalent: "k")
+    navigator.target = PageMenuTarget.shared
+    navigator.keyEquivalentModifierMask = .command
+    viewMenu.addItem(withTitle: tr("Go back"), action: #selector(PageMenuTarget.back), keyEquivalent: "[").target = PageMenuTarget.shared
+    viewMenu.addItem(withTitle: tr("Go forward"), action: #selector(PageMenuTarget.forward), keyEquivalent: "]").target = PageMenuTarget.shared
     viewItem.submenu = viewMenu
     main.addItem(viewItem)
     let windowItem = NSMenuItem(title: tr("Window"), action: nil, keyEquivalent: "")

@@ -45,14 +45,14 @@ final class PresentationTests: ThermoCompositionTestCase {
         XCTAssertEqual(panel.title, "Open Menu Panel")
         XCTAssertTrue(panel.target === target)
         let items = view?.submenu?.items ?? []
-        XCTAssertEqual(items.map(\.keyEquivalent).filter{!$0.isEmpty}, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ","])
+        XCTAssertEqual(items.map(\.keyEquivalent).filter{!$0.isEmpty}, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ",", "k", "[", "]"])
         let destinations=items.compactMap{$0.representedObject as? MainPage}
         XCTAssertEqual(Set(destinations).count,destinations.count,"View menu destinations must not be duplicated")
         for page in [MainPage.native(.init(BuiltinModuleManifests.apps.id,"installed")), .memory, .compute(false), .compute(true), .native(.init(BuiltinModuleManifests.space.id,"browse")), .native(.init(BuiltinModuleManifests.claude.id,"accounts")), .native(.init(BuiltinModuleManifests.connections.id,"home")), .native(.init(BuiltinModuleManifests.history.id,"home"))] {
             XCTAssertEqual(items.filter { ($0.representedObject as? MainPage) == page }.count, 1)
         }
-        XCTAssertEqual(items.first?.representedObject as? MainPage, .overview)
-        XCTAssertEqual(items.last?.representedObject as? MainPage, .settings)
+        XCTAssertEqual(destinations.first, .overview)
+        XCTAssertEqual(destinations.last, .settings)
         L10n.override = .simplifiedChinese
         installStandardMenus()
         for id in ["thermo.edit", "thermo.view", "thermo.window"] {

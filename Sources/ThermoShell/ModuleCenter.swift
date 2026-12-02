@@ -159,6 +159,14 @@ import ThermoL10n
         return NativeModules.manifest(module) == nil ? true : isOn(module)
     }
 
+    func canRevisit(_ destination: MainPage) -> Bool {
+        switch destination {
+        case .features, .settings: return true
+        case let .native(route): return isOn(route.module) && destination.nativeRoute != nil
+        case let .module(module, entry): return page(module: module, entry: entry) != nil
+        }
+    }
+
     /// Every module with its switch, built-in features first.
     typealias FeatureSwitch = (manifest: ModuleManifest, enabled: Bool, builtin: Bool)
     var switches: [FeatureSwitch] {
@@ -358,91 +366,11 @@ struct ModuleSceneView: NSViewControllerRepresentable {
     }
 }
 
-/// One switch and declared-access disclosure per module; never opens its feature model.
-struct ModuleSwitches: View {
-    @ObservedObject var center: ModuleCenter
-    let switches: [ModuleCenter.FeatureSwitch]
-    let terms: [String]
+/// Uses registered entry points; simply listing a feature never creates its model.
+struct FeatureOpenControl: View {
+    let id: String
+    let pages: [ModuleCenter.NavigationPage]
     @State private var showingMenu: NativeUIEntryRef?
-    @State private var activity: ModuleManifest?
-    @State private var expanded=Set<String>()
-    var body: some View {
-        let pages = Dictionary(grouping: center.navigationPages, by: { $0.module.id })
-            .mapValues { FeatureCatalogSearch.launchPages($0, terms: terms) }
-        let conflicts = center.navigationConflicts
-        ForEach(Array(switches.enumerated()), id: \.element.manifest.id) { index, status in
-            let id = status.manifest.id
-            let manifest = status.manifest.localized(L10n.current.rawValue)
-            let title = status.builtin ? tr(status.manifest.name) : manifest.name
-            let description = status.builtin ? tr(status.manifest.summary) : manifest.summary
-            let isExpanded = expanded.contains(id)
-            if index > 0 { InspectorDivider(inset: 58) }
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: Theme.Space.m) {
-                    Button {
-                        if isExpanded { expanded.remove(id) } else { expanded.insert(id) }
-                    } label: {
-                        HStack(spacing: Theme.Space.m) {
-                            IconTile(symbol: status.manifest.symbol, color: status.enabled ? Theme.accent : Theme.textSecondary, size: 30)
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 5) {
-                                    Text(title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
-                                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
-                                        .rotationEffect(.degrees(isExpanded ? 90 : 0)).foregroundStyle(Theme.textTertiary)
-                                }
-                                if !description.isEmpty {
-                                    Text(description).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                        }.contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(title + ", " + tr("Access and stop details"))
-                    .accessibilityValue(tr(isExpanded ? "Expanded" : "Collapsed"))
-                    .accessibilityIdentifier("module-center-details-" + id)
-                    if status.enabled {
-                        launchControl(for: id, pages: pages[id] ?? [])
-                            .controlSize(.small).fixedSize().accessibilityIdentifier("module-center-open-" + id)
-                    }
-                    Toggle("", isOn: Binding(get: { status.enabled }, set: { on in
-                        center.setEnabled(id, on)
-                        if !on { expanded.insert(id) }
-                    }))
-                    .labelsHidden().toggleStyle(.switch).controlSize(.small).accessibilityLabel(title)
-                    .accessibilityIdentifier("module-center-toggle-" + id)
-                    .disabled(center.changing.contains(id))
-                }
-                .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
-                if let issue = center.switchIssues[id] ?? center.navigationIssue(id, conflicts: conflicts) {
-                    Text(issue).font(Theme.secondary).foregroundStyle(Theme.caution)
-                        .padding(.leading, 58).padding(.trailing, Theme.Space.l).padding(.bottom, Theme.Space.s)
-                }
-                if center.changing.contains(id) {
-                    Text(tr("stopping…")).font(Theme.secondary).foregroundStyle(Theme.caution)
-                        .padding(.leading, 58).padding(.bottom, Theme.Space.s)
-                }
-                if isExpanded {
-                    VStack(alignment: .leading, spacing: Theme.Space.s) {
-                        ModuleUsageLine(center: center, id: id, builtin: status.builtin, enabled: status.enabled)
-                        ModuleCapabilityDetails(manifest: status.manifest, builtin: status.builtin)
-                        if let progress = center.stopProgress[id] { ModuleStopDetails(center: center, id: id, progress: progress) }
-                        Button(tr("Access records")) { activity = manifest }
-                            .buttonStyle(.link)
-                            .accessibilityLabel(tr("Access records for %1$@", title))
-                            .accessibilityIdentifier("module-center-activity-" + id)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 58).padding(.trailing, Theme.Space.l).padding(.bottom, Theme.Space.m)
-                }
-            }
-
-        }
-        .sheet(item: Binding(get: { activity.map(ActivityTarget.init) }, set: { activity = $0?.manifest })) { target in
-            ModuleActivityView(manifest: target.manifest) { activity = nil }
-        }
-    }
     private var openLabel: some View {
         HStack(spacing: 4) {
             Text(tr("Open"))
@@ -451,8 +379,7 @@ struct ModuleSwitches: View {
         }
     }
 
-    @ViewBuilder
-    private func launchControl(for id: String, pages: [ModuleCenter.NavigationPage]) -> some View {
+    @ViewBuilder var body: some View {
         if let first = pages.first {
             if pages.count == 1 {
                 Button { MainWindow.show(first.target) } label: { openLabel }
@@ -494,12 +421,6 @@ struct ModuleSwitches: View {
 
 }
 
-private struct ActivityTarget: Identifiable {
-    let manifest: ModuleManifest
-    var id: String { manifest.id }
-}
-
-
 struct ModuleSettingsControls: View {
     @ObservedObject var center: ModuleCenter
     let models: ShellState
@@ -524,17 +445,31 @@ struct ModuleSettingsControls: View {
 
 struct ModulePanelLinks: View {
     @ObservedObject private var center = ModuleCenter.shared
+    @AppStorage(WorkspaceShortlist.pinsKey) private var pins = ""
+
     var body: some View {
         let roots = center.rootPages
-        if !roots.isEmpty {
-            Menu {
-                ForEach(roots) { item in
-                    Button { MainWindow.show(item.target) } label: {
-                        Label(item.navigationTitle, systemImage: item.symbol)
+        let ids = WorkspaceShortlist.ids(pins)
+        let catalog = ids.isEmpty ? [] : WorkspaceDestination.catalog(center)
+        let pinned = ids.compactMap { id in catalog.first { $0.id == id && !$0.isDisabledFeature } }
+        let pinnedIDs = Set(pinned.map(\.id))
+        Menu {
+            Button(tr("Go to…")) { MainWindow.showNavigator() }
+            if !pinned.isEmpty {
+                Section(tr("Pinned")) {
+                    ForEach(pinned) { item in
+                        Button { MainWindow.visit(item) } label: { Label(item.title, systemImage: item.symbol) }
                     }
                 }
-            } label: { Label(tr("Features"), systemImage: "square.grid.2x2") }
-            .menuStyle(.borderlessButton).fixedSize().help(tr("Features"))
-        }
+            }
+            let other = roots.filter { !pinnedIDs.contains($0.id) }
+            if !other.isEmpty {
+                Divider()
+                ForEach(other) { item in
+                    Button { MainWindow.show(item.target) } label: { Label(item.navigationTitle, systemImage: item.symbol) }
+                }
+            }
+        } label: { Label(tr("Features"), systemImage: "square.grid.2x2") }
+        .menuStyle(.borderlessButton).fixedSize().help(tr("Features"))
     }
 }

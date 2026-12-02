@@ -84,7 +84,7 @@ enum FeatureCatalogSearch {
         return pages.filter { $0.entry.parent == nil }
     }
 
-    private static func normalized(_ text: String) -> String {
+    static func normalized(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
     }
 }

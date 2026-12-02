@@ -59,9 +59,27 @@ enum MainWindow {
     static let minimumContentSize = NSSize(width: 800, height: 580)
 
     final class State: ObservableObject {
-        @Published var page: MainPage = .overview
+        private(set) var trail = WorkspaceTrail()
+        let featureLibrary = FeatureLibrarySelection()
+        private var traversing = false
+        private var hasPresentedPage = false
+        @Published var page: MainPage = .overview {
+            didSet { if hasPresentedPage && !traversing { trail.record(from: oldValue, to: page) } }
+        }
+
+        @MainActor func travel(_ direction: WorkspaceTrail.Direction, center: ModuleCenter) {
+            guard let next = trail.step(direction, from: page, allowed: center.canRevisit) else { return }
+            traversing = true
+            page = next
+            traversing = false
+        }
+
+        func markPagePresented() { hasPresentedPage = true }
+        func clearTrail() { trail = WorkspaceTrail(); hasPresentedPage = false }
         /// A tool panel asked for from outside the window (the menu bar menu); shown as a sheet.
         @Published var tool: ShellTool?
+        @Published var navigatorShown = false
+        @Published var featureToReview: String?
         @Published var visible = false
     }
 
@@ -72,6 +90,36 @@ enum MainWindow {
         guard ModuleCenter.shared.isOn(tool.manifest.id) else { show(.features); return }
         show()
         state.tool = tool
+        WorkspaceShortlist.remember(tool.manifest.id)
+    }
+
+    static func showNavigator() {
+        guard NSApp.modalWindow == nil, window?.attachedSheet == nil else { return }
+        if window?.isKeyWindow != true { show() }
+        state.navigatorShown = true
+    }
+
+    @discardableResult static func visit(_ item: WorkspaceDestination) -> Bool {
+        let center = ModuleCenter.shared
+        guard let live = WorkspaceDestination.catalog(center).first(where: { $0.id == item.id }) else {
+            // A feature may finish switching off while the navigator's sheet is being dismissed.
+            guard let id = item.moduleID, center.switches.contains(where: { $0.manifest.id == id }) else { return false }
+            state.featureToReview = id
+            show(.features)
+            return true
+        }
+        switch live.target {
+        case let .page(page): show(page)
+        case let .tool(tool): show(tool: tool)
+        case let .panel(ref):
+            (NSApp.delegate as? AppDelegate)?.closeMenuPanel()
+            guard ShellState.shared.nativeFeatures.activate(ref) else { return false }
+        case let .manage(id):
+            state.featureToReview = id
+            show(.features)
+        }
+        if !live.isDisabledFeature { WorkspaceShortlist.remember(live.id) }
+        return true
     }
 
     static func usableFrame(_ frame: NSRect, screens: [NSRect]) -> Bool {
@@ -181,6 +229,9 @@ enum MainWindow {
             }
             center.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
                 MainActor.assumeIsolated {
+                    state.navigatorShown = false
+                    state.featureToReview = nil
+                    state.clearTrail()
                     setSamplingVisibility(false)
                     models.nativeFeatures.retireVisibility()
                     retireContent(in: w)
@@ -227,20 +278,30 @@ enum MainWindow {
     struct Host: View {
         @ObservedObject var state: State
         let models: ShellState
+        @State private var pendingVisit: WorkspaceDestination?
         @AppStorage(L10n.defaultsKey) private var language = "system"
         var body: some View {
             let _ = L10n.apply(preference: language)
-            MainView(page: $state.page, monitor: models.system, models: models)
+            MainView(page: $state.page, reviewFeatureID: $state.featureToReview, library: state.featureLibrary, monitor: models.system, models: models)
                 .environment(\.windowSamplingActive, state.visible)
                 .onChange(of: state.page) {
+                    WorkspaceShortlist.remember(WorkspaceDestination.pageID($0))
                     models.nativeFeatures.setWindowPresentation(visible: state.visible, selection: $0.nativeRoute)
                 }
                 .id(language)
+                .sheet(isPresented: $state.navigatorShown, onDismiss: {
+                    if let destination = pendingVisit { pendingVisit = nil; MainWindow.visit(destination) }
+                }) {
+                    QuickNavigator(center: .shared) { destination in
+                        pendingVisit = destination
+                        state.navigatorShown = false
+                    }
+                }
                 .sheet(item: $state.tool) { tool in
                     // The tool owns its panel; a tool switched off meanwhile shows that it is off.
                     models.nativeFeatures.renderPreview(tool.options) ?? AnyView(ModuleOffView().padding(40))
                 }
-                .onAppear { installStandardMenus() }
+                .onAppear { state.markPagePresented(); installStandardMenus() }
                 .onChange(of: language) { preference in
                     L10n.apply(preference: preference)
                     installStandardMenus()
@@ -251,6 +312,8 @@ enum MainWindow {
 
 struct MainView: View {
     @Binding var page: MainPage
+    @Binding var reviewFeatureID: String?
+    let library: FeatureLibrarySelection
     let monitor: SystemPresentation
     let models: ShellState
     @ObservedObject private var modules = ModuleCenter.shared
@@ -262,7 +325,7 @@ struct MainView: View {
             if let backdrop=nativeUI.backdrop {backdrop}
             else {MainBackdrop(glow:false,overrideTint:nil,monitor:monitor)}
             HStack(spacing: 0) {
-                MainSidebar(page: $page, monitor: monitor,nativeGroups:nativeUI.sidebar)
+                MainSidebar(page: $page, nativeGroups: nativeUI.sidebar)
                     .frame(width: 228).background(Theme.sidebar.opacity(0.92))
                 Rectangle().fill(Theme.hairline).frame(width: 1)
                 VStack(spacing: 0) {
@@ -289,7 +352,7 @@ struct MainView: View {
     @ViewBuilder var coreContent: some View {
         switch page {
         case .features:
-            FeatureCenterPage(center:modules).transition(.page)
+            FeatureCenterPage(center: modules, library: library, reviewFeatureID: $reviewFeatureID).transition(.page)
         case .settings:
             WindowPage(title: tr("Settings"), subtitle: "Thermo \(AppInfo.version)") {
                 SettingsView(monitor: monitor, updates: models.updates).onAppear{monitor.refreshHelper()}
@@ -336,9 +399,8 @@ private struct MonitorErrorBanner: View {
 
 struct MainSidebar: View {
     @Binding var page: MainPage
-    @ObservedObject var monitor: SystemPresentation
-    var nativeGroups:[NativeSidebarGroup]=[]
-    @AppStorage(Settings.fahrenheit) private var fahrenheit = false
+    var nativeGroups: [NativeSidebarGroup] = []
+    @AppStorage(WorkspaceShortlist.pinsKey) private var pinned = ""
     @ObservedObject private var modules = ModuleCenter.shared
 
     @Namespace private var selectionSpace
@@ -361,11 +423,49 @@ struct MainSidebar: View {
                 Image(systemName: "thermometer.medium").font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(LinearGradient(colors: [Theme.caution, Theme.danger], startPoint: .top, endPoint: .bottom))
                 Text("Thermo").font(Theme.rowTitle.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                Spacer()
+                WorkspaceHistoryButtons(center: modules, state: MainWindow.state)
             }
-            .padding(.horizontal, 18).padding(.top, 42).padding(.bottom, 8)
+            .padding(.horizontal, 18).padding(.top, 40).padding(.bottom, 9)
+            Button(action: MainWindow.showNavigator) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                    Text(tr("Go to…"))
+                    Spacer()
+                    Text("⌘K").font(Theme.mono)
+                }
+                .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                .padding(.horizontal, 9).frame(height: 29)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 7))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("sidebar-navigator")
+            .help(tr("Find a page or tool") + " (⌘K)")
+            .padding(.horizontal, 10).padding(.bottom, 8)
             ScrollViewReader { scroller in
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
+                    if !pinned.isEmpty {
+                        let destinations = WorkspaceDestination.catalog(modules)
+                        let pins = WorkspaceShortlist.ids(pinned).compactMap { id in
+                            destinations.first { $0.id == id && !$0.isDisabledFeature }
+                        }
+                        if !pins.isEmpty {
+                            header(tr("Pinned"))
+                            ForEach(pins) { item in
+                                Button { MainWindow.visit(item) } label: {
+                                    Label(item.title, systemImage: item.symbol)
+                                        .font(Theme.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 10).frame(minHeight: 27).contentShape(Rectangle())
+                                }.buttonStyle(.plain).padding(.horizontal, 8)
+                                .contextMenu {
+                                    Button(tr("Unpin from sidebar")) { pinned = WorkspaceShortlist.toggling(item.id, in: pinned) }
+                                }
+                                .accessibilityIdentifier("sidebar-pin-" + item.id)
+                            }
+                            InspectorDivider(inset: 14).padding(.vertical, 5)
+                        }
+                    }
                     moduleRows(.overview)
                     moduleRows(.machine)
 
@@ -472,6 +572,13 @@ struct MainSidebar: View {
         .accessibilityLabel(title)
         .accessibilityValue(on ? tr("Selected") : "")
         .help(title)
+        .contextMenu {
+            let id = WorkspaceDestination.pageID(target)
+            let isPinned = WorkspaceShortlist.ids(pinned).contains(id)
+            Button(isPinned ? tr("Unpin from sidebar") : tr("Pin to sidebar")) {
+                pinned = WorkspaceShortlist.toggling(id, in: pinned)
+            }
+        }
         .background(shortcut(target,activate:activate))
         .padding(.horizontal, 8)
         // Scrolled to with room above and below, so the row clears the footer's fade.
@@ -500,3 +607,26 @@ struct MainSidebar: View {
 
 /// Every sensor, one inspector panel per group with its hottest reading in the header; power,
 /// voltage and current after.
+
+private struct WorkspaceHistoryButtons: View {
+    @ObservedObject var center: ModuleCenter
+    @ObservedObject var state: MainWindow.State
+
+    var body: some View {
+        HStack(spacing: 2) {
+            button(.back, label: tr("Go back"), symbol: "chevron.left")
+            button(.forward, label: tr("Go forward"), symbol: "chevron.right")
+        }
+    }
+
+    private func button(_ direction: WorkspaceTrail.Direction, label: String, symbol: String) -> some View {
+        let next = state.trail.next(direction, current: state.page, allowed: center.canRevisit)
+        return Button { state.travel(direction, center: center) } label: {
+            Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+                .frame(width: 24, height: 23).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless).disabled(next == nil)
+        .accessibilityLabel(label).help(label)
+        .accessibilityIdentifier(direction == .back ? "workspace-back" : "workspace-forward")
+    }
+}
