@@ -98,7 +98,7 @@ package struct PillButtonStyle: ButtonStyle {
                     shape.fill(backgroundColor)
                     if emphasis == .primary && enabled {
                         // Deepen the existing tint behind small white labels.
-                        shape.fill(.black.opacity(pressed ? 0.35 : hovered ? 0.20 : 0.27))
+                        shape.fill(.black.opacity(pressed ? 0.39 : hovered ? 0.31 : 0.27))
                     }
                 }
                 .overlay {
