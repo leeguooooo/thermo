@@ -21,6 +21,8 @@ package struct ConfirmSheet: View {
     var accessory: AnyView? = nil
     let confirm: () -> Void
     let cancel: () -> Void
+    @State private var query = ""
+
 
     package init(title:String,summary:String,destructive:Bool,heading:String,lines:[String],retainedLines:[String] = [],detailLines:[String] = [],footnote:String,confirmTitle:String,confirmEnabled:Bool = true,accessory:AnyView? = nil,confirm:@escaping ()->Void,cancel:@escaping ()->Void) {
         self.title=title;self.summary=summary;self.destructive=destructive;self.heading=heading;self.lines=lines
@@ -38,18 +40,32 @@ package struct ConfirmSheet: View {
         .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.05)))
     }
 
-    var reviewContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(heading).font(.subheadline.weight(.semibold))
-            if lines.isEmpty { Text(tr("No items selected")).font(.caption).foregroundStyle(.secondary) }
-            else { list(lines) }
-            if !retainedLines.isEmpty {
-                Text(tr("Kept in place")).font(.subheadline.weight(.semibold))
-                list(retainedLines)
+    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var canSearch: Bool { lines.count + retainedLines.count + detailLines.count > 8 }
+    private var inspectingMatches: Bool { canSearch && !term.isEmpty }
+
+    private func shown(_ rows: [String]) -> [String] {
+        inspectingMatches ? rows.filter { $0.localizedCaseInsensitiveContains(term) } : rows
+    }
+
+    private var reviewContent: some View {
+        let actions = shown(lines), kept = shown(retainedLines), details = shown(detailLines)
+        return VStack(alignment: .leading, spacing: 10) {
+            if !actions.isEmpty || !inspectingMatches {
+                Text(heading).font(.subheadline.weight(.semibold))
+                if actions.isEmpty { Text(tr("No items selected")).font(.caption).foregroundStyle(.secondary) }
+                else { list(actions) }
             }
-            if !detailLines.isEmpty {
+            if !kept.isEmpty {
+                Text(tr("Kept in place")).font(.subheadline.weight(.semibold))
+                list(kept)
+            }
+            if !details.isEmpty {
                 Text(tr("Details")).font(.subheadline.weight(.semibold))
-                list(detailLines)
+                list(details)
+            }
+            if inspectingMatches && actions.isEmpty && kept.isEmpty && details.isEmpty {
+                Text(tr("No matching items")).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -64,15 +80,32 @@ package struct ConfirmSheet: View {
                     Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if canSearch {
+                SearchField(text: $query, prompt: tr("Find an item in this review"))
+                    .accessibilityIdentifier("confirmation-find-item")
+            }
             // ImageRenderer cannot draw scroll views; previews get the plain list.
             if renderingPreview {
                 reviewContent
             } else {
-                ViewThatFits(in: .vertical) {
-                    reviewContent.fixedSize(horizontal: false, vertical: true)
+                if shown(lines).count + shown(retainedLines).count + shown(detailLines).count > 8 {
                     ScrollView { reviewContent }.frame(height: 220)
+                } else {
+                    // Size the sheet on its first layout pass; macOS need not resize an already presented window.
+                    ReviewViewport {
+                        reviewContent.fixedSize(horizontal: false, vertical: true).hidden().accessibilityHidden(true)
+                        ScrollView { reviewContent }
+                    }
                 }
-                .frame(maxHeight: 220, alignment: .topLeading)
+            }
+            if inspectingMatches {
+                HStack {
+                    Text(tr("Clear the search to confirm the full selection."))
+                        .font(Theme.caption).foregroundStyle(Theme.textSecondary)
+                    Spacer()
+                    Button(tr("Show full selection")) { query = "" }
+                        .buttonStyle(PillButtonStyle(.inline)).controlSize(.small)
+                }
             }
             if let accessory { accessory }
             Text(footnote).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -82,7 +115,7 @@ package struct ConfirmSheet: View {
                 Button(tr("Cancel"), action: cancel).keyboardShortcut(.cancelAction)
                     .buttonStyle(PillButtonStyle(.secondary))
                 Button(role: destructive ? .destructive : nil, action: confirm) { Text(confirmTitle) }
-                    .disabled(!confirmEnabled)
+                    .disabled(!confirmEnabled || inspectingMatches)
                     .keyboardShortcut(.defaultAction).buttonStyle(PillButtonStyle(.primary))
             }
         }
@@ -94,3 +127,16 @@ package struct ConfirmSheet: View {
     }
 }
 
+
+private struct ReviewViewport: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let content = subviews[0].sizeThatFits(.init(width: proposal.width, height: nil))
+        return CGSize(width: proposal.width ?? content.width, height: min(220, content.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let origin = CGPoint(x: bounds.minX, y: bounds.minY)
+        subviews[0].place(at: origin, anchor: .topLeading, proposal: .init(width: bounds.width, height: nil))
+        subviews[1].place(at: origin, anchor: .topLeading, proposal: .init(bounds.size))
+    }
+}
