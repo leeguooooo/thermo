@@ -17,8 +17,10 @@ struct CaptureActionSettingsView:View {
             HStack {
                 Toggle(tr("Enable capture shortcuts"),isOn:$draft.shortcutsEnabled)
                 Spacer();Button(tr("Restore default shortcuts")) { draft = .defaults;selected=draft.entries.first?.id }
-                Button(tr("Import shortcut settings…")) { importSettings() }
-                Button(tr("Export saved shortcut settings…")) { exportSettings() }
+                Menu {
+                    Button { importSettings() } label: { Label(tr("Import shortcut settings…"), systemImage: "square.and.arrow.down") }
+                    Button { exportSettings() } label: { Label(tr("Export saved shortcut settings…"), systemImage: "square.and.arrow.up") }
+                } label: { Label(tr("More actions"), systemImage: "ellipsis.circle") }.fixedSize()
             }
             if let issue=error ?? model.issue { Text(issue).foregroundStyle(.red).frame(maxWidth:.infinity,alignment:.leading) }
             HStack(alignment:.top,spacing:18) {
@@ -26,7 +28,7 @@ struct CaptureActionSettingsView:View {
                     List(selection:$selected) {
                         ForEach(draft.entries) { entry in
                             VStack(alignment:.leading,spacing:4) {
-                                Text(entry.title.isEmpty ? tr(entry.action.title) : entry.title)
+                                Text(entry.title.isEmpty ? tr(entry.action.title) : entry.title).font(.body.weight(.medium))
                                 HStack { Text(entry.shortcut?.label ?? tr("No shortcut"));Text(tr(entry.scope == .global ? "Global" : "Pin window only"));Spacer();Text(model.settings.entries.contains(entry) ? model.state(for:entry) : tr("Not applied")) }.font(.caption).foregroundStyle(.secondary)
                             }.tag(entry.id)
                         }
@@ -40,10 +42,11 @@ struct CaptureActionSettingsView:View {
                     ScrollView {CaptureActionEntryEditor(model:model,entry:$draft.entries[index]).id(draft.entries[index].id)}.frame(width:380)
                 } else { Text(tr("Select an action to configure.")).foregroundStyle(.secondary).frame(width:380) }
             }
+            Divider()
             HStack {
                 Text(tr("Pin shortcuts override the same global gesture while a pin is focused. Plain typing in text fields is preserved.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 Spacer();Button(tr("Discard shortcut changes")) { draft=model.settings;selected=draft.entries.first?.id;error=nil }
-                Button(tr("Apply shortcut settings")) { if model.apply(draft) { draft=model.settings;error=nil } }.disabled(model.uncertain)
+                Button(tr("Apply shortcut settings")) { if model.apply(draft) { draft=model.settings;error=nil } }.buttonStyle(.borderedProminent).disabled(model.uncertain)
             }
         }.padding(16).onAppear { draft=model.settings;selected=draft.entries.first?.id }
     }

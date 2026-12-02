@@ -16,13 +16,18 @@ struct DocumentPreviewPane:View {
             case let .ready(id) where id == request:
                 DocumentPreviewScene(manager:preview.broker.manager,module:preview.worker,allowed:{[weak preview] in preview?.canAttach(request) == true}).id(request)
             case let .failed(issue):
-                VStack(spacing:16) {
-                    Image(systemName:"exclamationmark.triangle").font(.system(size:32)).foregroundStyle(Theme.caution)
-                    Text(tr("Unable to preview this document")).font(Theme.body)
+                VStack(spacing: 10) {
+                    Image(systemName:"exclamationmark.triangle").font(.system(size: 24, weight: .regular)).foregroundStyle(Theme.caution)
+                    Text(tr("Unable to preview this document")).font(Theme.heading).accessibilityAddTraits(.isHeader)
                     Text(issue).font(Theme.secondary).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
+                        .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
                     Button(tr("Retry")){request=UUID()}.buttonStyle(PillButtonStyle())
-                }.padding(30)
-            default:ProgressView(tr("Preparing preview…"))
+                }.frame(maxWidth: 420).padding(24)
+            default:
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text(tr("Preparing preview…")).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                }.accessibilityElement(children: .combine)
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
         .task(id:request){guard !Task.isCancelled else{return};preview.open(selection,roots:roots,request:request)}

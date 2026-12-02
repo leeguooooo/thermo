@@ -115,7 +115,12 @@ func captureFailureMessage(_ error:Error) -> String {
         if actionsWindow == nil {
             let window=NSWindow(contentRect:NSRect(x:0,y:0,width:940,height:620),styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
             window.title=tr("Capture shortcuts and actions");window.isReleasedWhenClosed=false;window.minSize=NSSize(width:780,height:520)
-            window.contentView=NSHostingView(rootView:CaptureActionSettingsView(model:selectedModel));window.center();actionsWindow=NSWindowController(window:window)
+            let content = NSHostingView(rootView: CaptureActionSettingsView(model: selectedModel))
+            // The scrollable action list should use the resizable window's height.
+            content.sizingOptions = []
+            window.contentView = content
+            window.center()
+            actionsWindow = NSWindowController(window: window)
         }
         actionsWindow?.showWindow(nil);NSApp.activate(ignoringOtherApps:true);actionsWindow?.window?.makeKeyAndOrderFront(nil)
     }
@@ -651,33 +656,8 @@ private struct CaptureEditorView: View {
     @ObservedObject var model: CaptureEditorModel
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(CaptureTool.allCases) { tool in
-                        Button { model.chooseTool(tool) } label: { Image(systemName: tool.symbol).frame(width: 22, height: 24) }
-                            .help(tr(tool.label)).accessibilityLabel(tr(tool.label))
-                            .tint(model.tool == tool ? .accentColor : .secondary)
-                            .background(model.tool == tool ? Color.accentColor.opacity(0.25) : Color.clear)
-                            .cornerRadius(5).accessibilityValue(model.tool == tool ? tr("Selected") : "")
-                    }
-                    ColorPicker(tr("Annotation color"), selection: $model.color).labelsHidden()
-                    Slider(value: $model.lineWidth, in: 1...12).frame(width: 65).help(tr("Line width"))
-                    Button { model.undoAnnotation() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(!model.document.canUndo).help(tr("Undo"))
-                    Button { model.redoAnnotation() } label: { Image(systemName: "arrow.uturn.forward") }.disabled(!model.document.canRedo).help(tr("Redo"))
-                    Button {
-                        do { try model.transformImage(rotateClockwise:true) } catch { model.error = tr(error.localizedDescription) }
-                    } label: { Image(systemName: "rotate.right") }.help(tr("Rotate clockwise")).accessibilityLabel(tr("Rotate clockwise"))
-                    Button {
-                        do {try model.transformImage(.rotateCounterclockwise)} catch {model.error=tr(error.localizedDescription)}
-                    } label:{Image(systemName:"rotate.left")}.help(tr("Rotate counterclockwise")).accessibilityLabel(tr("Rotate counterclockwise"))
-                    Button {
-                        do { try model.transformImage(flipHorizontal:true) } catch { model.error = tr(error.localizedDescription) }
-                    } label: { Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right") }.help(tr("Flip horizontally")).accessibilityLabel(tr("Flip horizontally"))
-                    Button {
-                        do {try model.transformImage(.flipVertical)} catch {model.error=tr(error.localizedDescription)}
-                    } label:{Image(systemName:"arrow.up.and.down.righttriangle.up.righttriangle.down")}.help(tr("Flip vertically")).accessibilityLabel(tr("Flip vertically"))
-                }.padding(8).disabled(model.locked)
-            }
+            CaptureEditorToolbar(model: model)
+            Divider()
             HStack {
                 TextField(tr("Pin title"),text:$model.pinTitle).textFieldStyle(.roundedBorder)
                 Toggle(tr("Lock pin"),isOn:$model.locked)
@@ -685,7 +665,7 @@ private struct CaptureEditorView: View {
                     .help(tr("Temporary mode. Restore interaction from the capture menu or Pin groups and history."))
                 Toggle(tr("Pin shadow"),isOn:$model.shadow)
                 if let show=model.showPinLibrary { Button(tr("Pin groups and history"),action:show) }
-            }.padding(.horizontal,10)
+            }.padding(.horizontal,10).padding(.top, 6)
             CaptureImageColorProbeControls(model:model)
             CaptureImageAdjustmentControls(model:model).disabled(model.locked)
             CaptureAnnotationControls(model:model).disabled(model.locked)
@@ -705,25 +685,138 @@ private struct CaptureEditorView: View {
             if let path=model.savedImagePath { Text(String(format:tr("Saved to %@"),path)).font(.caption).textSelection(.enabled) }
             if let error = model.error { Text(error).foregroundStyle(.red).textSelection(.enabled).padding(6) }
             if model.recognizing { HStack { ProgressView().controlSize(.small); Text(tr("Recognizing text and barcodes…")) }.padding(6) }
-            HStack {
-                Toggle(tr("Keep on top"), isOn: $model.pinned).onChange(of: model.pinned) { _ in model.changeWindow?() }
-                Slider(value: $model.opacity, in: 0.2...1).disabled(model.locked).frame(width: 80).help(tr("Pin opacity")).onChange(of: model.opacity) { _ in model.changeWindow?() }
-                Slider(value: $model.zoom, in: 0.25...4).disabled(model.locked).frame(width: 70).help(tr("Zoom"))
-                Text("\(model.document.image.width) × \(model.document.image.height)").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button(tr("Text / QR")) { model.recognize() }.disabled(model.recognizing)
-                Button(tr("Copy image")) { model.copy() }.keyboardShortcut(model.selectingOCRText ? nil : KeyboardShortcut("c",modifiers:.command))
-                Menu(tr("Saving options")) {
-                    Button(tr("Copy full-resolution image")){model.copy()}
-                    Button(tr("Copy displayed-size image")){model.copyDisplayedImage()}
-                    Button(tr("Save full-resolution image…")){model.save()}
-                    Button(tr("Save displayed-size image…")){model.save(displayed:true)}
-                    Divider()
-                    Button(tr("Quick save")) {do {try model.quickSave()} catch {model.error=captureFailureMessage(error)}}.keyboardShortcut("s",modifiers:[.command,.shift])
-                    Button(tr("Capture saving and after-actions")){model.showSaveSettings?()}
+            Divider()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { displayControls; Spacer(minLength: 12); exportControls }
+                VStack(spacing: 6) {
+                    HStack { displayControls; Spacer() }
+                    HStack { Spacer(); exportControls }
                 }
-                Button(tr("Save image…")) { model.save() }.keyboardShortcut("s", modifiers: .command)
-            }.padding(10)
+            }
+            .controlSize(.small).padding(.horizontal, 10).padding(.vertical, 6)
+        }
+    }
+    @ViewBuilder private var displayControls: some View {
+        Toggle(tr("Keep on top"), isOn: $model.pinned).onChange(of: model.pinned) { _ in model.changeWindow?() }
+        Slider(value: $model.opacity, in: 0.2...1).disabled(model.locked).frame(width: 80).help(tr("Pin opacity")).accessibilityLabel(tr("Pin opacity")).onChange(of: model.opacity) { _ in model.changeWindow?() }
+        Slider(value: $model.zoom, in: 0.25...4).disabled(model.locked).frame(width: 70).help(tr("Zoom")).accessibilityLabel(tr("Zoom"))
+        Text("\(model.document.image.width) × \(model.document.image.height)").font(.caption).foregroundStyle(.secondary)
+    }
+    @ViewBuilder private var exportControls: some View {
+        Button { model.recognize() } label: {
+            Label(tr("Text / QR"), systemImage: "text.viewfinder").padding(.horizontal, 4).frame(height: 24)
+        }
+        .buttonStyle(CaptureToolbarButtonStyle()).disabled(model.recognizing)
+        Divider().frame(height: 14)
+        Button { model.copy() } label: {
+            Label(tr("Copy image"), systemImage: "doc.on.doc").padding(.horizontal, 4).frame(height: 24)
+        }
+        .buttonStyle(CaptureToolbarButtonStyle()).keyboardShortcut(model.selectingOCRText ? nil : KeyboardShortcut("c",modifiers:.command))
+        Menu {
+            Button(tr("Copy full-resolution image")){model.copy()}
+            Button(tr("Copy displayed-size image")){model.copyDisplayedImage()}
+            Button(tr("Save full-resolution image…")){model.save()}
+            Button(tr("Save displayed-size image…")){model.save(displayed:true)}
+            Divider()
+            Button(tr("Quick save")) {do {try model.quickSave()} catch {model.error=captureFailureMessage(error)}}.keyboardShortcut("s",modifiers:[.command,.shift])
+            Button(tr("Capture saving and after-actions")){model.showSaveSettings?()}
+        } label: { Image(systemName: "ellipsis.circle").frame(width: 24, height: 24) }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help(tr("Saving options")).accessibilityLabel(tr("Saving options"))
+        Button { model.save() } label: { Label(tr("Save image…"), systemImage: "square.and.arrow.down") }
+            .buttonStyle(PillButtonStyle(prominent: true, color: .accentColor))
+            .keyboardShortcut("s", modifiers: .command)
+    }
+}
+
+private struct CaptureEditorToolbar: View {
+    @ObservedObject var model: CaptureEditorModel
+    private let frequent: [CaptureTool] = [.move, .select, .rectangle, .arrow, .pencil, .text, .crop]
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 1) {
+                ForEach(frequent) { tool in
+                    if tool == .rectangle || tool == .crop {
+                        Divider().frame(height: 15).padding(.horizontal, 4)
+                    }
+                    Button { model.chooseTool(tool) } label: {
+                        Image(systemName: tool.symbol).font(.system(size: 14, weight: .medium))
+                            .frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(CaptureToolbarButtonStyle(selected: model.tool == tool))
+                    .help(tr(tool.label)).accessibilityLabel(tr(tool.label))
+                    .accessibilityAddTraits(model.tool == tool ? .isSelected : [])
+                }
+                Menu {
+                    ForEach(CaptureTool.allCases.filter { !frequent.contains($0) }) { tool in
+                        Button { model.chooseTool(tool) } label: {
+                            Label(tr(tool.label), systemImage: model.tool == tool ? "checkmark" : tool.symbol)
+                        }
+                    }
+                } label: {
+                    Image(systemName: frequent.contains(model.tool) ? "ellipsis" : model.tool.symbol)
+                        .foregroundStyle(frequent.contains(model.tool) ? Color.primary : Color.accentColor)
+                        .frame(width: 24, height: 26)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help(tr("More tools")).accessibilityLabel(tr("More tools"))
+                .accessibilityValue(frequent.contains(model.tool) ? "" : tr(model.tool.label))
+            }
+            Divider().frame(height: 18)
+            ColorPicker(tr("Annotation color"), selection: $model.color).labelsHidden().help(tr("Annotation color"))
+            Slider(value: $model.lineWidth, in: 1...12)
+                .frame(width: 58).help(tr("Line width")).accessibilityLabel(tr("Line width"))
+            Spacer(minLength: 2)
+            Button { model.undoAnnotation() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 22, height: 24) }
+                .disabled(!model.document.canUndo).help(tr("Undo")).accessibilityLabel(tr("Undo"))
+            Button { model.redoAnnotation() } label: { Image(systemName: "arrow.uturn.forward").frame(width: 22, height: 24) }
+                .disabled(!model.document.canRedo).help(tr("Redo")).accessibilityLabel(tr("Redo"))
+            Divider().frame(height: 18)
+            Menu {
+                transform(.rotateClockwise, "Rotate clockwise", "rotate.right")
+                transform(.rotateCounterclockwise, "Rotate counterclockwise", "rotate.left")
+                Divider()
+                transform(.flipHorizontal, "Flip horizontally", "arrow.left.and.right.righttriangle.left.righttriangle.right")
+                transform(.flipVertical, "Flip vertically", "arrow.up.and.down.righttriangle.up.righttriangle.down")
+            } label: { Image(systemName: "rotate.right").frame(width: 22, height: 24) }
+            .menuStyle(.borderlessButton).fixedSize()
+            .help(tr("Rotate clockwise") + " / " + tr("Flip horizontally"))
+            .accessibilityLabel(tr("Rotate clockwise") + " / " + tr("Flip horizontally"))
+        }
+        .buttonStyle(.borderless).controlSize(.small).disabled(model.locked)
+        .padding(.horizontal, 10).padding(.vertical, 4)
+    }
+
+    private func transform(_ operation: CaptureImageTransform, _ title: String, _ symbol: String) -> some View {
+        Button {
+            do { try model.transformImage(operation) } catch { model.error = tr(error.localizedDescription) }
+        } label: { Label(tr(title), systemImage: symbol) }
+    }
+}
+
+/// Native selection and rollover colors remain readable on both pin-window appearances.
+struct CaptureToolbarButtonStyle: ButtonStyle {
+    var selected = false
+    func makeBody(configuration: Configuration) -> some View {
+        Face(configuration: configuration, selected: selected)
+    }
+    private struct Face: View {
+        let configuration: ButtonStyleConfiguration
+        let selected: Bool
+        @Environment(\.isEnabled) private var enabled
+        @State private var hovered = false
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(Color(nsColor: enabled ? (selected ? .alternateSelectedControlTextColor : .labelColor) : .disabledControlTextColor))
+                .background {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(selected ? Color(nsColor: .selectedContentBackgroundColor) :
+                              Color.primary.opacity(enabled ? (configuration.isPressed ? 0.18 : hovered ? 0.09 : 0) : 0))
+                }
+                .contentShape(Rectangle())
+                .onHover { hovered = $0 }
         }
     }
 }
@@ -741,7 +834,7 @@ extension CaptureTool {
         switch self {
         case .move: return "hand.draw";case .select:return "cursorarrow"; case .rectangle: return "rectangle"; case .ellipse: return "circle"
         case .line: return "line.diagonal"; case .arrow: return "arrow.up.right"; case .pencil: return "pencil.tip"
-        case .highlight: return "highlighter"; case .redact: return "square.fill"; case .text: return "textformat"
+        case .highlight: return "highlighter"; case .redact: return "square.fill"; case .text: return "textbox"
         case .mosaic:return "square.grid.3x3.fill";case .blur:return "drop.halffull";case .eraser:return "eraser";case .eraserRect:return "eraser.fill";case .spotlight:return "light.beacon.max";case .magnifier:return "plus.magnifyingglass";case .watermark:return "text.badge.checkmark";case .number: return "1.circle"; case .crop: return "crop"
         }
     }

@@ -116,8 +116,8 @@ struct LocalSearchView: View {
                 Image(systemName: "magnifyingglass").font(.system(size: 23, weight: .light)).foregroundStyle(Theme.textSecondary)
                 LocalSearchInput(model: model).frame(height: 42)
                 if model.searching { ProgressView().controlSize(.small).frame(width: 20) }
-                Button { model.showSettings = true } label: { Image(systemName: "slider.horizontal.3") }
-                    .buttonStyle(.plain).help(tr("Search settings")).accessibilityLabel(tr("Search settings"))
+                Button { model.showSettings = true } label: { Image(systemName: "slider.horizontal.3").frame(width: 28, height: 28).contentShape(Rectangle()) }
+                    .buttonStyle(.borderless).help(tr("Search settings")).accessibilityLabel(tr("Search settings"))
             }.padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 14)
             Rectangle().fill(Theme.hairline).frame(height: 1)
             if shortcut.offersCommandSpace {
@@ -133,7 +133,8 @@ struct LocalSearchView: View {
                         Button(tr("Use ⌘Space…")) { model.presentingDialog = true; confirmingSpotlight = true }
                     }
                     Button(tr("Not now")) { if model.enabled {shortcut.dismissCommandSpaceOffer()} }.buttonStyle(.plain).foregroundStyle(Theme.textSecondary)
-                }.padding(.horizontal, 22).padding(.vertical, 10).background(Theme.surface)
+                }.buttonStyle(.borderless).tint(Theme.accent)
+                    .padding(.horizontal, 22).padding(.vertical, 10).background(Theme.surface)
                 if let issue = shortcut.issue {
                     Text(issue).font(Theme.caption).foregroundStyle(Theme.caution).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 22).padding(.bottom, 8).background(Theme.surface)
@@ -165,8 +166,7 @@ struct LocalSearchView: View {
                                     }
                                     Spacer();Text(tr("Enable…")).font(Theme.label).foregroundStyle(Theme.accent)
                                 }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
-                                    .background(model.selection == "feature:"+item.id ? Theme.surfaceActive:Color.clear).clipShape(RoundedRectangle(cornerRadius:8))
-                            }.buttonStyle(.plain).id("feature:"+item.id).accessibilityIdentifier("feature-discovery-"+item.id)
+                            }.buttonStyle(SearchResultButtonStyle(selected: model.selection == "feature:"+item.id)).id("feature:"+item.id).accessibilityIdentifier("feature-discovery-"+item.id)
                         }
                         if model.visibleItems.isEmpty && model.featureChoices.isEmpty && !model.searching {
                             VStack(alignment: .leading, spacing: 10) {
@@ -188,7 +188,8 @@ struct LocalSearchView: View {
                                     Image(nsImage: NSWorkspace.shared.icon(forFile: item.path)).resizable().frame(width: 30, height: 30)
                                     VStack(alignment: .leading, spacing: 3) {
                                         HStack(spacing: 6) {
-                                            Text(item.name).font(Theme.rowTitle).lineLimit(1)
+                                            Text(item.name).font(Theme.rowTitle).lineLimit(1).truncationMode(.middle)
+                                                .help(item.name)
                                             if item.favorite { Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(Theme.caution) }
                                             if let alias = item.alias { Text(alias).font(Theme.caption).foregroundStyle(Theme.accent) }
                                         }
@@ -197,58 +198,53 @@ struct LocalSearchView: View {
                                     Spacer(minLength: 8)
                                     Text(item.kind == .application ? tr("Application") : item.kind == .folder ? tr("Folder") : tr("File")).font(Theme.caption).foregroundStyle(Theme.textTertiary)
                                 }.padding(.horizontal, 12).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(model.selection == item.id ? Theme.surfaceActive : Color.clear).clipShape(RoundedRectangle(cornerRadius: 8))
-                                    .contentShape(Rectangle())
-                            }.buttonStyle(.plain).id(item.id)
+                            }.buttonStyle(SearchResultButtonStyle(selected: model.selection == item.id)).id(item.id)
                                 .accessibilityLabel(item.name + ", " + item.path).accessibilityValue(model.selection == item.id ? tr("Selected") : "")
-                                .contextMenu {
-                                    Button(tr("Open")) { model.select(item.id); model.open(item) }
-                                    Button(tr("Show in Finder")) { model.select(item.id); model.revealSelected() }
-                                    if item.kind != .application { Button(tr("Preview")) { model.select(item.id); model.panel?.previewSelected() } }
-                                    if model.canOpenInPreview(item) {
-                                        Button(tr("Open with Preview")) { model.select(item.id); model.openInPreview() }
-                                    }
-                                    Button(tr("Copy path")) { model.select(item.id); model.copySelectedPath() }
-                                    Divider()
-                                    Button(item.favorite ? tr("Remove favorite") : tr("Add favorite")) { model.favorite(item) }
-                                    Button(tr("Set alias…")) { model.aliasTarget = item }
-                                }
+                                .contextMenu { resultActions(item) }
                         }
                     }.padding(8)
                 }.onChange(of: model.selection) { id in if let id { proxy.scrollTo(id, anchor: .center) } }
             }.frame(maxHeight: .infinity)
             Rectangle().fill(Theme.hairline).frame(height: 1)
             if let selected = model.selected {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 6) {
-                        Text(selected.name).font(Theme.secondary).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 8)
-                        if model.directPath != nil {
-                            Text(tr("Path ready · no indexing needed")).font(Theme.caption).foregroundStyle(Theme.textTertiary)
+                HStack(spacing: 12) {
+                    HStack(spacing: 2) {
+                        Button { model.openSelected() } label: {
+                            SearchActionLabel(title: tr("Open"), symbol: "arrow.up.forward.app", keys: "↩", primary: true)
+                        }
+                        if model.canOpenInPreview {
+                            Divider().frame(height: 12)
+                            Menu {
+                                Button(tr("Open with Preview")) { model.openInPreview() }
+                            } label: { Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).frame(width: 17, height: 24) }
+                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                            .accessibilityLabel(tr("Open with Preview")).help(tr("Open with Preview"))
                         }
                     }
-                    HStack(spacing: 10) {
-                        Menu {
-                            Button(tr("Open")) { model.openSelected() }
-                            if model.canOpenInPreview { Button(tr("Open with Preview")) { model.openInPreview() } }
-                        } label: {
-                            Label(tr("Open") + "  ↩", systemImage: "arrow.up.forward.app")
-                        } primaryAction: { model.openSelected() }
-                        .menuStyle(.borderlessButton).fixedSize().padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(Theme.surfaceActive).clipShape(RoundedRectangle(cornerRadius: 6))
-                        Button { model.revealSelected() } label: { Label(tr("Show in Finder") + "  ⌘↩", systemImage: "folder") }
-                        if selected.kind != .application {
-                            Button { model.panel?.previewSelected() } label: { Label(tr("Preview") + "  ⌘Y", systemImage: "eye") }
+                    .padding(.horizontal, 5).background(Theme.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 6))
+                    Button { model.revealSelected() } label: {
+                        SearchActionLabel(title: tr("Show in Finder"), symbol: "folder", keys: "⌘↩")
+                    }
+                    if selected.kind != .application {
+                        Button { model.panel?.previewSelected() } label: {
+                            SearchActionLabel(title: tr("Preview"), symbol: "eye", keys: "⌘Y")
                         }
-                        Spacer(minLength: 0)
-                    }.buttonStyle(.borderless).font(Theme.secondary)
-                }.padding(.horizontal, 20).padding(.vertical, 14)
+                    }
+                    Spacer(minLength: 0)
+                    Menu { resultActions(selected) } label: {
+                        Image(systemName: "ellipsis.circle").frame(width: 24, height: 24)
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel(tr("More actions")).help(tr("More actions"))
+                }
+                .buttonStyle(.borderless).font(Theme.secondary)
+                .padding(.horizontal, 20).padding(.vertical, 8)
                 Rectangle().fill(Theme.hairline).frame(height: 1)
             }
             HStack(spacing: 8) {
                 if model.directPath != nil {
                     Image(systemName: "internaldrive")
-                    Text(tr("Local path"))
+                    Text(model.selected != nil ? tr("Path ready · no indexing needed") : tr("Local path"))
                 } else if model.indexing { ProgressView().controlSize(.mini); Text(tr("Indexing…")) }
                 else if model.response.limited { Text(tr("More matches; refine search")).foregroundStyle(Theme.caution) }
                 else if !model.response.complete { Text(tr("Some results are unavailable")).foregroundStyle(Theme.caution) }
@@ -256,7 +252,9 @@ struct LocalSearchView: View {
                     Button(tr("Add folders…")) { model.chooseFolder() }.buttonStyle(.plain).foregroundStyle(Theme.accent)
                 } else { Text(tr("Local search")) }
                 Spacer()
-                if model.selected != nil { Text(tr("Right-click for more actions")) }
+                if let selected = model.selected {
+                    Text(selected.name).lineLimit(1).truncationMode(.middle).help(selected.path)
+                }
             }.font(Theme.caption).foregroundStyle(Theme.textTertiary).lineLimit(1).padding(.horizontal, 20).padding(.vertical, 10)
 
         }.foregroundStyle(Theme.textPrimary).background(Theme.canvas)
@@ -272,6 +270,66 @@ struct LocalSearchView: View {
             }
             .sheet(item: $model.aliasTarget) { item in LocalSearchAlias(model: model, item: item) }
     }
+    @ViewBuilder private func resultActions(_ item: SearchItem) -> some View {
+        Button(tr("Open")) { model.select(item.id); model.open(item) }
+        Button(tr("Show in Finder")) { model.select(item.id); model.revealSelected() }
+        if item.kind != .application { Button(tr("Preview")) { model.select(item.id); model.panel?.previewSelected() } }
+        if model.canOpenInPreview(item) {
+            Button(tr("Open with Preview")) { model.select(item.id); model.openInPreview() }
+        }
+        Button(tr("Copy path")) { model.select(item.id); model.copySelectedPath() }
+        Divider()
+        Button(item.favorite ? tr("Remove favorite") : tr("Add favorite")) { model.favorite(item) }
+        Button(tr("Set alias…")) { model.aliasTarget = item }
+    }
+}
+
+private struct SearchResultButtonStyle: ButtonStyle {
+    let selected: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        Row(configuration: configuration, selected: selected)
+    }
+    private struct Row: View {
+        let configuration: ButtonStyleConfiguration
+        let selected: Bool
+        @State private var hovered = false
+
+        var body: some View {
+            configuration.label
+                .background {
+                    RoundedRectangle(cornerRadius: Theme.radiusSmall)
+                        .fill(selected || configuration.isPressed ? Theme.surfaceActive : hovered ? Theme.surfaceRaised : Color.clear)
+                }
+                .overlay(alignment: .leading) {
+                    if selected {
+                        Capsule().fill(Theme.accent).frame(width: 3, height: 22).padding(.leading, 2)
+                    }
+                }
+                .contentShape(RoundedRectangle(cornerRadius: Theme.radiusSmall))
+                .onHover { hovered = $0 }
+                .accessibilityAddTraits(selected ? .isSelected : [])
+        }
+    }
+}
+
+private struct SearchActionLabel: View {
+    let title: String
+    let symbol: String
+    let keys: String
+    var primary = false
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol).foregroundStyle(primary ? Theme.accent : Theme.textSecondary)
+            Text(title).fontWeight(primary ? .semibold : .medium)
+            Text(keys).font(Theme.mono).foregroundStyle(Theme.textSecondary)
+                .padding(.horizontal, 3).accessibilityHidden(true)
+        }
+        .fixedSize().padding(.horizontal, 4).frame(minHeight: 27)
+        .background(hovered ? Theme.surfaceRaised : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+        .contentShape(Rectangle()).onHover { hovered = $0 }
+    }
 }
 
 private struct LocalSearchInput: NSViewRepresentable {
@@ -279,7 +337,7 @@ private struct LocalSearchInput: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
     func makeNSView(context: Context) -> Input {
         let field = Input(); field.isBordered = false; field.drawsBackground = false; field.focusRingType = .none
-        field.font = .systemFont(ofSize: 24, weight: .regular); field.textColor = .white
+        field.font = .systemFont(ofSize: 24, weight: .regular); field.textColor = .labelColor
         field.placeholderString = tr("Search apps and files"); field.delegate = context.coordinator
         field.setAccessibilityLabel(tr("Search apps and files")); field.model = model
         context.coordinator.field = field
@@ -353,61 +411,75 @@ private struct LocalSearchSettings: View {
     @State private var patterns = ""
     @State private var confirmingSpotlight = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack { Text(tr("Search settings")).font(Theme.heading); Spacer(); Button(tr("Done")) { model.showSettings = false } }
-            Text(tr("Search folders")).font(Theme.rowTitle)
+        VStack(spacing: 0) {
+            HStack {
+                Label(tr("Search settings"), systemImage: "slider.horizontal.3").font(Theme.heading)
+                Spacer()
+                Button(tr("Done")) { model.showSettings = false }.keyboardShortcut(.cancelAction)
+            }.padding(.horizontal, 20).padding(.vertical, 14)
+            Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(model.preferences.roots, id: \.self) { root in
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(root).font(Theme.body).textSelection(.enabled)
-                                if let status = model.response.roots.first(where: { $0.path == root }) {
-                                    Text(!status.available ? tr("Folder unavailable") : status.issue != nil ? tr("Some files could not be read") : status.indexedAt == 0 ? tr("Waiting to index") : tr("%@ indexed items", String(status.count)))
-                                        .font(Theme.caption).foregroundStyle(status.issue == nil ? Theme.textTertiary : Theme.caution)
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Label(tr("Search folders"), systemImage: "folder").font(Theme.rowTitle)
+                        Spacer()
+                        Button(tr("Add folders…")) { model.chooseFolder() }
+                        Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                            .help(tr("Refresh index")).accessibilityLabel(tr("Refresh index"))
+                    }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(model.preferences.roots, id: \.self) { root in
+                                HStack(alignment: .top) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(root).font(Theme.body).textSelection(.enabled)
+                                        if let status = model.response.roots.first(where: { $0.path == root }) {
+                                            Text(!status.available ? tr("Folder unavailable") : status.issue != nil ? tr("Some files could not be read") : status.indexedAt == 0 ? tr("Waiting to index") : tr("%@ indexed items", String(status.count)))
+                                                .font(Theme.caption).foregroundStyle(status.issue == nil ? Theme.textTertiary : Theme.caution)
+                                        }
+                                    }
+                                    Spacer()
+                                    Button { model.removeFolder(root) } label: { Image(systemName: "minus.circle") }.buttonStyle(.plain).accessibilityLabel(tr("Remove folder") + " " + root)
                                 }
                             }
-                            Spacer()
-                            Button { model.removeFolder(root) } label: { Image(systemName: "minus.circle") }.buttonStyle(.plain).accessibilityLabel(tr("Remove folder") + " " + root)
+                        }
+                    }.frame(height: min(130, max(56, CGFloat(model.preferences.roots.count) * 60)))
+                    Toggle(tr("Include hidden files"), isOn: $hidden)
+                    Toggle(tr("Respect .gitignore, .ignore and .thermoignore"), isOn: $ignores)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(tr("Excluded names or glob patterns, one per line")).font(Theme.secondary)
+                        TextEditor(text: $patterns).font(Theme.mono).frame(height: 70).scrollContentBackground(.hidden).padding(6).background(Theme.surface).clipShape(RoundedRectangle(cornerRadius: 6))
+                    }
+                    HStack { Spacer(); Button(tr("Apply file settings")) {
+                        var next = model.preferences; next.includeHiddenFiles = hidden; next.respectIgnoreFiles = ignores
+                        next.excludedPatterns = patterns.components(separatedBy: .newlines).filter { !$0.isEmpty }; model.configure(next)
+                    } }
+                    Divider()
+                    Toggle(isOn: Binding(get:{asciiInput},set:{if model.enabled{asciiInput=$0}})) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tr("Switch to English input while searching"))
+                            Text(tr("Letters such as xtsz go straight to search instead of the input method. The previous input method comes back when search closes.")).font(Theme.caption).foregroundStyle(Theme.textSecondary)
                         }
                     }
-                }
-            }.frame(height: min(130, max(56, CGFloat(model.preferences.roots.count) * 60)))
-            HStack { Button(tr("Add folders…")) { model.chooseFolder() }; Button(tr("Refresh index")) { model.refresh() }; Spacer() }
-            Toggle(tr("Include hidden files"), isOn: $hidden)
-            Toggle(tr("Respect .gitignore, .ignore and .thermoignore"), isOn: $ignores)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(tr("Excluded names or glob patterns, one per line")).font(Theme.secondary)
-                TextEditor(text: $patterns).font(Theme.mono).frame(height: 70).scrollContentBackground(.hidden).padding(6).background(Theme.surface).clipShape(RoundedRectangle(cornerRadius: 6))
+                    HStack { Text(tr("Global search shortcut")).font(Theme.rowTitle); Spacer(); SearchShortcutRecorder(model:shortcut,available:{model.enabled}).frame(width: 220, height: 28); Button(tr("Remove")) { if model.enabled {shortcut.apply(nil)} } }
+                    if let issue = shortcut.issue { Text(issue).font(Theme.caption).foregroundStyle(Theme.caution) }
+                    if shortcut.spotlightReleased || shortcut.binding?.sameGesture(LocalSearchShortcut.commandSpace) != true { HStack {
+                        if let holder = shortcut.commandSpaceHolder, !shortcut.spotlightReleased {
+                            Text(LocalSearchShortcut.heldMessage(holder)).font(Theme.caption).foregroundStyle(Theme.textSecondary)
+                            Spacer()
+                            Button(tr("Open %@", holder.name)) { if model.enabled {NSWorkspace.shared.open(holder.app)} }
+                        } else {
+                            Text(shortcut.spotlightReleased ? tr("Spotlight's ⌘Space is turned off so Thermo search can use it.") : tr("⌘Space is Spotlight's shortcut. Thermo can turn it off and use it for search."))
+                                .font(Theme.caption).foregroundStyle(Theme.textSecondary)
+                            Spacer()
+                            if shortcut.spotlightReleased { Button(tr("Give ⌘Space back to Spotlight")) { if model.enabled {shortcut.giveBackToSpotlight()} } }
+                            else { Button(tr("Use ⌘Space…")) { confirmingSpotlight = true } }
+                        }
+                    } }
+                    HStack { Text(tr("History, aliases and file names stay on this Mac.")).font(Theme.caption).foregroundStyle(Theme.textSecondary); Spacer(); Button(tr("Clear search history")) { model.clearHistory() } }
+                }.padding(20)
             }
-            HStack { Spacer(); Button(tr("Apply file settings")) {
-                var next = model.preferences; next.includeHiddenFiles = hidden; next.respectIgnoreFiles = ignores
-                next.excludedPatterns = patterns.components(separatedBy: .newlines).filter { !$0.isEmpty }; model.configure(next)
-            } }
-            Divider()
-            Toggle(isOn: Binding(get:{asciiInput},set:{if model.enabled{asciiInput=$0}})) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(tr("Switch to English input while searching"))
-                    Text(tr("Letters such as xtsz go straight to search instead of the input method. The previous input method comes back when search closes.")).font(Theme.caption).foregroundStyle(Theme.textSecondary)
-                }
-            }
-            HStack { Text(tr("Global search shortcut")).font(Theme.rowTitle); Spacer(); SearchShortcutRecorder(model:shortcut,available:{model.enabled}).frame(width: 220, height: 28); Button(tr("Remove")) { if model.enabled {shortcut.apply(nil)} } }
-            if let issue = shortcut.issue { Text(issue).font(Theme.caption).foregroundStyle(Theme.caution) }
-            if shortcut.spotlightReleased || shortcut.binding?.sameGesture(LocalSearchShortcut.commandSpace) != true { HStack {
-                if let holder = shortcut.commandSpaceHolder, !shortcut.spotlightReleased {
-                    Text(LocalSearchShortcut.heldMessage(holder)).font(Theme.caption).foregroundStyle(Theme.textSecondary)
-                    Spacer()
-                    Button(tr("Open %@", holder.name)) { if model.enabled {NSWorkspace.shared.open(holder.app)} }
-                } else {
-                    Text(shortcut.spotlightReleased ? tr("Spotlight's ⌘Space is turned off so Thermo search can use it.") : tr("⌘Space is Spotlight's shortcut. Thermo can turn it off and use it for search."))
-                        .font(Theme.caption).foregroundStyle(Theme.textSecondary)
-                    Spacer()
-                    if shortcut.spotlightReleased { Button(tr("Give ⌘Space back to Spotlight")) { if model.enabled {shortcut.giveBackToSpotlight()} } }
-                    else { Button(tr("Use ⌘Space…")) { confirmingSpotlight = true } }
-                }
-            } }
-            HStack { Text(tr("History, aliases and file names stay on this Mac.")).font(Theme.caption).foregroundStyle(Theme.textSecondary); Spacer(); Button(tr("Clear search history")) { model.clearHistory() } }
-        }.padding(24).frame(width: 610).foregroundStyle(Theme.textPrimary).background(Theme.canvas)
+        }.frame(width: 590, height: 440).foregroundStyle(Theme.textPrimary).background(Theme.canvas)
             .alert(tr("Use ⌘Space for Thermo search?"), isPresented: $confirmingSpotlight) {
                 Button(tr("Cancel"), role: .cancel) {}
                 Button(tr("Use ⌘Space")) { if model.enabled {shortcut.takeOverSpotlight()} }

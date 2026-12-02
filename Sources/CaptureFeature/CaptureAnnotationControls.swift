@@ -35,7 +35,9 @@ struct CaptureAnnotationControls:View {
                 if tool == .watermark { Text(tr("Watermark angle"));Slider(value:$model.annotationOptions.angle,in:-90...90).frame(width:100) }
                 Spacer()
                 if !model.selectedAnnotations.isEmpty { Button(tr("Delete selected annotations")) { model.deleteSelected() }.disabled(model.locked) }
-                Button(tr("Clear annotations")) { model.document.clearAnnotations();model.selectedAnnotation=nil }.disabled(model.locked || model.document.annotations.isEmpty)
+                if !model.document.annotations.isEmpty {
+                    Button(tr("Clear annotations")) { model.document.clearAnnotations();model.selectedAnnotation=nil }.disabled(model.locked)
+                }
             }
             if [.line,.arrow,.number].contains(tool) {CaptureAnnotationStyleControls(model:model,tool:tool)}
             if model.tool == .line,model.connectedLine {

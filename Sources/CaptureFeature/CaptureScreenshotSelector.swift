@@ -168,12 +168,29 @@ private final class SelectorToolbar: NSView {
     init() {
         super.init(frame: .zero)
         wantsLayer = true; layer?.cornerRadius = 8
-        layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.95).cgColor
+        layer?.borderWidth = 1
+        refreshColors()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
     override var isFlipped: Bool { true }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshColors()
+    }
+    private func refreshColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.97).cgColor
+            layer?.borderColor = NSColor.separatorColor.cgColor
+        }
+    }
     func fit(maxWidth: CGFloat) -> CGSize {
-        let layout = CaptureSelectionGeometry.toolbarLayout(groups.map { $0.map(\.fittingSize) }, maxWidth: maxWidth)
+        let sizes = groups.map { group in
+            group.map { view in
+                let size = view.fittingSize
+                return CGSize(width: max(26, size.width), height: max(25, size.height))
+            }
+        }
+        let layout = CaptureSelectionGeometry.toolbarLayout(sizes, maxWidth: maxWidth, spacing: 5, padding: 7)
         for (views, frames) in zip(groups, layout.frames) { for (view, frame) in zip(views, frames) { view.frame = frame } }
         return layout.size
     }
@@ -283,7 +300,7 @@ private final class SelectorView: NSView, NSTextFieldDelegate {
     private static let textPointSize: CGFloat = 18
     static let markTools: [(CaptureTool, String, String, String)] = [
         (.rectangle, "rectangle", "Rectangle", "r"), (.arrow, "arrow.up.right", "Arrow", "a"),
-        (.text, "textformat", "Text", "t"), (.mosaic, "checkerboard.rectangle", "Mosaic", "m"),
+        (.text, "textbox", "Text", "t"), (.mosaic, "checkerboard.rectangle", "Mosaic", "m"),
         (.number, "1.circle", "Sequence number", "n")]
 
     init(frame:NSRect,frozen:CaptureScreenshotSelector.Frozen,purpose:CaptureScreenshotSelector.Purpose,work:FeatureTasks) {
@@ -293,11 +310,15 @@ private final class SelectorView: NSView, NSTextFieldDelegate {
         setAccessibilityLabel(tr("Select a screenshot region") + " · " + frozen.screen.localizedName)
         func iconButton(_ symbol: String, _ title: String, _ key: String, _ action: Selector) -> NSButton {
             let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tr(title)) ?? NSImage(), target: self, action: action)
-            button.bezelStyle = .texturedRounded; button.toolTip = tr(title) + " (" + key + ")"
+            button.bezelStyle = .texturedRounded
+            button.showsBorderOnlyWhileMouseInside = true
+            button.toolTip = tr(title) + " (" + key + ")"
             return button
         }
         func textButton(_ title: String, _ action: Selector) -> NSButton {
-            let button = NSButton(title: title, target: self, action: action); button.bezelStyle = .rounded
+            let button = NSButton(title: title, target: self, action: action)
+            button.bezelStyle = .rounded
+            button.showsBorderOnlyWhileMouseInside = true
             return button
         }
         var tools: [NSView] = [], outputs: [NSView] = [textButton(tr("Cancel"), #selector(cancelSelection))]
@@ -313,15 +334,21 @@ private final class SelectorView: NSView, NSTextFieldDelegate {
             let ocr = NSButton(title: tr("Recognize text"), image: NSImage(systemSymbolName: "text.viewfinder", accessibilityDescription: nil) ?? NSImage(),
                                target: self, action: #selector(recognizeSelection))
             ocr.bezelStyle = .texturedRounded; ocr.imagePosition = .imageLeading
+            ocr.showsBorderOnlyWhileMouseInside = true
             undoButton = undo; redoButton = redo; tools += [undo, redo, ocr]
             let steps = CaptureSelectionOutput.primary(confirm: confirm).steps
             // No key equivalent: Return must stay with a text field while typing.
             let primary = textButton(steps == [.copyImage] ? tr("Copy image") : tr("Done"), #selector(confirmSelection))
+            primary.showsBorderOnlyWhileMouseInside = false
             primary.bezelColor = .controlAccentColor; primary.toolTip = "↩"
+            primary.image = NSImage(systemSymbolName: steps == [.copyImage] ? "doc.on.doc" : "checkmark", accessibilityDescription: nil)
+            primary.imagePosition = .imageLeading
             let save = textButton(tr("Save"), #selector(saveSelection)); save.toolTip = "⌘S"
             outputs += [textButton(tr("Pin to desktop"), #selector(pinSelection)), save, primary]
         case .region(let title):
-            outputs.append(textButton(title, #selector(confirmSelection)))
+            let confirm = textButton(title, #selector(confirmSelection))
+            confirm.showsBorderOnlyWhileMouseInside = false
+            outputs.append(confirm)
         }
         toolbar.groups = [tools, outputs]
         updateHistoryButtons()
@@ -345,7 +372,12 @@ private final class SelectorView: NSView, NSTextFieldDelegate {
 
     private func setTool(_ next: CaptureTool?) {
         tool = next
-        for (key, button) in toolButtons { button.state = key == next ? .on : .off }
+        for (key, button) in toolButtons {
+            let selected = key == next
+            button.state = selected ? .on : .off
+            button.showsBorderOnlyWhileMouseInside = !selected
+            button.bezelColor = selected ? .controlAccentColor : nil
+        }
         needsDisplay = true
     }
     @objc private func pickTool(_ sender: NSButton) {

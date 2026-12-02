@@ -20,7 +20,16 @@ struct CaptureImageColorProbeControls:View {
         VStack(alignment:.leading,spacing:2) {
             ScrollView(.horizontal,showsIndicators:false) {HStack {
             Toggle(tr("Pick image color"),isOn:$model.pickingImageColor)
-            Picker(tr("Pixel color format"),selection:$model.pixelColorFormat) {ForEach(CapturePinColor.Format.allCases,id:\.self){Text($0.rawValue).tag($0)}}.frame(width:140)
+                .help(tr("Hover or click to sample. C copies; Shift changes format; Option temporarily picks; Esc exits."))
+            Divider().frame(height: 14)
+            Text(tr("Pixel color format")).font(.caption).foregroundStyle(.secondary)
+            Menu {
+                Picker(tr("Pixel color format"), selection: $model.pixelColorFormat) {
+                    ForEach(CapturePinColor.Format.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.inline).labelsHidden()
+            } label: { Text(model.pixelColorFormat.rawValue).font(.system(.caption, design: .monospaced)) }
+            .menuStyle(.borderlessButton).fixedSize().help(tr("Pixel color format"))
+            .accessibilityLabel(tr("Pixel color format")).accessibilityValue(model.pixelColorFormat.rawValue)
             if let pixel=model.pickedImagePixel {
                 RoundedRectangle(cornerRadius:3).fill(Color(nsColor:pixel.color.nsColor)).frame(width:22,height:20).overlay(RoundedRectangle(cornerRadius:3).stroke(.secondary))
                 Text("x:\(pixel.x), y:\(pixel.y)").monospacedDigit().font(.caption)
@@ -28,7 +37,10 @@ struct CaptureImageColorProbeControls:View {
                 Button(tr("Copy pixel color")){model.copyPixelColor()}
             }
             }}.frame(height:28)
-            Text(tr("Hover or click to sample. C copies; Shift changes format; Option temporarily picks; Esc exits.")).font(.caption).foregroundStyle(.secondary)
+            if model.pickingImageColor || model.pickedImagePixel != nil {
+                Text(tr("Hover or click to sample. C copies; Shift changes format; Option temporarily picks; Esc exits."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }.padding(.horizontal,10).padding(.vertical,4)
     }
 }

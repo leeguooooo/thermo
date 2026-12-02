@@ -11,7 +11,7 @@ struct CaptureSaveSettingsView:View {
     var preview: String { (try? CaptureSaveNaming.relativePath(template:draft.quick.template,width:1920,height:1080,format:draft.quick.format)) ?? tr("Invalid filename template") }
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
-            Text(tr("Capture saving and after-actions")).font(.title2.bold())
+            Label(tr("Capture saving and after-actions"), systemImage: "square.and.arrow.down").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
             if let message=error ?? model.issue { Text(message).foregroundStyle(.red).textSelection(.enabled) }
             ScrollView {
                 VStack(alignment:.leading,spacing:14) {
@@ -23,7 +23,13 @@ struct CaptureSaveSettingsView:View {
                     }
                     HStack { Text(tr("JPEG quality"));Slider(value:$draft.quality,in:0...1);Text("\(Int(draft.quality*100))%").monospacedDigit() }
                     Text(tr("Supported filename variables: $yyyy$, $MM$, $dd$, $HH$, $mm$, $ss$, $SSS$, $yyyy-MM-dd_HH-mm-ss-SSS$, %width%, %height%, %uuid%, %os%. Use / for subfolders; the selected format sets the extension.")).font(.caption).foregroundStyle(.secondary)
-                    Text(tr("Quick-save filename preview")+": "+preview).font(.caption).textSelection(.enabled)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(tr("Quick-save filename preview")).font(.caption).foregroundStyle(.secondary)
+                        Text(verbatim: preview).font(.system(.body, design: .monospaced))
+                            .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
                     // 脚本、动作链和自动保存是低频配置，默认收起，基础设置只留保存位置。
                     DisclosureGroup(tr("Advanced")) {
                         VStack(alignment:.leading,spacing:14) {
@@ -51,12 +57,15 @@ struct CaptureSaveSettingsView:View {
                     if !model.saved.isEmpty { Text(tr("Last saved files")+":\n"+model.saved.map(\.path).joined(separator:"\n")).font(.caption).textSelection(.enabled) }
                 }.padding(4)
             }
+            Divider()
             HStack {
-                Button(tr("Import capture saving settings…")) { importSettings() }
-                Button(tr("Export saved capture saving settings…")) { exportSettings() }
+                Menu {
+                    Button { importSettings() } label: { Label(tr("Import capture saving settings…"), systemImage: "square.and.arrow.down") }
+                    Button { exportSettings() } label: { Label(tr("Export saved capture saving settings…"), systemImage: "square.and.arrow.up") }
+                } label: { Label(tr("More actions"), systemImage: "ellipsis.circle") }.fixedSize()
                 Spacer()
                 Button(tr("Discard saving changes")) { draft=model.settings;error=nil }
-                Button(tr("Apply saving settings")) { if model.apply(draft) {error=nil} }.disabled(model.running)
+                Button(tr("Apply saving settings")) { if model.apply(draft) {error=nil} }.buttonStyle(.borderedProminent).disabled(model.running)
             }
         }.padding(16).frame(minWidth:760,minHeight:650).onAppear{draft=model.settings}
     }
@@ -82,7 +91,7 @@ private struct CaptureDestinationEditor:View {
     @State private var error:String?
     var body:some View {
         VStack(alignment:.leading,spacing:8) {
-            HStack { Text(destination.directory.isEmpty ? tr("No folder selected") : destination.directory).lineLimit(2).textSelection(.enabled);Spacer();Button(tr("Choose save folder…")){choose()} }
+            HStack { Label(destination.directory.isEmpty ? tr("No folder selected") : destination.directory, systemImage: "folder").lineLimit(2).truncationMode(.middle).textSelection(.enabled);Spacer();Button(tr("Choose save folder…")){choose()} }
             HStack { Text(tr("Filename template"));TextField(tr("Filename template"),text:$destination.template) }
             Picker(tr("Image format"),selection:$destination.format) {ForEach(CaptureSaveFormat.allCases,id:\.self){Text($0.rawValue.uppercased()).tag($0)}}.pickerStyle(.segmented)
             if let error {Text(error).foregroundStyle(.red)}

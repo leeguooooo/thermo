@@ -32,17 +32,29 @@ struct CaptureImageAdjustmentControls:View {
         do {try model.setImageAdjustments(next);model.error=nil} catch {model.error=captureFailureMessage(error)}
     }
     var body:some View {
-        HStack {
+        HStack(spacing: 6) {
             Toggle(tr("Grayscale image"),isOn:Binding(get:{model.document.imageAdjustments.grayscale},set:{value in var next=model.document.imageAdjustments;next.grayscale=value;commit(next)}))
             Toggle(tr("Invert image colors"),isOn:Binding(get:{model.document.imageAdjustments.inverted},set:{value in var next=model.document.imageAdjustments;next.inverted=value;commit(next)}))
+            Divider().frame(height: 14)
             Text(tr("Image brightness"))
-            Button {apply(.brightnessDown)} label:{Image(systemName:"minus")}.accessibilityLabel(tr("Decrease image brightness"))
-                .disabled(model.document.imageAdjustments.brightness<=0)
-            Text("\(Int((model.document.imageAdjustments.brightness*100).rounded()))%").monospacedDigit().frame(width:48)
-            Button {apply(.brightnessUp)} label:{Image(systemName:"plus")}.accessibilityLabel(tr("Increase image brightness"))
-                .disabled(model.document.imageAdjustments.brightness>=2)
-            Button(tr("Reset color adjustments")){apply(.resetImageAdjustments)}.disabled(model.document.imageAdjustments.isDefault)
+            HStack(spacing: 1) {
+                Button { apply(.brightnessDown) } label: { Image(systemName:"minus").frame(width: 22, height: 20) }
+                    .accessibilityLabel(tr("Decrease image brightness")).help(tr("Decrease image brightness"))
+                    .disabled(model.document.imageAdjustments.brightness <= 0)
+                Text("\(Int((model.document.imageAdjustments.brightness * 100).rounded()))%")
+                    .monospacedDigit().frame(minWidth: 32)
+                Button { apply(.brightnessUp) } label: { Image(systemName:"plus").frame(width: 22, height: 20) }
+                    .accessibilityLabel(tr("Increase image brightness")).help(tr("Increase image brightness"))
+                    .disabled(model.document.imageAdjustments.brightness >= 2)
+            }
+            .buttonStyle(CaptureToolbarButtonStyle())
+            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 5))
+            if !model.document.imageAdjustments.isDefault {
+                Button { apply(.resetImageAdjustments) } label: { Image(systemName: "arrow.counterclockwise").frame(width: 22, height: 20) }
+                    .buttonStyle(CaptureToolbarButtonStyle())
+                    .help(tr("Reset color adjustments")).accessibilityLabel(tr("Reset color adjustments"))
+            }
             Spacer()
-        }.font(.caption).padding(.horizontal,10).padding(.vertical,4)
+        }.font(.caption).controlSize(.small).padding(.horizontal,10).padding(.vertical,4)
     }
 }
