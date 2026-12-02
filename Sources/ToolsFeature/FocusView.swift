@@ -81,41 +81,77 @@ struct FocusPanel: View {
         FocusIntegerRow(label: label, unit: { tr("%1$@ min", $0) }, value: value, range: FocusSettings.minuteRange)
     }
 
+    private var mainAction: FocusAction {
+        switch model.phase {
+        case .idle, .breakFinished: return .startFocus
+        case .focus: return .stopFocus
+        case .postponed: return .breakNow
+        case .rest: return .endBreakAndFocus
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label(tr("Focus timer"), systemImage: "timer").font(Theme.heading)
-            Text(tr("Breaks cover every display with its desktop picture. You can end a break at any time; this does not lock your Mac."))
-                .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Group {
-                if let end = model.ends {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Text(model.phase.title + " · " + FocusTimerModel.countdownText(max(0, end.timeIntervalSince(context.date))))
+        ToolSheet(title: tr("Focus timer"), symbol: "timer",
+                  summary: tr("Breaks cover every display with its desktop picture. You can end a break at any time; this does not lock your Mac."), width: 540) {
+            ToolGroup {
+                Group {
+                    if let end = model.ends {
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            Text(model.phase.title + " · " + FocusTimerModel.countdownText(max(0, end.timeIntervalSince(context.date))))
+                        }
+                    } else {
+                        Text(model.phase.title)
                     }
-                } else {
-                    Text(model.phase.title)
+                }
+                .font(model.ends == nil ? Theme.heading : Theme.figure(.metric)).monospacedDigit()
+                .foregroundStyle(model.phase.isActive ? Theme.good : Theme.textSecondary)
+                Divider()
+                Grid(alignment: .leading, horizontalSpacing: Theme.Space.xl, verticalSpacing: Theme.Space.s) {
+                    minutes(tr("Focus length"), $focus)
+                    minutes(tr("Short break length"), $shortBreak)
+                    minutes(tr("Long break length"), $longBreak)
+                    FocusIntegerRow(label: tr("Long break after"), unit: { tr("%1$@ short breaks", $0) }, value: $every, range: FocusSettings.longBreakEveryRange)
+                }
+                Text(tr("New lengths apply from the next focus or break."))
+                    .font(Theme.caption).foregroundStyle(.secondary)
+            }
+            ToolGroup {
+                Toggle(isOn: $progressIcon) {
+                    Text(tr("Show progress icon in the menu bar")).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Toggle(isOn: $startOnLaunch) {
+                    Text(tr("Start focus when Thermo opens")).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Toggle(isOn: $autoStartFocus) {
+                    Text(tr("Start focus automatically when a break ends")).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .font(Theme.rowTitle.weight(.semibold)).monospacedDigit()
-            .foregroundStyle(model.phase.isActive ? Theme.good : Theme.textSecondary)
-            Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: Theme.Space.s) {
-                minutes(tr("Focus length"), $focus)
-                minutes(tr("Short break length"), $shortBreak)
-                minutes(tr("Long break length"), $longBreak)
-                FocusIntegerRow(label: tr("Long break after"), unit: { tr("%1$@ short breaks", $0) }, value: $every, range: FocusSettings.longBreakEveryRange)
-            }
-            Toggle(tr("Show progress icon in the menu bar"), isOn: $progressIcon)
-            Toggle(tr("Start focus when Thermo opens"), isOn: $startOnLaunch)
-            Toggle(tr("Start focus automatically when a break ends"), isOn: $autoStartFocus)
-            Text(tr("New lengths apply from the next focus or break."))
-                .font(Theme.caption).foregroundStyle(Theme.textTertiary)
-            HStack {
-                ForEach(FocusAction.available(in: model.phase), id: \.self) { action in
-                    Button(action.title) { action.run(model) }
+            .toggleStyle(.switch).controlSize(.small)
+        } actions: {
+            let otherActions = FocusAction.available(in: model.phase).filter { $0 != mainAction }
+            if otherActions.count == 1, let action = otherActions.first {
+                Button(action == .dismissBreak ? tr("Stop break") : action.title) { action.run(model) }
+                    .buttonStyle(.borderless)
+            } else if !otherActions.isEmpty {
+                Menu {
+                    ForEach(otherActions, id: \.self) { action in
+                        Button(action.title) { action.run(model) }
+                    }
+                } label: {
+                    if otherActions.contains(.shortBreak) {
+                        Label(tr("Start break now"), systemImage: "cup.and.saucer")
+                    } else {
+                        Label(tr("Options…"), systemImage: "ellipsis.circle")
+                    }
                 }
-                Spacer()
-                Button(tr("Close")) { dismiss() }
+                .menuStyle(.borderlessButton).fixedSize()
             }
-        }.padding(24).frame(width: 550)
+            Spacer(minLength: Theme.Space.s)
+            Button(tr("Close")) { dismiss() }.buttonStyle(.borderless).keyboardShortcut(.cancelAction)
+            Button { mainAction.run(model) } label: {
+                Label(mainAction.title, systemImage: mainAction == .stopFocus ? "stop.fill" : "play.fill")
+            }
+            .buttonStyle(PillButtonStyle(prominent: true))
+        }
     }
 }

@@ -173,41 +173,55 @@ struct IdleAwakePanel: View {
         }
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label(tr("Keep awake"), systemImage: "cup.and.saucer").font(Theme.heading)
-            Text(tr("Prevents idle sleep. Lid-close and manual sleep follow macOS rules. Closing this panel keeps the session running; quitting Thermo ends it."))
-                .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
-            Text(status).font(Theme.rowTitle.weight(.semibold)).foregroundStyle(model.state.phase == .active ? Theme.good : model.state.phase == .idle ? Theme.textSecondary : Theme.caution)
-            if !model.state.requested, !model.state.power.allowsStart {
-                Text(tr("Idle awake needs known power status and more than 20% battery, or external power.")).font(Theme.secondary).foregroundStyle(Theme.caution)
+        ToolSheet(title: tr("Keep awake"), symbol: "cup.and.saucer",
+                  summary: tr("Prevents idle sleep. Lid-close and manual sleep follow macOS rules. Closing this panel keeps the session running; quitting Thermo ends it.")) {
+            ToolGroup {
+                Label(status, systemImage: model.state.phase == .active ? "sun.max.fill" : "moon")
+                    .font(Theme.heading)
+                    .foregroundStyle(model.state.phase == .active ? Theme.good : Theme.textPrimary)
+                if !model.state.requested, !model.state.power.allowsStart {
+                    Text(tr("Idle awake needs known power status and more than 20% battery, or external power.")).font(Theme.secondary).foregroundStyle(Theme.caution)
+                }
+                if let end = model.state.expiresAt {
+                    Text(tr("Ends at %1$@", end.text(date: .omitted, time: .standard))).monospacedDigit()
+                }
+                if model.state.phase == .idle, let reason = model.state.lastEndReason {
+                    Text(tr(reason == "expired" ? "The timer ended this session." : ["requestLost", "renewFailed"].contains(reason) ? "macOS ended this awake session. Start a new session if needed." : "This session has ended.")).font(Theme.caption).foregroundStyle(Theme.textTertiary)
+                }
+                if model.state.requested { Text(tr("The timer continues while paused.")).font(Theme.caption).foregroundStyle(Theme.textTertiary) }
+                if let issue = model.issue ?? model.state.issue { Text(tr(issue)).font(Theme.secondary).foregroundStyle(Theme.caution).textSelection(.enabled) }
             }
-            if let end = model.state.expiresAt {
-                Text(tr("Ends at %1$@", end.text(date: .omitted, time: .standard))).monospacedDigit()
-            }
-            if model.state.phase == .idle, let reason = model.state.lastEndReason {
-                Text(tr(reason == "expired" ? "The timer ended this session." : ["requestLost", "renewFailed"].contains(reason) ? "macOS ended this awake session. Start a new session if needed." : "This session has ended.")).font(Theme.caption).foregroundStyle(Theme.textTertiary)
-            }
-            if model.state.requested { Text(tr("The timer continues while paused.")).font(Theme.caption).foregroundStyle(Theme.textTertiary) }
-            if let issue = model.issue ?? model.state.issue { Text(tr(issue)).font(Theme.secondary).foregroundStyle(Theme.caution).textSelection(.enabled) }
             if !model.state.requested {
-              Picker(tr("Awake mode"), selection: $mode) {
-                ForEach(IdleAwakeMode.allCases, id: \.self) { Text(modeLabel($0)).tag($0) }
-              }
-              Picker(tr("Duration"), selection: $seconds) {
-                ForEach([900, 1800, 3600, 7200, 14400, 28800], id: \.self) { Text(trCount($0 / 60, "%1$@ minute", "%1$@ minutes")).tag($0) }
-                Text(tr("Until I stop it")).tag(0)
-              }
-            } else if let selected = model.state.mode { Text(modeLabel(selected)) }
+                ToolGroup {
+                    Picker(tr("Awake mode"), selection: $mode) {
+                        ForEach(IdleAwakeMode.allCases, id: \.self) { Text(modeLabel($0)).tag($0) }
+                    }
+                    Picker(tr("Duration"), selection: $seconds) {
+                        ForEach([900, 1800, 3600, 7200, 14400, 28800], id: \.self) {
+                            Text(trCount($0 / 60, "%1$@ minute", "%1$@ minutes")).tag($0)
+                        }
+                        Text(tr("Until I stop it")).tag(0)
+                    }
+                }
+            } else if let selected = model.state.mode {
+                Text(modeLabel(selected))
+            }
             Text(tr("At 20% battery or below, Thermo pauses until power is connected. Other apps may still keep this Mac awake."))
                 .font(Theme.caption).foregroundStyle(Theme.textTertiary)
-            HStack {
-                Button(tr("Refresh")) { model.refresh() }
-                Spacer()
-                Button(tr("Start keeping awake")) { model.start(mode: mode, seconds: seconds == 0 ? nil : Double(seconds)) }.disabled(!model.canStart)
-                Button(tr("Stop keeping awake")) { model.stop() }.disabled(!model.canStop)
-                Button(tr("Close")) { dismiss() }
+        } actions: {
+            ToolRefreshButton(action: model.refresh)
+            Spacer()
+            Button(tr("Close")) { dismiss() }.buttonStyle(.borderless).keyboardShortcut(.cancelAction)
+            if model.canStop {
+                Button(action: model.stop) { Label(tr("Stop keeping awake"), systemImage: "stop.fill") }
+                    .buttonStyle(PillButtonStyle())
+            } else {
+                Button { model.start(mode: mode, seconds: seconds == 0 ? nil : Double(seconds)) } label: {
+                    Label(tr("Start keeping awake"), systemImage: "play.fill")
+                }
+                    .buttonStyle(PillButtonStyle(prominent: true)).disabled(!model.canStart)
             }
-        }.padding(24).frame(width: 550)
+        }
             .onAppear { model.open() }.onDisappear { model.close() }
     }
 }

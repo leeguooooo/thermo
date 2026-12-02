@@ -216,9 +216,12 @@ struct BatteryCareBackend: Sendable {
 }
 
 struct BatteryCareButton: View {
+    @ObservedObject private var model = BatteryCareModel.shared
     var body: some View {
         Button { ToolsHost.showPanel(.batteryCare) } label: {
-            FeatureRow(title: tr("Battery charging protection"), symbol: "battery.75")
+            FeatureRow(title: tr("Battery charging protection"), symbol: "battery.75",
+                       status: model.state?.ownedByCaller == true ? tr("On") : nil,
+                       statusColor: Theme.good, active: model.state?.ownedByCaller == true)
         }
         .buttonStyle(.plain)
     }
@@ -232,41 +235,52 @@ struct BatteryCarePanel: View {
         if let url = URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension") { NSWorkspace.shared.open(url) }
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label(tr("Battery charging protection"), systemImage: "battery.75").font(Theme.heading)
-            Text(tr("Pause charging at 80% and allow it again below 75%. The Mac can continue using external power.")).font(Theme.secondary).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
-            if let state = model.state {
-                if let support = supportText(state.support ?? .unknown) { Text(support).font(Theme.secondary).foregroundStyle(Theme.textSecondary) }
-                if state.support == nil { Button(tr("Set up or update Thermo's helper"), action: configureHelper) }
-                Text(status(state)).font(Theme.rowTitle.weight(.semibold))
-                if let reason = state.lastFullChargeEndReason { Text(endedText(reason)).font(Theme.caption).foregroundStyle(Theme.textTertiary).fixedSize(horizontal: false, vertical: true) }
-                if let percent = state.percent { Text(tr("Observed battery: %1$@%%", String(format: "%.0f", percent))).monospacedDigit() }
-                if state.support == .smc || model.needsQuitRecovery { Text(tr(gateText(state))).font(Theme.caption).foregroundStyle(Theme.textTertiary) }
-                if model.anotherOwner { Text(tr("Another Thermo process owns this charging policy.")).font(Theme.caption).foregroundStyle(Theme.caution) }
-                if model.lostSessionConnection { Text(tr("The charging connection was lost. Recovery still needs confirmation.")).font(Theme.caption).foregroundStyle(Theme.caution) }
-                if let error = state.error { Text(tr(error)).font(Theme.caption).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true) }
-            } else {
-                Text(tr("Charging control has not been verified.")).foregroundStyle(Theme.caution)
-                if let support = model.probe?.support, support != .smc, support != .unknown {
-                    if let detail = supportText(support) { Text(detail).font(Theme.secondary).foregroundStyle(Theme.textSecondary) }
-                } else { Button(tr("Set up or update Thermo's helper"), action: configureHelper) }
+        ToolSheet(title: tr("Battery charging protection"), symbol: "battery.75",
+                  summary: tr("Pause charging at 80% and allow it again below 75%. The Mac can continue using external power."), width: 560) {
+            ToolGroup {
+                if let state = model.state {
+                    if let support = supportText(state.support ?? .unknown) { Text(support).font(Theme.secondary).foregroundStyle(Theme.textSecondary) }
+                    if state.support == nil { Button(tr("Set up or update Thermo's helper"), action: configureHelper) }
+                    Text(status(state)).font(Theme.rowTitle.weight(.semibold))
+                    if let reason = state.lastFullChargeEndReason { Text(endedText(reason)).font(Theme.caption).foregroundStyle(Theme.textTertiary).fixedSize(horizontal: false, vertical: true) }
+                    if let percent = state.percent { Text(tr("Observed battery: %1$@%%", String(format: "%.0f", percent))).monospacedDigit() }
+                    if state.support == .smc || model.needsQuitRecovery { Text(tr(gateText(state))).font(Theme.caption).foregroundStyle(Theme.textTertiary) }
+                    if model.anotherOwner { Text(tr("Another Thermo process owns this charging policy.")).font(Theme.caption).foregroundStyle(Theme.caution) }
+                    if model.lostSessionConnection { Text(tr("The charging connection was lost. Recovery still needs confirmation.")).font(Theme.caption).foregroundStyle(Theme.caution) }
+                    if let error = state.error { Text(tr(error)).font(Theme.caption).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true) }
+                } else {
+                    Text(tr("Charging control has not been verified.")).foregroundStyle(Theme.caution)
+                    if let support = model.probe?.support, support != .smc, support != .unknown {
+                        if let detail = supportText(support) { Text(detail).font(Theme.secondary).foregroundStyle(Theme.textSecondary) }
+                    } else { Button(tr("Set up or update Thermo's helper"), action: configureHelper) }
+                }
+                if let issue = model.issue, issue != model.state?.error, fallbackSupport == nil { Text(tr(issue)).font(Theme.caption).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true) }
             }
-            if let issue = model.issue, issue != model.state?.error, fallbackSupport == nil { Text(tr(issue)).font(Theme.caption).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true) }
             if model.preferenceEnabled { Text(tr("The 80% preference is saved. Thermo checks support before resuming it at startup. Opening this panel only checks status.")).font(Theme.caption).foregroundStyle(Theme.textTertiary).fixedSize(horizontal: false, vertical: true) }
             Text(tr("Temporary full charge ends at a reported 100%, without external power, or when power state is unavailable. A previously active 80% preference is retained. System protection still applies.")).font(Theme.caption).foregroundStyle(Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
             if model.quitRequested { Text(tr("Waiting for charging recovery before quitting. Retry if recovery remains unconfirmed.")).foregroundStyle(Theme.caution).font(Theme.body) }
-            HStack {
-                Button(tr(model.state?.policy == .chargeToFull ? "Resume 80% limit" : "Enable 80% limit")) { model.change(.limit80) }.disabled(!model.canEnable)
-                Button(tr("Charge to 100%")) { model.change(.chargeToFull) }.disabled(!model.canChargeToFull)
-                Button(tr(model.canStop ? "Turn off and restore charging" : "Disable saved 80% preference")) { model.change(.off) }.disabled(!model.canStop && !model.canDisablePreference)
+            if model.state?.support == .smc || model.state?.phase == .recovering || model.needsQuitRecovery || model.preferenceEnabled {
+                ToolActionRow {
+                    Button(tr(model.state?.policy == .chargeToFull ? "Resume 80% limit" : "Enable 80% limit")) { model.change(.limit80) }
+                        .buttonStyle(PillButtonStyle(prominent: true)).disabled(!model.canEnable)
+                    Button(tr("Charge to 100%")) { model.change(.chargeToFull) }.disabled(!model.canChargeToFull)
+                    if model.needsQuitRecovery || model.preferenceEnabled || model.canStop {
+                        Button(tr(model.canStop ? "Turn off and restore charging" : "Disable saved 80% preference")) { model.change(.off) }
+                            .disabled(!model.canStop && !model.canDisablePreference)
+                    }
+                }
             }
-            HStack {
-                Button(tr("Refresh")) { model.refresh() }.disabled(model.busy)
-                if (model.state?.support ?? model.probe?.support) != .noInternalBattery { Button(tr("Open Battery settings"), action: openBatterySettings) }
-                if model.busy { ProgressView().controlSize(.small) }
-                Spacer(); Button(tr("Close")) { dismiss() }
+        } actions: {
+            ToolRefreshButton(busy: model.busy, action: model.refresh)
+            if model.busy { ProgressView().controlSize(.small) }
+            Spacer()
+            if (model.state?.support ?? model.probe?.support) != .noInternalBattery {
+                Button(action: openBatterySettings) {
+                    Label(tr("Open Battery settings"), systemImage: "arrow.up.forward.app")
+                }.buttonStyle(PillButtonStyle(prominent: fallbackSupport == .systemSettings))
             }
-        }.padding(24).frame(width: 600)
+            Button(tr("Close")) { dismiss() }.buttonStyle(.borderless).keyboardShortcut(.cancelAction)
+        }
             .background(BatteryCareExitMarker(dismiss: { dismiss() }).frame(width: 0, height: 0))
             .onAppear { model.open() }.onDisappear { model.close() }
     }

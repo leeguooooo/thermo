@@ -10,8 +10,11 @@ struct CleanScreenShortcutControls: View {
         VStack(alignment:.leading,spacing:8) {
             Text(tr("Global Clean Screen shortcut")).font(Theme.rowTitle.weight(.semibold))
             HStack {
-                ShortcutRecorder(model:model).frame(height:30)
-                Button(tr("Remove shortcut")) { model.apply(nil) }.disabled(model.uncertain || (model.binding == nil && model.issue == nil))
+                ShortcutRecorder(model:model).fixedSize().frame(minHeight: 28)
+                if model.binding != nil || model.issue != nil {
+                    Button(tr("Remove shortcut")) { model.apply(nil) }
+                        .buttonStyle(.borderless).disabled(model.uncertain)
+                }
             }
             Text(tr("Optional. The shortcut starts or ends Clean Screen from any app. Hold Esc for 3 seconds to exit even without a shortcut."))
                 .font(Theme.caption).foregroundStyle(Theme.textTertiary)

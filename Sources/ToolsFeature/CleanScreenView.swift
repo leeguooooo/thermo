@@ -20,33 +20,45 @@ struct CleanScreenSetupView: View {
     var close: (() -> Void)? = nil
     @AppStorage(CleanScreenDuration.preferenceKey) private var duration = CleanScreenDuration.twoMinutes.rawValue
     var body: some View {
-        VStack(alignment:.leading,spacing:16) {
-            Label(tr("Clean Screen"),systemImage:"sparkles.tv").font(Theme.heading)
-            Text(tr("Black out connected displays while cleaning. Hold Esc or the on-screen exit control for 3 seconds to finish."))
-            Picker(tr("Clean Screen duration"),selection:$duration) {
-                ForEach(CleanScreenDuration.allCases) { Text($0.label).tag($0.rawValue) }
-            }
-            Text(tr("Accessibility is required to intercept keyboard events. Thermo does not record typed text. Exiting stops interception; the permission remains in System Settings."))
-                .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
-            Text(tr("Some hardware or system controls may remain active. This mode does not lock your Mac or replace the login screen."))
-                .font(Theme.caption).foregroundStyle(Theme.textTertiary)
-            CleanScreenShortcutControls(model:CleanScreenShortcutModel.shared)
-            if !model.hasAccessibility {
-                Label(tr("Accessibility is not enabled for Thermo"),systemImage:"exclamationmark.triangle").foregroundStyle(Theme.caution)
-                HStack {
-                    Button(tr("Open Accessibility settings")) { model.openAccessibilitySettings() }
-                    Button(tr("Check again")) { model.refreshPermission() }
+        ToolSheet(title: tr("Clean Screen"), symbol: "sparkles.tv",
+                  summary: tr("Black out connected displays while cleaning. Hold Esc or the on-screen exit control for 3 seconds to finish.")) {
+            ToolGroup {
+                Picker(tr("Clean Screen duration"), selection: $duration) {
+                    ForEach(CleanScreenDuration.allCases) { Text($0.label).tag($0.rawValue) }
                 }
+                Divider()
+                CleanScreenShortcutControls(model: CleanScreenShortcutModel.shared)
             }
-            if let issue = model.issue { Text(issue).font(Theme.caption).foregroundStyle(Theme.caution) }
-            HStack {
-                Button(tr("Cancel")) { finish() }
-                Spacer()
-                Button(tr("Start Clean Screen")) {
-                    model.start(CleanScreenDuration(rawValue:duration) ?? .twoMinutes)
-                }.disabled(!model.hasAccessibility || model.active).keyboardShortcut(.defaultAction)
+            if !model.hasAccessibility {
+                ToolGroup {
+                    Label(tr("Accessibility is not enabled for Thermo"), systemImage: "exclamationmark.triangle")
+                        .font(Theme.heading).foregroundStyle(Theme.caution)
+                    Text(tr("Accessibility is required to intercept keyboard events. Thermo does not record typed text. Exiting stops interception; the permission remains in System Settings."))
+                        .font(Theme.secondary).foregroundStyle(.secondary)
+                    ToolActionRow {
+                        Button(action: model.openAccessibilitySettings) {
+                            Label(tr("Open Accessibility settings"), systemImage: "arrow.up.forward.app")
+                        }
+                        .buttonStyle(PillButtonStyle(prominent: true))
+                        Button(tr("Check again"), action: model.refreshPermission).buttonStyle(.borderless)
+                    }
+                }
+            } else {
+                Text(tr("Accessibility is required to intercept keyboard events. Thermo does not record typed text. Exiting stops interception; the permission remains in System Settings."))
+                    .font(Theme.caption).foregroundStyle(.secondary)
             }
-        }.padding(24).frame(width:480).onAppear { model.refreshPermission();CleanScreenShortcutModel.enableLive() }
+            Text(tr("Some hardware or system controls may remain active. This mode does not lock your Mac or replace the login screen."))
+                .font(Theme.caption).foregroundStyle(.secondary)
+            if let issue = model.issue { Text(issue).font(Theme.secondary).foregroundStyle(Theme.caution) }
+        } actions: {
+            Button(tr("Cancel")) { finish() }.buttonStyle(.borderless).keyboardShortcut(.cancelAction)
+            Button(tr("Start Clean Screen")) {
+                model.start(CleanScreenDuration(rawValue: duration) ?? .twoMinutes)
+            }
+            .buttonStyle(PillButtonStyle(prominent: true))
+            .disabled(!model.hasAccessibility || model.active).keyboardShortcut(.defaultAction)
+        }
+        .onAppear { model.refreshPermission(); CleanScreenShortcutModel.enableLive() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.refreshPermission() }
             .onChange(of:model.active) { if $0 { finish() } }
     }

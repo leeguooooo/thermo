@@ -14,7 +14,7 @@ import UniformTypeIdentifiers
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 740),
                               styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.title = tr("Manage menu bar")
-        window.minSize = NSSize(width: 840, height: 700)
+        window.minSize = NSSize(width: 760, height: 620)
         window.isReleasedWhenClosed = false
         let content = NSHostingView(rootView: MenuBarManagerView(model: model).preferredColorScheme(.dark))
         content.sizingOptions = []
@@ -37,15 +37,23 @@ import UniformTypeIdentifiers
 struct MenuBarManagerView: View {
     @ObservedObject var model: MenuBarManager
     @State private var query = ""
+    @State private var showingOptions = false
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let apps = model.apps.filter { term.isEmpty || $0.name.localizedCaseInsensitiveContains(term) || $0.id.localizedCaseInsensitiveContains(term) }
         let groups = Dictionary(grouping: apps, by: { model.sections[$0.id] })
         return VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Label(tr("Manage menu bar"), systemImage: "menubar.rectangle").font(Theme.pageTitle)
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Label(tr("Manage menu bar"), systemImage: "menubar.rectangle").font(Theme.pageTitle)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(status).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                }
                 Spacer()
-                Button(tr("Restore all icons")) { model.restoreAll() }
+                Button(action: model.restoreAll) {
+                    Label(tr("Restore all icons"), systemImage: "arrow.uturn.backward")
+                }
+                    .buttonStyle(PillButtonStyle())
                     .accessibilityIdentifier("menubar.restoreAll")
             }
             Text(tr("Drag apps into Visible, Hidden or Always hidden. All menu bar icons from one app move together; use ⌘-drag in the menu bar to change their physical order."))
@@ -57,7 +65,9 @@ struct MenuBarManagerView: View {
                     .font(Theme.secondary).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                 Text(tr("Some apps may stay hidden even when assigned to Visible. Restore all icons if an app is missing."))
                     .font(Theme.secondary).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
-            }.padding(12).background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Theme.Space.m).background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
             if !model.available {
                 Label(tr("Menu bar management currently requires macOS 27 and its native visibility interface."), systemImage: "info.circle")
                     .font(Theme.secondary).foregroundStyle(Theme.caution)
@@ -78,31 +88,46 @@ struct MenuBarManagerView: View {
             if !model.settingsReadable {
                 Button(tr("Reset section settings and keep a backup")) { model.resetUnreadableSettings() }
             }
-            HStack {
-                Button(tr("Collapse groups")) { model.setReveal(.collapsed) }
+            DisclosureGroup(isExpanded: $showingOptions) {
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
+                    Picker(tr("Auto-collapse hidden group"), selection: Binding(get: { model.autoCollapseDelay }, set: model.setAutoCollapseDelay)) {
+                        ForEach(MenuBarAutoCollapseDelay.allCases, id: \.self) { delay in
+                            Text(delay == .disabled ? tr("Off") : tr("After %@ seconds", String(delay.rawValue))).tag(delay)
+                        }
+                    }.fixedSize().disabled(!model.canEdit)
+                        .accessibilityIdentifier("menubar.autoCollapse")
+                    Text(tr("Auto-collapse pauses while managing groups. Restoring all icons cancels it."))
+                        .font(Theme.caption).foregroundStyle(Theme.textSecondary)
+                    MenuBarShortcutControls(shortcuts: model.shortcuts, available: model.canEdit, acceptsWork: { [weak model] in model?.featureOn == true })
+                }.padding(.vertical, Theme.Space.s).padding(.leading, Theme.Space.s)
+            } label: {
+                Label(tr("Options…"), systemImage: "slider.horizontal.3")
+                    .font(Theme.rowTitle)
+            }
+            .accessibilityIdentifier("menubar.options")
+            .onReceive(model.shortcuts.$issue.removeDuplicates()) { issue in
+                if issue != nil { showingOptions = true }
+            }
+
+            Divider()
+            HStack(spacing: Theme.Space.s) {
+                SearchField(text: $query, prompt: tr("Search menu bar apps"))
+                    .frame(maxWidth: 300)
+                Button(action: model.refresh) {
+                    Image(systemName: "arrow.clockwise").frame(width: 24, height: 24)
+                }.buttonStyle(.borderless)
+                    .accessibilityLabel(tr("Refresh")).help(tr("Refresh")).disabled(model.loading)
+                if model.loading { ProgressView().controlSize(.small) }
+                Spacer()
+                Button { model.setReveal(.collapsed) } label: {
+                    Label(tr("Collapse groups"), systemImage: "eye.slash")
+                }.buttonStyle(.borderless)
                     .disabled(!model.enabled || !model.hasHiddenAssignments)
                     .accessibilityIdentifier("menubar.collapse")
-                Button(tr("Show hidden group")) { model.setReveal(.hidden) }
+                Button { model.setReveal(.hidden) } label: {
+                    Label(tr("Show hidden group"), systemImage: "eye")
+                }.buttonStyle(.borderless)
                     .disabled(!model.enabled).accessibilityIdentifier("menubar.showHidden")
-                Spacer()
-                Text(status).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
-            }
-            HStack(spacing: 16) {
-                Picker(tr("Auto-collapse hidden group"), selection: Binding(get: { model.autoCollapseDelay }, set: model.setAutoCollapseDelay)) {
-                    ForEach(MenuBarAutoCollapseDelay.allCases, id: \.self) { delay in
-                        Text(delay == .disabled ? tr("Off") : tr("After %@ seconds", String(delay.rawValue))).tag(delay)
-                    }
-                }
-                .frame(width: 300).disabled(!model.canEdit)
-                .accessibilityIdentifier("menubar.autoCollapse")
-                Text(tr("Auto-collapse pauses while managing groups. Restoring all icons cancels it."))
-                    .font(Theme.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
-            }
-            MenuBarShortcutControls(shortcuts: model.shortcuts, available: model.canEdit, acceptsWork:{[weak model] in model?.featureOn == true})
-            HStack {
-                SearchField(text: $query, prompt: tr("Search menu bar apps"))
-                if model.loading { ProgressView().controlSize(.small) }
-                Button(tr("Refresh")) { model.refresh() }.disabled(model.loading)
             }
             HStack(alignment: .top, spacing: 12) {
                 ForEach(MenuBarSection.allCases, id: \.self) { section in
@@ -113,7 +138,7 @@ struct MenuBarManagerView: View {
             Text(tr("Clock, Control Center and other Apple system items are managed by macOS. App icons shown here are not live menu bar previews."))
                 .font(Theme.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(24).frame(minWidth: 792, minHeight: 552)
+        .padding(Theme.Space.xl).frame(minWidth: 720, minHeight: 540)
         .background(Theme.canvas).foregroundStyle(Theme.textPrimary)
     }
     private var status: String {
@@ -165,15 +190,22 @@ private struct MenuBarDropColumn: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(section.label).font(Theme.heading)
+                Text(String(apps.count)).font(Theme.caption).monospacedDigit().foregroundStyle(Theme.textSecondary)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Theme.surfaceRaised, in: Capsule())
                 Spacer()
-                Text(String(apps.count)).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+
             }
             ScrollView {
                 LazyVStack(spacing: 8) {
                     ForEach(apps) { app in MenuBarDragCard(model: model, app: app) }
                     if apps.isEmpty {
-                        Text(searching ? tr("No matching items") : tr("Drop apps here")).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
-                            .frame(maxWidth: .infinity, minHeight: 100)
+                        Label(searching ? tr("No matching items") : tr("Drop apps here"),
+                              systemImage: searching ? "magnifyingglass" : "arrow.down.to.line")
+                            .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                            .frame(maxWidth: .infinity, minHeight: 80)
+                            .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall)
+                                .strokeBorder(Theme.border, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -212,7 +244,7 @@ private struct MenuBarDragCard: View {
                         Button(section.label) { model.assign(app.id, to: section) }
                     }
                 } label: { Image(systemName: "ellipsis").frame(width: 14, height: 20) }
-                    .menuStyle(.borderlessButton).frame(width: 18).disabled(!model.canEdit)
+                    .menuStyle(.borderlessButton).frame(width: 24).disabled(!model.canEdit)
                     .accessibilityLabel(tr("Move %1$@ to a group", app.name))
             }
         }

@@ -330,9 +330,11 @@ struct WebAppPage: View {
                     ProgressView(tr("Loading")).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                 case let .failed(message):
                     VStack(spacing: 10) {
-                        Text(tr(host.app.manifest.name)).font(.headline)
+                        Label(tr(host.app.manifest.name), systemImage: host.app.manifest.symbol)
+                            .font(.headline).accessibilityAddTraits(.isHeader)
                         Text(message).multilineTextAlignment(.center).textSelection(.enabled)
-                        Button(tr("Retry")) { host.loadPage() }
+                            .foregroundStyle(.secondary).frame(maxWidth: 420)
+                        Button(tr("Retry")) { host.loadPage() }.keyboardShortcut(.defaultAction)
                     }
                     .padding().frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.background)

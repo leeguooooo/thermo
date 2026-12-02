@@ -155,47 +155,51 @@ struct AWDLPanel: View {
     @State private var seconds=300
     var configureHelper: () -> Void = { ToolsHost.installHelper() }
     var body: some View {
-        VStack(alignment:.leading,spacing:14) {
-            Label(tr("Network low latency"),systemImage:"network").font(Theme.heading)
-            Text(tr("Temporarily pauses AWDL. AirDrop and other peer-to-peer features may be unavailable until the session ends."))
-                .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
-            Text(tr("The previous interface state is restored when you stop, the time expires or this app disconnects. Recovery must be confirmed before normal exit."))
-                .font(Theme.caption).foregroundStyle(Theme.textTertiary)
-            if let state=model.state {
-                Text(status(state)).font(Theme.rowTitle.weight(.semibold))
-                if state.phase == .active,let remaining=state.remainingSeconds {
-                    Text(tr("Exits in %1$@ seconds",String(remaining))).monospacedDigit()
+        ToolSheet(title: tr("Network low latency"), symbol: "network",
+                  summary: tr("Temporarily pauses AWDL. AirDrop and other peer-to-peer features may be unavailable until the session ends.")) {
+            ToolGroup {
+                if let state=model.state {
+                    Text(status(state)).font(Theme.rowTitle.weight(.semibold))
+                    if state.phase == .active,let remaining=state.remainingSeconds {
+                        Text(tr("Exits in %1$@ seconds",String(remaining))).monospacedDigit()
+                    }
+                    if let interface=state.interface {
+                        Text(tr(interface.up ? "Observed AWDL interface: up" : "Observed AWDL interface: down")).font(Theme.caption)
+                    } else { Text(tr(state.interfaceQueryComplete ? "AWDL is not present on this Mac." : "The AWDL interface could not be verified.")).font(Theme.caption).foregroundStyle(Theme.caution) }
+                    if let error=state.error { Text(tr(error)).font(Theme.caption).foregroundStyle(Theme.caution) }
+                    if model.lostSessionConnection { Text(tr("The session connection was lost. Its recovery still needs confirmation.")).font(Theme.caption).foregroundStyle(Theme.caution) }
+                    else if state.phase == .active,!state.ownedByCaller { Text(tr("Another Thermo process is using this mode.")).font(Theme.caption).foregroundStyle(Theme.textTertiary) }
+                    if state.phase == .idle,let reason=endedReason(state.lastEndReason) { Text(reason).font(Theme.caption).foregroundStyle(Theme.textTertiary) }
+                } else {
+                    Text(tr("AWDL session state is unknown.")).foregroundStyle(Theme.caution)
+                    Button(tr("Set up or update Thermo's helper"),action:configureHelper)
                 }
-                if let interface=state.interface {
-                    Text(tr(interface.up ? "Observed AWDL interface: up" : "Observed AWDL interface: down")).font(Theme.caption)
-                } else { Text(tr(state.interfaceQueryComplete ? "AWDL is not present on this Mac." : "The AWDL interface could not be verified.")).font(Theme.caption).foregroundStyle(Theme.caution) }
-                if let error=state.error { Text(tr(error)).font(Theme.caption).foregroundStyle(Theme.caution) }
-                if model.lostSessionConnection { Text(tr("The session connection was lost. Its recovery still needs confirmation.")).font(Theme.caption).foregroundStyle(Theme.caution) }
-                else if state.phase == .active,!state.ownedByCaller { Text(tr("Another Thermo process is using this mode.")).font(Theme.caption).foregroundStyle(Theme.textTertiary) }
-                if state.phase == .idle,let reason=endedReason(state.lastEndReason) { Text(reason).font(Theme.caption).foregroundStyle(Theme.textTertiary) }
+                if let issue=model.issue,issue != model.state?.error { Text(tr(issue)).font(Theme.caption).foregroundStyle(Theme.caution) }
+                if model.quitRequested {
+                    Text(tr(model.needsQuitRecovery ? "Waiting for AWDL recovery before quitting. Retry recovery if it remains unconfirmed." : "Finishing exit preparation…"))
+                        .font(Theme.secondary).foregroundStyle(Theme.caution)
+                }
+            }
+            Picker(tr("Duration"), selection: $seconds) {
+                ForEach([60,300,900,1800,3600], id: \.self) { Text(trCount($0/60, "%1$@ minute", "%1$@ minutes")).tag($0) }
+            }.disabled(!model.canStart)
+            Text(tr("The previous interface state is restored when you stop, the time expires or this app disconnects. Recovery must be confirmed before normal exit."))
+                .font(Theme.caption).foregroundStyle(.secondary)
+        } actions: {
+            ToolRefreshButton(busy: model.busy, action: model.refresh)
+            if model.busy { ProgressView().controlSize(.small) }
+            Spacer()
+            Button(tr("Close")) { dismiss() }.buttonStyle(.borderless).keyboardShortcut(.cancelAction)
+            if model.needsQuitRecovery || model.state?.phase == .blocked || model.state?.phase == .recovering {
+                Button(action: model.stop) { Label(tr("Stop and restore"), systemImage: "arrow.uturn.backward") }
+                    .buttonStyle(PillButtonStyle()).disabled(!model.canStop)
             } else {
-                Text(tr("AWDL session state is unknown.")).foregroundStyle(Theme.caution)
-                Button(tr("Set up or update Thermo's helper"),action:configureHelper)
+                Button { model.start(seconds: seconds) } label: {
+                    Label(tr("Start low latency"), systemImage: "play.fill")
+                }
+                    .buttonStyle(PillButtonStyle(prominent: true)).disabled(!model.canStart)
             }
-            if let issue=model.issue,issue != model.state?.error { Text(tr(issue)).font(Theme.caption).foregroundStyle(Theme.caution) }
-            if model.quitRequested {
-                Text(tr(model.needsQuitRecovery ? "Waiting for AWDL recovery before quitting. Retry recovery if it remains unconfirmed." : "Finishing exit preparation…"))
-                    .font(Theme.secondary).foregroundStyle(Theme.caution)
-            }
-            HStack {
-                Picker(tr("Duration"),selection:$seconds) {
-                    ForEach([60,300,900,1800,3600],id:\.self) { Text(trCount($0/60,"%1$@ minute","%1$@ minutes")).tag($0) }
-                }.disabled(!model.canStart).frame(maxWidth:240)
-                Spacer()
-                Button(tr("Start low latency")) { model.start(seconds:seconds) }.disabled(!model.canStart)
-                Button(tr("Stop and restore")) { model.stop() }.disabled(!model.canStop)
-            }
-            HStack {
-                Button(tr("Refresh")) { model.refresh() }.disabled(model.busy)
-                if model.busy { ProgressView().controlSize(.small) }
-                Spacer();Button(tr("Close")) { dismiss() }
-            }
-        }.padding(24).frame(width:540)
+        }
             .onAppear { model.open() }.onDisappear { model.close() }
     }
     private func status(_ state: AWDLSessionState) -> String {
