@@ -210,24 +210,34 @@ struct PluginsPage: View {
                 }
                 Button(tr("Installed plugin diagnostics")) { openDiagnostics() }
                     .buttonStyle(PillButtonStyle()).controlSize(.small).fixedSize()
-                Button(tr("Refresh")) { model.refresh() }
-                    .buttonStyle(PillButtonStyle()).controlSize(.small).fixedSize()
-                    .disabled(model.loading || model.working != nil)
+                if !model.records.isEmpty {
+                    Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.borderless).help(tr("Refresh")).accessibilityLabel(tr("Refresh"))
+                        .disabled(model.loading || model.working != nil)
+                }
             }
         }) {
             if let message = model.message { NoticeBanner(text: message, dismiss: { model.message = nil }) }
             if let working = model.working { NoticeBanner(text: tr("Working on %1$@…", working), busy: true) }
             if model.usingCachedCopy { NoticeBanner(text: tr("Could not reach the marketplace. Showing the last saved copy.")) }
-            if model.claudeMissing { NoticeBanner(text: tr("Claude Code was not found, so plugins cannot be installed from here.")) }
-            if model.useMissing { useInstaller }
             if model.records.isEmpty {
                 if model.loaded && !model.loading {
-                    EmptyState(symbol: "puzzlepiece.extension", title: tr("Marketplace unavailable"),
-                               detail: tr("Check the connection and refresh."))
+                    InspectorPanel {
+                        VStack(alignment: .leading, spacing: Theme.Space.s) {
+                            Label(tr("Marketplace unavailable"), systemImage: "puzzlepiece.extension")
+                                .font(Theme.heading).foregroundStyle(Theme.textPrimary)
+                            Text(tr("Check the connection and refresh."))
+                                .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                            Button { model.refresh() } label: { Label(tr("Retry"), systemImage: "arrow.clockwise") }
+                                .buttonStyle(PillButtonStyle()).controlSize(.small)
+                                .disabled(model.working != nil)
+                        }.padding(Theme.Space.l)
+                    }
                 } else {
                     NoticeBanner(text: tr("Loading the marketplace…"), busy: true)
                 }
             } else {
+                if model.claudeMissing { NoticeBanner(text: tr("Claude Code was not found, so plugins cannot be installed from here.")) }
                 SearchField(text: $query)
                 let visible = matchingRecords
                 if visible.isEmpty {
@@ -236,13 +246,14 @@ struct PluginsPage: View {
                     InspectorPanel {
                         LazyVStack(spacing: 0) {
                             ForEach(Array(visible.enumerated()), id: \.element.id) { index, record in
-                                if index > 0 { Divider() }
+                                if index > 0 { InspectorDivider(inset: Theme.Space.m) }
                                 row(record)
                             }
                         }
                     }
                 }
             }
+            if model.useMissing { useInstaller }
         }
         .onAppear { model.open() }
         .confirmationDialog(tr("Uninstall %1$@?", removing?.plugin.name ?? ""), isPresented: Binding(
@@ -272,16 +283,24 @@ struct PluginsPage: View {
 
     var useInstaller: some View {
         InspectorPanel {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(tr("The use manager is not installed")).font(.system(size: 13, weight: .medium))
-                Text(tr("It keeps the *-use tools up to date. Thermo downloads and runs this script only after you confirm:"))
-                    .font(Theme.caption).foregroundStyle(Theme.textSecondary)
-                Text(verbatim: PluginCommands.useInstallerDisplay)
-                    .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
-                Button(tr("Install use…")) { confirmUse = true }
-                    .buttonStyle(PillButtonStyle(prominent: true)).controlSize(.small).fixedSize()
-                    .disabled(model.working != nil || model.loading)
-            }.padding(12)
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                HStack(spacing: Theme.Space.s) {
+                    Label(tr("The use manager is not installed"), systemImage: "terminal")
+                        .font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                    Spacer()
+                    Button(tr("Install use…")) { confirmUse = true }
+                        .buttonStyle(PillButtonStyle()).controlSize(.small)
+                        .disabled(model.working != nil || model.loading)
+                }
+                DisclosureGroup(tr("Details")) {
+                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                        Text(tr("It keeps the *-use tools up to date. Thermo downloads and runs this script only after you confirm:"))
+                            .font(Theme.caption).foregroundStyle(Theme.textSecondary)
+                        Text(verbatim: PluginCommands.useInstallerDisplay)
+                            .font(Theme.mono).textSelection(.enabled)
+                    }.padding(.top, Theme.Space.xs)
+                }.font(Theme.caption).foregroundStyle(Theme.textSecondary)
+            }.padding(Theme.Space.m)
         }
     }
 

@@ -90,24 +90,68 @@ struct DiagnosticsHome: View {
     }
 
     func cards(_ r: DoctorReport) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 172), spacing: Theme.Space.m)], spacing: Theme.Space.m) {
-            ForEach(Area.allCases, id: \.self) { a in
-                let items = r.items.filter { $0.area == a }
-                let bad = items.filter(\.isProblem)
-                let problems = r.problemCount(in: a)
-                let general = r.general(a)
-                let empty = items.isEmpty && general.isEmpty
-                let worst = (bad.compactMap(\.severity) + general.map(\.severity)).min()
-                let fixable = bad.filter { i in i.actions.contains { $0.kind == .fix && $0.bulk } }.count
-                let updates = items.filter { $0.update != nil }.count
-                CategoryCard(symbol: AgentStyle.icon(a), color: AgentStyle.tint(a), title: AgentStyle.title(a),
-                             status: empty ? tr("No items to check") : problems == 0 && updates > 0 ? tr("%1$@ updates available", String(updates)) : problems == 0 && items.isEmpty ? tr("Notes available") : problems == 0 && a == .mcp ? tr("%1$@ configuration entries; connection unchecked", String(items.count)) : problems == 0 ? tr("%1$@ checked, all fine", String(items.count))
-                                 : fixable > 0 ? tr("%1$@ fixable in one click", String(fixable)) : tr("needs your decision"),
-                             statusColor: empty || (problems == 0 && (items.isEmpty || a == .mcp)) ? Theme.textSecondary : problems == 0 && updates > 0 ? Theme.accent : problems == 0 ? Theme.good : (worst == .error ? Theme.danger : Theme.caution),
-                             count: problems) { open(a) }
+        let areas = Area.allCases
+        let counts = Dictionary(uniqueKeysWithValues: areas.map { ($0, r.problemCount(in: $0)) })
+        let ordered = areas.filter { counts[$0, default: 0] > 0 } + areas.filter { counts[$0, default: 0] == 0 }
+        return VStack(alignment: .leading, spacing: Theme.Space.s) {
+            SectionHeader(title: tr("Categories"))
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: Theme.Space.m)], spacing: Theme.Space.s) {
+                ForEach(ordered, id: \.self) { area in
+                    categoryRow(area, report: r, problems: counts[area, default: 0])
+                }
             }
         }
     }
+
+    private func categoryRow(_ area: Area, report: DoctorReport, problems: Int) -> some View {
+        let items = report.items.filter { $0.area == area }
+        let notes = report.general(area)
+        let empty = items.isEmpty && notes.isEmpty
+        let affected = items.filter(\.isProblem)
+        let worst = (affected.compactMap(\.severity) + notes.map(\.severity)).min()
+        let updates = items.filter { $0.update != nil }.count
+        let detail: String
+        if empty {
+            detail = tr("No items to check")
+        } else if problems > 0 {
+            let fixable = affected.filter { $0.actions.contains { $0.kind == .fix && $0.bulk } }.count
+            detail = fixable > 0 ? tr("%1$@ fixable in one click", String(fixable)) : tr("needs your decision")
+        } else if updates > 0 {
+            detail = tr("%1$@ updates available", String(updates))
+        } else if items.isEmpty {
+            detail = tr("Notes available")
+        } else if area == .mcp {
+            detail = tr("%1$@ configuration entries; connection unchecked", String(items.count))
+        } else {
+            detail = tr("%1$@ checked, all fine", String(items.count))
+        }
+        return Button { open(area) } label: {
+            HStack(spacing: Theme.Space.m) {
+                Image(systemName: AgentStyle.icon(area))
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(empty ? Theme.textSecondary : AgentStyle.tint(area))
+                    .frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceRaised))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(AgentStyle.title(area)).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                    Text(detail).font(Theme.caption).foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                if problems > 0 {
+                    Text(String(problems)).font(Theme.label.monospacedDigit())
+                        .foregroundStyle(worst == .error ? Theme.danger : Theme.caution)
+                        .accessibilityLabel(trCount(problems, "%1$@ problem", "%1$@ problems", String(problems)))
+                }
+                Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                    .foregroundStyle(Theme.textTertiary).accessibilityHidden(true)
+            }
+            .padding(Theme.Space.m).frame(maxWidth: .infinity, alignment: .leading)
+            .glass().contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
 }
 
 /// A status ring with a symbol, the verdict beside it and the page's actions on the right: one
@@ -458,7 +502,7 @@ private struct ProblemCard: View {
                     }
                     Text(item.detail).font(Theme.mono).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
                         .padding(Theme.Space.s).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).fill(Color.black.opacity(0.25)))
+                        .background(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).fill(Theme.surface))
                     if let footprint = item.skillFootprint {
                         Text(footprint.summary).font(Theme.mono).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
                     }

@@ -17,6 +17,7 @@ final class ClaudeCleanupPageTests: XCTestCase {
                             measured(.codeData, bytes: 100), measured(.globalConfig, bytes: 7),
                             measured(.desktopIdentity, bytes: 1), measured(.desktopData, bytes: 200)]
         XCTAssertEqual(model.localBytes, 307)
+        XCTAssertEqual(ClaudeCleanupModel.localBytes(in: Array(model.candidates.prefix(4))), 107)
         XCTAssertFalse(model.partiallyMeasured)
         model.toggle(model.candidates[1])
         model.toggle(model.candidates[3])
@@ -32,6 +33,15 @@ final class ClaudeCleanupPageTests: XCTestCase {
         XCTAssertEqual(model.localBytes, 1_400)
         model.candidates.removeFirst()
         XCTAssertFalse(model.partiallyMeasured, "A missing path is different from an unmeasured existing folder")
+    }
+
+    @MainActor func testSizeLabelDistinguishesUnknownEmptyAndPartiallyMeasured() {
+        let blocked = measured(.codeData, bytes: 0, status: .blocked, snapshot: nil)
+        let empty = measured(.settings, bytes: 0)
+        let missing = measured(.desktopData, bytes: 0, status: .missing, snapshot: nil)
+        XCTAssertEqual(ClaudeCleanupPage.measuredSize(bytes: 0, rows: [blocked, missing]), "—")
+        XCTAssertEqual(ClaudeCleanupPage.measuredSize(bytes: 0, rows: [empty, missing]), ByteFormat.string(0))
+        XCTAssertEqual(ClaudeCleanupPage.measuredSize(bytes: 0, rows: [empty, blocked]), "≥ " + ByteFormat.string(0))
     }
 
     @MainActor func testResetStartsUnselectedAndFolderSelectionExcludesItsChildren() {

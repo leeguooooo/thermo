@@ -215,8 +215,10 @@ private enum ResetGroup: CaseIterable {
 
 extension ClaudeCleanupModel {
     /// Bytes on disk at the scanned locations, counting a folder once instead of adding the files inside it.
-    var localBytes: Int64 {
-        Dictionary(grouping: candidates.filter { $0.status != .missing }, by: \.target.family).values.reduce(0) { total, items in
+    var localBytes: Int64 { Self.localBytes(in: candidates) }
+
+    static func localBytes(in rows: [ClaudeResetCandidate]) -> Int64 {
+        Dictionary(grouping: rows.filter { $0.status != .missing }, by: \.target.family).values.reduce(0) { total, items in
             total + (items.first { $0.target.isFolder && $0.snapshot != nil }?.bytes ?? items.reduce(0) { $0 + $1.bytes })
         }
     }
@@ -302,12 +304,16 @@ struct ClaudeCleanupPage: View {
                     let open = rows.filter { $0.status == .available }
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
                         HStack {
-                            SelectAllButton(title: group.title, available: open.count,
-                                            selected: open.filter { model.picked($0.target) }.count,
-                                            selectAll: { model.pickAll(rows) }, clear: { model.clear(rows) })
-                                .disabled(model.busy)
+                            if open.isEmpty {
+                                Text(group.title).font(Theme.sectionTitle).foregroundStyle(Theme.textSecondary)
+                            } else {
+                                SelectAllButton(title: group.title, available: open.count,
+                                                selected: open.filter { model.picked($0.target) }.count,
+                                                selectAll: { model.pickAll(rows) }, clear: { model.clear(rows) })
+                                    .disabled(model.busy)
+                            }
                             Spacer()
-                            Text(ByteFormat.string(groupBytes(rows))).font(Theme.caption.monospacedDigit())
+                            Text(Self.measuredSize(bytes: ClaudeCleanupModel.localBytes(in: rows), rows: rows)).font(Theme.caption.monospacedDigit())
                                 .foregroundStyle(Theme.textTertiary)
                         }
                         .padding(.leading, Theme.Space.m + 6).padding(.trailing, Theme.Space.xs).padding(.top, Theme.Space.xs)
@@ -324,10 +330,10 @@ struct ClaudeCleanupPage: View {
         }
     }
 
-    /// A folder counts once instead of adding the files inside it.
-    func groupBytes(_ rows: [ClaudeResetCandidate]) -> Int64 {
-        let present = rows.filter { $0.status != .missing }
-        return present.first { $0.target.isFolder && $0.snapshot != nil }?.bytes ?? present.reduce(0) { $0 + $1.bytes }
+    static func measuredSize(bytes: Int64, rows: [ClaudeResetCandidate]) -> String {
+        let partial = rows.contains { $0.status != .missing && $0.snapshot == nil }
+        if partial && !rows.contains(where: { $0.snapshot != nil }) { return "—" }
+        return (partial ? "≥ " : "") + ByteFormat.string(bytes)
     }
 
     /// The page's one figure, how much local Claude data there is, then what can and cannot be reset.
@@ -335,7 +341,7 @@ struct ClaudeCleanupPage: View {
         InspectorPanel {
             HStack(alignment: .bottom, spacing: Theme.Space.xl + 4) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(model.loaded ? (model.partiallyMeasured ? "≥ " : "") + ByteFormat.string(model.localBytes) : "—")
+                    Text(model.loaded ? Self.measuredSize(bytes: model.localBytes, rows: model.candidates) : "—")
                         .font(Theme.figure(.hero)).foregroundStyle(Theme.textPrimary).contentTransition(.numericText())
                     Text(model.partiallyMeasured ? tr("Measured local data") : tr("Local data"))
                         .font(Theme.label).foregroundStyle(Theme.textTertiary)

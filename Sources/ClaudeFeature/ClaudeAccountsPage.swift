@@ -83,18 +83,29 @@ struct ClaudeAccountsPage: View {
 
     var body: some View {
         WindowPage(title: tr("Claude accounts"), subtitle: tr("Each account keeps its own sign-in and history. Choose which one a new terminal runs."), trailing: {
-            Button { model.refresh() } label: { Label(tr("Refresh"), systemImage: "arrow.clockwise") }
-                .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.refreshing)
+            HStack(spacing: Theme.Space.s) {
+                Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(.borderless).disabled(model.refreshing)
+                    .help(tr("Refresh")).accessibilityLabel(tr("Refresh"))
+                Button { creating = true } label: { Label(tr("New account"), systemImage: "plus") }
+                    .buttonStyle(PillButtonStyle(prominent: true)).controlSize(.small)
+            }
         }) {
             if let notice = model.notice { NoticeBanner(text: notice) { model.notice = nil } }
             if !model.loaded {
                 SkeletonList(rows: 2)
             } else {
-                VStack(spacing: Theme.Space.s) {
-                    ForEach(model.profiles) { profile in
-                        ClaudeAccountCard(profile: profile, open: { model.open(profile) }, copy: { model.copy(profile) })
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    SectionHeader(title: tr("Accounts")) {
+                        Text(String(model.profiles.count)).font(Theme.caption.monospacedDigit())
+                            .foregroundStyle(Theme.textTertiary)
                     }
-                    addCard
+                    InspectorPanel {
+                        ForEach(Array(model.profiles.enumerated()), id: \.element.id) { index, profile in
+                            if index > 0 { InspectorDivider(inset: 64) }
+                            ClaudeAccountCard(profile: profile, open: { model.open(profile) }, copy: { model.copy(profile) })
+                        }
+                    }
                 }
             }
             Label(tr("Your own accounts only. Thermo never reads sign-in tokens, and changes nothing about your location or device."), systemImage: "lock")
@@ -102,27 +113,6 @@ struct ClaudeAccountsPage: View {
         }
         .onAppear { model.refresh() }
         .sheet(isPresented: $creating) { NewClaudeAccountSheet(model: model, done: { creating = false }) }
-    }
-
-    /// Sits where the next account will appear, so the page says how it grows.
-    var addCard: some View {
-        Button { creating = true } label: {
-            HStack(spacing: Theme.Space.m) {
-                Image(systemName: "plus").font(.system(size: 13, weight: .medium)).frame(width: 38, height: 38)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(tr("New account")).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
-                    Text(tr("Add a personal or work account beside this one.")).font(Theme.secondary)
-                }
-                Spacer()
-            }
-            .foregroundStyle(Theme.textSecondary)
-            .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Theme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
-            .hoverHighlight(radius: 12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -139,7 +129,8 @@ private struct ClaudeAccountCard: View {
         return name
     }
     var detail: String {
-        var parts = [profile.isDefault ? tr("Default") : profile.name]
+        var parts: [String] = []
+        if profile.email != nil { parts.append(profile.isDefault ? tr("Default") : profile.name) }
         if let organization { parts.append(organization) }
         if signedOut { parts.append(tr("Not signed in")) }
         else if profile.signedIn == nil { parts.append(tr("Sign-in unknown")) }
@@ -148,32 +139,30 @@ private struct ClaudeAccountCard: View {
     var dot: Color { profile.liveSessions > 0 ? .green : signedOut ? Theme.caution : Theme.textTertiary }
 
     var body: some View {
-        InspectorPanel {
-            HStack(spacing: Theme.Space.m) {
-                ZStack(alignment: .bottomTrailing) {
-                    Text(String(title.prefix(1)).uppercased())
-                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.textPrimary)
-                        .frame(width: 38, height: 38)
-                        .background(Circle().fill(Theme.surfaceRaised))
-                    Circle().fill(dot).frame(width: 9, height: 9).accessibilityHidden(true)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary).lineLimit(1).truncationMode(.middle)
-                    Text(detail).font(Theme.secondary).foregroundStyle(Theme.textSecondary).lineLimit(1)
-                }
-                Spacer(minLength: Theme.Space.m)
-                if profile.liveSessions > 0 {
-                    Text(String(format: tr("%@ running"), String(profile.liveSessions)))
-                        .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary).fixedSize()
-                }
-                Button(action: copy) { Image(systemName: "doc.on.doc") }
-                    .buttonStyle(.plain).foregroundStyle(Theme.textSecondary)
-                    .help(tr("Copy command")).accessibilityLabel(tr("Copy command"))
-                Button(signedOut ? tr("Sign in") : tr("Open in Terminal"), action: open)
-                    .buttonStyle(PillButtonStyle()).controlSize(.small).fixedSize()
+        HStack(spacing: Theme.Space.m) {
+            ZStack(alignment: .bottomTrailing) {
+                Text(String(title.prefix(1)).uppercased())
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(Theme.surfaceRaised))
+                Circle().fill(dot).frame(width: 9, height: 9).accessibilityHidden(true)
             }
-            .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary).lineLimit(1).truncationMode(.middle)
+                if !detail.isEmpty { Text(detail).font(Theme.secondary).foregroundStyle(Theme.textSecondary).lineLimit(1) }
+            }
+            Spacer(minLength: Theme.Space.m)
+            if profile.liveSessions > 0 {
+                Text(String(format: tr("%@ running"), String(profile.liveSessions)))
+                    .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary).fixedSize()
+            }
+            Button(action: copy) { Image(systemName: "doc.on.doc") }
+                .buttonStyle(.plain).foregroundStyle(Theme.textSecondary)
+                .help(tr("Copy command")).accessibilityLabel(tr("Copy command"))
+            Button(signedOut ? tr("Sign in") : tr("Open in Terminal"), action: open)
+                .buttonStyle(PillButtonStyle()).controlSize(.small).fixedSize()
         }
+        .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
     }
 }
 

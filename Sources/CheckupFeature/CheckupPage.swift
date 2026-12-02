@@ -159,16 +159,25 @@ struct CheckupPage: View {
                    subtitle: tr("The AI on this Mac reads what Thermo measured and tells you what to do first, and whether it interrupts your work.")) {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 if let backend = ai.backend { controls(backend) } else {
-                    EmptyState(symbol: "sparkles", title: tr("No AI found on this Mac."),
-                               detail: tr("Start magpie, Ollama or LM Studio, or install Claude Code, then try again."))
-                    Button(tr("Look again")) { ai.discover(force: true) }.buttonStyle(PillButtonStyle())
+                    InspectorPanel {
+                        VStack(alignment: .leading, spacing: Theme.Space.m) {
+                            Label(tr("No AI found on this Mac."), systemImage: "sparkles")
+                                .font(Theme.heading).foregroundStyle(Theme.textPrimary)
+                            Text(tr("Start magpie, Ollama or LM Studio, or install Claude Code, then try again."))
+                                .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Button { ai.discover(force: true) } label: {
+                                Label(tr("Look again"), systemImage: "arrow.clockwise")
+                            }.buttonStyle(PillButtonStyle(prominent: true))
+                        }.padding(Theme.Space.l)
+                    }
                 }
                 if model.phase == .preview, let s = model.snapshot { preview(s) }
                 if case .failed(let why) = model.phase {
                     NoticeBanner(text: why, dismiss: { model.cancel() })
                 }
                 if let r = model.report { report(r) }
-                else if ai.backend != nil, model.phase == .idle { scope }
+                else if model.phase == .idle { scope }
                 if let issue=model.featureIssue {Text(issue).font(Theme.secondary).foregroundStyle(Theme.caution)}
                 ForEach(model.featureSuggestions){item in
                     VStack(alignment:.leading,spacing:Theme.Space.s){
@@ -179,8 +188,12 @@ struct CheckupPage: View {
                         Text(item.storage).font(Theme.caption).foregroundStyle(Theme.textTertiary)
                     }.padding(Theme.Space.m).glass()
                 }
-                Toggle(tr("Suggest features for check-up findings"),isOn:Binding(get:{model.recommendationsEnabled},set:{model.recommendationsEnabled=$0}))
-                    .font(Theme.secondary).toggleStyle(.switch).controlSize(.small)
+                Divider()
+                Toggle(isOn: Binding(get: { model.recommendationsEnabled }, set: { model.recommendationsEnabled = $0 })) {
+                    Label(tr("Suggest features for check-up findings"), systemImage: "lightbulb")
+                        .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                }
+                .toggleStyle(.switch).controlSize(.small)
             }
         }
         .onAppear {ai.discover();refreshSuggestions()}
@@ -207,20 +220,22 @@ struct CheckupPage: View {
         ]
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
             Text(tr("What it looks at")).font(Theme.sectionTitle).foregroundStyle(Theme.textSecondary)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: Theme.Space.m), GridItem(.flexible(), spacing: Theme.Space.m)],
-                      alignment: .leading, spacing: Theme.Space.m) {
-                ForEach(parts, id: \.1) { symbol, title, detail in
-                    HStack(alignment: .top, spacing: Theme.Space.m) {
-                        Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.textSecondary)
-                            .frame(width: 20).accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
-                            Text(detail).font(Theme.caption).foregroundStyle(Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 0)
+            InspectorPanel {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 188), spacing: Theme.Space.l)],
+                          alignment: .leading, spacing: Theme.Space.l) {
+                    ForEach(parts, id: \.1) { symbol, title, detail in
+                        HStack(alignment: .top, spacing: Theme.Space.s) {
+                            Image(systemName: symbol)
+                                .font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.accent)
+                                .frame(width: 26, height: 24).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                                Text(detail).font(Theme.caption).foregroundStyle(Theme.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(Theme.Space.m).frame(maxWidth: .infinity, alignment: .leading).glass()
-                }
+                }.padding(Theme.Space.l)
             }
         }
     }

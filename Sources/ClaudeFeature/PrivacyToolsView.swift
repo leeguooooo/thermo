@@ -142,9 +142,9 @@ struct PrivacyToolsView: View {
         }
         var tags: [(String, Bool)] {
             switch self {
-            case .location, .webRTC: return [(tr("Quit browsers first"), false), (tr("Backed up"), false)]
-            case .cookies: return [(tr("Quit browsers first"), false), (tr("Signs you out"), true)]
-            case .restoreBrowser: return [(tr("Quit browsers first"), false)]
+            case .location, .webRTC: return [(tr("Backed up"), false)]
+            case .cookies: return [(tr("Signs you out"), true)]
+            case .restoreBrowser: return []
             case .environment: return [(tr("Cannot be undone"), true)]
             case .dns: return [(tr("Administrator approval"), false)]
             case .lookup: return [(tr("Sends your public IP"), false)]
@@ -178,11 +178,17 @@ struct PrivacyToolsView: View {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 SectionHeader(title: tr("Browser profiles")) {
                     HStack(spacing: Theme.Space.s) {
-                        InfoButton(text: tr("Chrome, Edge, Brave and Firefox standard profiles only. Browsers must be fully closed before changes; Thermo never closes them."))
                         Button(tr("Scan profiles")) { model.inspect() }.buttonStyle(PillButtonStyle()).controlSize(.small)
+                            .disabled(model.busy)
                     }
                 }
                 InspectorPanel {
+                    HStack(spacing: Theme.Space.s) {
+                        Label(tr("Quit browsers first"), systemImage: "exclamationmark.circle")
+                            .font(Theme.caption).foregroundStyle(Theme.textSecondary)
+                        InfoButton(text: tr("Chrome, Edge, Brave and Firefox standard profiles only. Browsers must be fully closed before changes; Thermo never closes them."))
+                    }.padding(.horizontal, 14).padding(.vertical, Theme.Space.s)
+                    InspectorDivider()
                     if !model.profiles.isEmpty {
                         HStack(alignment: .top, spacing: Theme.Space.m) {
                             Image(systemName: "globe").font(.system(size: 13)).foregroundStyle(Theme.textTertiary)
@@ -243,9 +249,15 @@ struct PrivacyToolsView: View {
             Image(systemName: action.symbol).font(.system(size: 13)).foregroundStyle(Theme.textTertiary)
                 .frame(width: 18).frame(maxHeight: .infinity, alignment: .top).padding(.top, 2).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                HStack(spacing: Theme.Space.s) {
-                    Text(action.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
-                    ForEach(action.tags, id: \.0) { tag in RequirementTag(text: tag.0, warning: tag.1) }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Space.s) {
+                        Text(action.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                        actionTags(action)
+                    }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                        Text(action.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                        actionTags(action)
+                    }
                 }
                 if let detected {
                     Text(detected).font(Theme.mono).foregroundStyle(Theme.textPrimary)
@@ -263,6 +275,12 @@ struct PrivacyToolsView: View {
         }
         .padding(.horizontal, 14).padding(.vertical, Theme.Space.m)
         .hoverHighlight()
+    }
+
+    private func actionTags(_ action: Action) -> some View {
+        HStack(spacing: Theme.Space.xs) {
+            ForEach(action.tags, id: \.0) { tag in RequirementTag(text: tag.0, warning: tag.1) }
+        }
     }
 
     private func linkRow(_ symbol: String, _ title: String, _ open: @escaping () -> Void) -> some View {

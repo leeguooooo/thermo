@@ -156,32 +156,27 @@ struct HistoryPage: View {
     var body: some View {
         let counts = featureCounts
         return WindowPage(title: tr("History"), subtitle: tr("Every change Thermo made, and where to undo it."), trailing: {
-            SearchField(text: $query, width: 180)
+            Button { model.load() } label: { Label(tr("Refresh"), systemImage: "arrow.clockwise") }
+                .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.busy || model.reading)
         }) {
-            HStack(spacing: Theme.Space.s) {
-                Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(Theme.textTertiary).accessibilityHidden(true)
-                Text(FS.tilde(services.journalURL.path)).font(Theme.mono).foregroundStyle(Theme.textTertiary)
-                    .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                Spacer(minLength: Theme.Space.s)
-                if model.busy || model.reading { ProgressView().controlSize(.small) }
-                if counts.count > 1 || !feature.isEmpty {
-                    // A pill like Refresh beside it; a pop-up button sized to its longest entry looked out of place.
-                    Menu {
-                        Button(tr("All kinds")) { feature = "" }
-                        Divider()
-                        ForEach(counts, id: \.0) { f, n in Button(Self.featureName(f) + " (\(n))") { feature = f } }
-                    } label: {
-                        Label(feature.isEmpty ? tr("All kinds") : Self.featureName(feature), systemImage: "line.3.horizontal.decrease")
+            if !model.records.isEmpty {
+                HStack(spacing: Theme.Space.m) {
+                    SearchField(text: $query)
+                    if counts.count > 1 || !feature.isEmpty {
+                        Menu {
+                            Button(tr("All kinds")) { feature = "" }
+                            Divider()
+                            ForEach(counts, id: \.0) { f, n in
+                                Button(Self.featureName(f) + " (\(n))") { feature = f }
+                            }
+                        } label: {
+                            Label(feature.isEmpty ? tr("All kinds") : Self.featureName(feature), systemImage: "line.3.horizontal.decrease")
+                        }
+                        .menuStyle(.button).controlSize(.small).fixedSize().help(tr("Show one kind of change"))
                     }
-                    .menuStyle(.button).buttonStyle(PillButtonStyle()).controlSize(.small).fixedSize()
-                    .help(tr("Show one kind of change"))
+                    if model.busy || model.reading { ProgressView().controlSize(.small) }
                 }
-                Button { model.load() } label: { Label(tr("Refresh"), systemImage: "arrow.clockwise") }
-                    .buttonStyle(PillButtonStyle()).controlSize(.small)
-                    .help(tr("Refresh"))
-                    .disabled(model.busy || model.reading)
             }
-            .padding(.horizontal, 2)
             if let notice = model.notice { NoticeBanner(text: notice) { model.notice = nil } }
             if let issue = model.readIssue { NoticeBanner(text: issue) }
             if !model.loaded {
@@ -189,7 +184,8 @@ struct HistoryPage: View {
             } else if model.records.isEmpty {
                 InspectorPanel {
                     EmptyState(symbol: "clock.arrow.circlepath",
-                               title: tr(model.readIssue == nil ? "No operations recorded yet. Cleanups, uninstalls, agent fixes, Claude resets, privacy changes and tab batches will appear here." : "No verified history records are available."))
+                               title: tr(model.readIssue == nil ? "No operations recorded yet." : "No verified history records are available."),
+                               detail: model.readIssue == nil ? tr("Cleanups, uninstalls, agent fixes, Claude resets, privacy changes and tab batches will appear here.") : nil)
                 }
             } else {
                 let _ = expandForSnapshot()
@@ -213,6 +209,9 @@ struct HistoryPage: View {
                     }
                 }
             }
+            Label(FS.tilde(services.journalURL.path), systemImage: "doc.text")
+                .font(Theme.mono).foregroundStyle(Theme.textTertiary)
+                .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
         }
         .onAppear { model.load() }
         .sheet(item: $restoring) { record in restoreSheet(record) }
@@ -298,7 +297,7 @@ struct HistoryPage: View {
                 Image(systemName: Self.symbol(r)).font(.system(size: 12, weight: .medium))
                     .foregroundStyle(failed ? Theme.caution : Theme.textSecondary)
                     .frame(width: 24, height: 24)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.06)))
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.surfaceRaised))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
