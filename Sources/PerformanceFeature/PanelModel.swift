@@ -57,10 +57,10 @@ final class PanelModel: ObservableObject {
     @Published private(set) var currentDownload: Double?
     @Published private(set) var memoryStats: SystemStats.Memory?
     @Published private(set) var diskStats: SystemStats.Disk?
-    @Published private(set) var cpu: [Double] = []
-    @Published private(set) var gpu: [Double] = []
-    @Published private(set) var memory: [Double] = []
-    @Published private(set) var download: [Double] = []
+    @Published private(set) var cpu: [Double?] = []
+    @Published private(set) var gpu: [Double?] = []
+    @Published private(set) var memory: [Double?] = []
+    @Published private(set) var download: [Double?] = []
     @Published private(set) var upload: Double?
     @Published private(set) var batteryMinutesLeft: Int?
     let chip = PanelModel.chipName()
@@ -92,6 +92,8 @@ final class PanelModel: ObservableObject {
 
     /// Hidden panels do not retain periodic CPU, memory, GPU or network reads.
     private var interval: TimeInterval = 0
+    private var lastChartSample: Date?
+    private var interruptedHistory = false
 
     func setActive(_ requested: Bool) {
         let on = requested && samplingAllowed()
@@ -105,7 +107,7 @@ final class PanelModel: ObservableObject {
         timer?.invalidate()
         timer = nil
         resetBaselines()
-        guard on else { return }
+        guard on else { interruptedHistory = lastChartSample != nil; return }
         sample()
         timer = Timer.scheduledTimer(withTimeInterval: wanted, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.sample() } }
     }
@@ -137,10 +139,15 @@ final class PanelModel: ObservableObject {
         currentCPU = finite(reading.cpu); currentGPU = finite(reading.gpu)
         currentDownload = finite(reading.download); upload = finite(reading.upload)
         memoryStats = reading.memory; diskStats = reading.disk; batteryMinutesLeft = reading.batteryMinutes
-        if let p = currentCPU { push(&cpu, p) }
-        if let g = currentGPU { push(&gpu, g) }
-        if let m = memoryStats { push(&memory, Double(m.usedBytes) / Double(max(1, m.totalBytes)) * 100) }
-        if let d = currentDownload { push(&download, d) }
+        let now = Date()
+        let elapsed = lastChartSample.map { now.timeIntervalSince($0) } ?? 0
+        let missed = max(interruptedHistory ? 1 : 0, min(Double(Self.length), (elapsed / 2).rounded() - 1))
+        lastChartSample = now
+        interruptedHistory = false
+        push(&cpu, currentCPU, missed: Int(missed))
+        push(&gpu, currentGPU, missed: Int(missed))
+        push(&memory, memoryStats.map { Double($0.usedBytes) / Double(max(1, $0.totalBytes)) * 100 }, missed: Int(missed))
+        push(&download, currentDownload, missed: Int(missed))
     }
 
     func finishStopping() async {
@@ -155,8 +162,8 @@ final class PanelModel: ObservableObject {
         memoryStats = nil; diskStats = nil; batteryMinutesLeft = nil
     }
 
-    private func push(_ series: inout [Double], _ value: Double) {
-        guard value.isFinite else { return }
+    private func push(_ series: inout [Double?], _ value: Double?, missed: Int) {
+        series.append(contentsOf: repeatElement(nil, count: missed))
         series.append(value)
         if series.count > Self.length { series.removeFirst(series.count - Self.length) }
     }

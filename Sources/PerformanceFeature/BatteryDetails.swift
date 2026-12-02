@@ -37,7 +37,6 @@ struct BatteryDetails: View {
 
     var body: some View {
         let rows = self.rows
-        let pairs = stride(from: 0, to: rows.count, by: 2).map { Array(rows[$0..<min($0 + 2, rows.count)]) }
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
             SectionHeader(title: tr("Battery")) {
                 if battery.charging {
@@ -45,23 +44,19 @@ struct BatteryDetails: View {
                 }
             }
             InspectorPanel {
-                ForEach(Array(pairs.enumerated()), id: \.offset) { i, pair in
-                    if i > 0 { InspectorDivider(inset: Theme.Space.l) }
-                    HStack(spacing: 0) {
-                        ForEach(Array(pair.enumerated()), id: \.offset) { j, row in
-                            if j > 0 { Rectangle().fill(Theme.hairline).frame(width: 1).padding(.vertical, Theme.Space.s) }
-                            HStack(spacing: Theme.Space.s) {
-                                Text(row.0).font(Theme.secondary).foregroundStyle(Theme.textSecondary).lineLimit(1)
-                                Spacer(minLength: Theme.Space.xs)
-                                Text(row.1).font(Theme.figure(.row)).foregroundStyle(Theme.textPrimary).contentTransition(.numericText())
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.s)
-                            .frame(maxWidth: .infinity)
-                            .accessibilityElement(children: .combine)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: Theme.Space.l, alignment: .leading)],
+                          alignment: .leading, spacing: Theme.Space.m) {
+                    ForEach(rows, id: \.0) { row in
+                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                            Text(row.0).font(Theme.label).foregroundStyle(Theme.textSecondary)
+                            Text(row.1).font(Theme.figure(.large)).foregroundStyle(Theme.textPrimary)
+                                .contentTransition(.numericText()).lineLimit(2)
                         }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .accessibilityElement(children: .combine)
                     }
                 }
+                .padding(Theme.Space.l)
             }
         }
     }

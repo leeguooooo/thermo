@@ -120,12 +120,15 @@ struct AppStorePage: View {
                 }
             }.frame(width: 30, height: 30)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(verbatim: app.title).font(.system(size: 13, weight: .medium))
-                    if let category = app.category { Text(verbatim: StoreCategory.title(category,localize:{tr($0)})).font(Theme.caption).foregroundStyle(Theme.textTertiary) }
+                Text(verbatim: app.title).font(Theme.heading).foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let category = app.category {
+                    Text(verbatim: StoreCategory.title(category,localize:{tr($0)}))
+                        .font(Theme.caption).foregroundStyle(Theme.textTertiary)
                 }
                 if let text = description(app) {
-                    Text(verbatim: text).font(Theme.caption).foregroundStyle(Theme.textSecondary).lineLimit(3)
+                    Text(verbatim: text).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                        .lineLimit(3).fixedSize(horizontal: false, vertical: true).help(text)
                 }
             }
             Spacer(minLength: 8)

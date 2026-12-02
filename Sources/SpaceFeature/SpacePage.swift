@@ -559,7 +559,7 @@ struct SpacePage: View {
             }
         } below: {
             ThermoTabs(selection: $tab, options: [(.browse, tr("Folders")), (.large, tr("Large files")), (.duplicates, tr("Duplicates"))],
-                       label: tr("Show"))
+                       size: .navigation, label: tr("Show"))
         }
     }
 
@@ -604,9 +604,13 @@ struct SpacePage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
                     // The page's hero: the folder drawn to scale.
-                    VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    VStack(alignment: .leading, spacing: Theme.Space.m) {
                         HStack(spacing: Theme.Space.s) {
                             pathBar(t)
+                            Spacer(minLength: 0)
+                            Text(f.entry.sizeText).font(Theme.figure(.large))
+                                .foregroundStyle(Theme.textPrimary).fixedSize()
+                                .contentTransition(.numericText())
                             if let backend = ai.backend, !SpaceLens.isVirtual(model.path), !f.children.isEmpty {
                                 Button { tidying = folderQuestion(f) } label: { Label(tr("Tidy with AI"), systemImage: "sparkles") }
                                     .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.working)
@@ -616,9 +620,11 @@ struct SpacePage: View {
                         Treemap(entries: f.children, parentBytes: f.entry.bytes, picked: Set(model.basket.keys)) { e in
                             if e.isDir { model.open(e.path) }
                         }
-                        .frame(height: 220)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusSmall + 2, style: .continuous))
+                        .frame(height: 210)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
                     }
+                    .padding(Theme.Space.m)
+                    .glass()
                     LazyVStack(spacing: 0) {
                         ForEach(Array(f.children.enumerated()), id: \.element.id) { i, e in
                             if i > 0 { InspectorDivider(inset: 72) }
@@ -681,8 +687,6 @@ struct SpacePage: View {
                     }
                     .buttonStyle(.plain)
                 }
-                Text(model.folder?.entry.sizeText ?? tr("Size unavailable")).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary)
-                    .padding(.leading, 6).contentTransition(.numericText())
                 if t.root == "/", model.path != model.home, !model.path.hasPrefix(model.home + "/"), t.folder(model.home) != nil {
                     Button { model.open(model.home) } label: { Label(tr("Home folder"), systemImage: "house") }
                         .buttonStyle(PillButtonStyle()).controlSize(.small).padding(.leading, Theme.Space.s)
@@ -712,12 +716,12 @@ struct SpacePage: View {
             Spacer(minLength: Theme.Space.s)
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.07))
+                    Capsule().fill(Theme.surfaceRaised)
                     Capsule().fill(Theme.accent.opacity(0.8))
-                        .frame(width: max(2, g.size.width * CGFloat(Double(e.bytes) / Double(max(total, 1)))))
+                        .frame(width: g.size.width * min(1, max(0, CGFloat(Double(e.bytes) / Double(max(total, 1))))))
                 }
             }
-            .frame(width: 80, height: 4).accessibilityHidden(true)
+            .frame(minWidth: 25, idealWidth: 64, maxWidth: 80, minHeight: 4, maxHeight: 4).accessibilityHidden(true)
             Text(e.sizeText).font(Theme.figure(.row, weight: .medium)).foregroundStyle(Theme.textPrimary)
                 .frame(minWidth: 76, alignment: .trailing)
             Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.textTertiary.opacity(canOpen ? 1 : 0))
@@ -801,7 +805,8 @@ struct SpacePage: View {
                     .pickerStyle(.menu).labelsHidden().fixedSize().controlSize(.small)
                     .accessibilityLabel(tr("Not opened for"))
                 }
-                .padding(.horizontal, 2)
+                .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
+                .glass()
                 if olderThan > 0 {
                     let unknown = (model.tree?.large ?? []).filter { (model.lastOpened[$0.path] ?? nil) == nil }.count
                     if unknown > 0 {
@@ -832,10 +837,12 @@ struct SpacePage: View {
                     .lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: Theme.Space.s)
-            Text(opened.map { tr("opened %1$@", AgeFormat.string($0)) } ?? tr("changed %1$@", AgeFormat.string(f.modified)))
-                .font(Theme.caption).foregroundStyle(Theme.textSecondary).frame(width: 130, alignment: .trailing)
-            Text(ByteFormat.string(f.bytes)).font(Theme.figure(.row, weight: .medium)).foregroundStyle(Theme.textPrimary)
-                .frame(width: 76, alignment: .trailing)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(ByteFormat.string(f.bytes)).font(Theme.figure(.row)).foregroundStyle(Theme.textPrimary)
+                Text(opened.map { tr("opened %1$@", AgeFormat.string($0)) } ?? tr("changed %1$@", AgeFormat.string(f.modified)))
+                    .font(Theme.caption).foregroundStyle(Theme.textSecondary)
+            }
+            .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, Theme.Space.m + 2).padding(.vertical, Theme.Space.s)
         .background(picked ? Theme.accent.opacity(0.07) : .clear)
@@ -848,32 +855,35 @@ struct SpacePage: View {
     @ViewBuilder var duplicateList: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
-                HStack(spacing: Theme.Space.s) {
-                    if let groups = model.duplicates, !groups.isEmpty, !model.findingDuplicates {
-                        let copies = groups.flatMap { $0.paths.dropFirst() }
-                        SelectAllButton(title: tr("Duplicates"), available: copies.count,
-                                        selected: copies.filter { model.basket[$0] != nil }.count,
-                                        selectAll: { model.pickAllButOldest() },
-                                        clear: { model.unpick(Array(copies)) })
-                            .disabled(model.working)
-                    } else {
-                        Text(tr("Duplicates")).font(Theme.sectionTitle).foregroundStyle(Theme.textSecondary)
-                    }
-                    InfoButton(text: tr("Identical files of 1 MB or more in Desktop, Documents, Downloads, Movies, Music and Pictures, compared byte for byte."))
-                    Spacer()
-                    if model.findingDuplicates {
-                        Button(tr(model.stoppingDuplicates ? "Stopping…" : "Stop")) { model.stopDuplicates() }
-                            .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.stoppingDuplicates)
-                    } else {
-                        if let d = model.duplicates, !d.isEmpty {
-                            Button(tr("Keep the oldest of each")) { model.pickAllButOldest() }
-                                .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.working)
+                if model.findingDuplicates || model.duplicates != nil {
+                    HStack(spacing: Theme.Space.s) {
+                        if let groups = model.duplicates, !groups.isEmpty, !model.findingDuplicates {
+                            let copies = groups.flatMap { $0.paths.dropFirst() }
+                            SelectAllButton(title: tr("Duplicates"), available: copies.count,
+                                            selected: copies.filter { model.basket[$0] != nil }.count,
+                                            selectAll: { model.pickAllButOldest() },
+                                            clear: { model.unpick(Array(copies)) })
+                                .disabled(model.working)
+                        } else {
+                            Text(tr("Duplicates")).font(Theme.sectionTitle).foregroundStyle(Theme.textSecondary)
                         }
-                        Button(model.duplicates == nil ? tr("Find duplicates") : tr("Look again")) { model.findDuplicates() }
-                            .buttonStyle(PillButtonStyle(prominent: model.duplicates == nil)).controlSize(.small).disabled(model.working)
+                        InfoButton(text: tr("Identical files of 1 MB or more in Desktop, Documents, Downloads, Movies, Music and Pictures, compared byte for byte."))
+                        Spacer()
+                        if model.findingDuplicates {
+                            Button(tr(model.stoppingDuplicates ? "Stopping…" : "Stop")) { model.stopDuplicates() }
+                                .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.stoppingDuplicates)
+                        } else {
+                            if let d = model.duplicates, !d.isEmpty {
+                                Button(tr("Keep the oldest of each")) { model.pickAllButOldest() }
+                                    .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.working)
+                            }
+                            Button(model.duplicates == nil ? tr("Find duplicates") : tr("Look again")) { model.findDuplicates() }
+                                .buttonStyle(PillButtonStyle(prominent: model.duplicates == nil)).controlSize(.small).disabled(model.working)
+                        }
                     }
+                    .padding(.horizontal, Theme.Space.m).padding(.vertical, Theme.Space.s)
+                    .glass()
                 }
-                .padding(.horizontal, 2)
                 if model.findingDuplicates {
                     NoticeBanner(text: model.duplicateProgress.map { p in p.total > 0 ? "\(p.stage) \(p.done)/\(p.total)" : p.stage } ?? tr("Looking…"), busy: true)
                     SkeletonList(rows: 4)
@@ -903,18 +913,35 @@ struct SpacePage: View {
                                 EmptyState(symbol: "questionmark.circle", title: tr("No confirmed duplicate groups in this incomplete scan."))
                             }
                         } else {
-                            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-                                Text(model.duplicateSizeText).font(Theme.figure(.metric)).foregroundStyle(Theme.textPrimary)
-                                    .contentTransition(.numericText())
-                                Text(tr("%1$@ could be freed by keeping one copy of each.", model.duplicateSizeText))
-                                    .font(Theme.secondary).foregroundStyle(Theme.textSecondary).lineLimit(1)
-                            }
-                            .padding(.horizontal, 2)
+                            Label(tr("%1$@ could be freed by keeping one copy of each.", model.duplicateSizeText), systemImage: "doc.on.doc")
+                                .font(Theme.heading).foregroundStyle(Theme.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, Theme.Space.xs)
                             ForEach(groups) { duplicateCard($0) }
                         }
                     } else {
-                        EmptyState(symbol: "doc.on.doc", title: tr("Find duplicates"),
-                                   detail: tr("Identical files of 1 MB or more in Desktop, Documents, Downloads, Movies, Music and Pictures, compared byte for byte."))
+                        HStack(alignment: .top, spacing: Theme.Space.l) {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 24, weight: .medium)).foregroundStyle(Theme.accent)
+                                .frame(width: 48, height: 48)
+                                .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                                HStack(spacing: Theme.Space.xs) {
+                                    Text(tr("Duplicates")).font(Theme.heading).foregroundStyle(Theme.textPrimary)
+                                    InfoButton(text: tr("Identical files of 1 MB or more in Desktop, Documents, Downloads, Movies, Music and Pictures, compared byte for byte."))
+                                }
+                                Text(tr("Identical files of 1 MB or more in Desktop, Documents, Downloads, Movies, Music and Pictures, compared byte for byte."))
+                                    .font(Theme.body).foregroundStyle(Theme.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Button(tr("Find duplicates")) { model.findDuplicates() }
+                                    .buttonStyle(PillButtonStyle(prominent: true)).disabled(model.working)
+                                    .padding(.top, Theme.Space.xs)
+                            }
+                        }
+                        .padding(Theme.Space.l)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .glass()
                     }
                 }
             }

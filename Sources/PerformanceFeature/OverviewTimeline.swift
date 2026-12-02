@@ -90,6 +90,70 @@ final class TimelineEvents: ObservableObject {
     }
 }
 
+/// Swift Charts joins every point in a series, including across missing readings.
+struct HistoryChartSample: Identifiable {
+    let id: Int
+    let time: Date
+    let value: Double
+    let segment: Int
+    private(set) var isolated: Bool
+
+    static func samples(_ history: [HistoryPoint], value key: KeyPath<HistoryPoint, Double?>) -> [Self] {
+        var samples: [Self] = []
+        samples.reserveCapacity(history.count)
+        var previous: Date?
+        var segment = 0
+        for (index, point) in history.enumerated() {
+            guard let value = point[keyPath: key], value.isFinite else {
+                previous = nil
+                continue
+            }
+            // The longest configured polling interval is 5 s. Longer pauses should remain visible.
+            let elapsed = previous.map { point.time.timeIntervalSince($0) }
+            let connected = elapsed.map { $0 > 0 && $0 <= 15 } ?? false
+            if connected {
+                samples[samples.count - 1].isolated = false
+            } else {
+                segment = index
+            }
+            samples.append(Self(id: index, time: point.time, value: value, segment: segment, isolated: !connected))
+            previous = point.time
+        }
+        return samples
+    }
+}
+
+/// Share gap handling between the standalone sensor chart and the overview timeline.
+struct TemperatureSeriesMarks: ChartContent {
+    let cpu: [HistoryChartSample]
+    let gpu: [HistoryChartSample]
+    let unit: String
+    let temperature: (Double) -> Double
+    var interpolation: InterpolationMethod = .linear
+
+    var body: some ChartContent {
+        marks(cpu, sensor: "CPU")
+        marks(gpu, sensor: "GPU")
+    }
+
+    @ChartContentBuilder
+    private func marks(_ samples: [HistoryChartSample], sensor: String) -> some ChartContent {
+        ForEach(samples) { sample in
+            let x = PlottableValue.value("Time", sample.time)
+            let y = PlottableValue.value(unit, temperature(sample.value))
+            if sample.isolated {
+                PointMark(x: x, y: y)
+                    .symbolSize(22)
+                    .foregroundStyle(by: .value("Sensor", sensor))
+            } else {
+                LineMark(x: x, y: y, series: .value("Segment", "\(sensor)-\(sample.segment)"))
+                    .interpolationMethod(interpolation)
+                    .foregroundStyle(by: .value("Sensor", sensor))
+            }
+        }
+    }
+}
+
 /// Temperature over load for the last 15 minutes, with the events above drawn across both.
 struct HeatTimeline: View {
     let history: [HistoryPoint]
@@ -106,19 +170,13 @@ struct HeatTimeline: View {
     var body: some View {
         let window = domain
         let visible = history.filter { window.contains($0.time) }
-        let loadTop = max(2, (visible.compactMap(\.load).filter(\.isFinite).max() ?? 0) * 1.15)
+        let cpu = HistoryChartSample.samples(visible, value: \.cpu)
+        let gpu = HistoryChartSample.samples(visible, value: \.gpu)
+        let load = HistoryChartSample.samples(visible, value: \.load)
+        let loadTop = max(2, (load.lazy.map(\.value).max() ?? 0) * 1.15)
         return VStack(alignment: .leading, spacing: 4) {
             Chart {
-                ForEach(visible) { p in
-                    if let c = p.cpu, c.isFinite {
-                        LineMark(x: .value("Time", p.time), y: .value("°", temperature(c)), series: .value("Sensor", "CPU"))
-                            .foregroundStyle(by: .value("Sensor", "CPU")).interpolationMethod(.monotone)
-                    }
-                    if let g = p.gpu, g.isFinite {
-                        LineMark(x: .value("Time", p.time), y: .value("°", temperature(g)), series: .value("Sensor", "GPU"))
-                            .foregroundStyle(by: .value("Sensor", "GPU")).interpolationMethod(.monotone)
-                    }
-                }
+                TemperatureSeriesMarks(cpu: cpu, gpu: gpu, unit: "°", temperature: temperature, interpolation: .monotone)
                 ForEach(events) { e in
                     RuleMark(x: .value("Time", e.time))
                         .foregroundStyle(Theme.border).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
@@ -135,7 +193,7 @@ struct HeatTimeline: View {
             .chartLegend(position: .top, alignment: .trailing)
             .chartForegroundStyleScale(["CPU": Theme.caution, "GPU": Color(red: 1.0, green: 0.45, blue: 0.62)])
             .chartOverlay { _ in
-                if !visible.contains(where: { $0.cpu?.isFinite == true || $0.gpu?.isFinite == true }) {
+                if cpu.isEmpty && gpu.isEmpty {
                     Text(tr("Waiting for temperature readings…")).font(Theme.caption).foregroundStyle(Theme.textTertiary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -144,12 +202,17 @@ struct HeatTimeline: View {
             .accessibilityLabel(tr("Temperature, last 15 minutes"))
 
             Chart {
-                ForEach(visible) { p in
-                    if let l = p.load, l.isFinite {
-                        AreaMark(x: .value("Time", p.time), y: .value("Load", min(l, loadTop)))
+                ForEach(load) { sample in
+                    let x = PlottableValue.value("Time", sample.time)
+                    let y = PlottableValue.value("Load", min(sample.value, loadTop))
+                    if sample.isolated {
+                        PointMark(x: x, y: y).symbolSize(22).foregroundStyle(Theme.accent)
+                    } else {
+                        AreaMark(x: x, y: y, series: .value("Segment", sample.segment))
                             .foregroundStyle(LinearGradient(colors: [Theme.accent.opacity(0.35), Theme.accent.opacity(0.02)], startPoint: .top, endPoint: .bottom))
                             .interpolationMethod(.monotone)
-                        LineMark(x: .value("Time", p.time), y: .value("Load", min(l, loadTop))).foregroundStyle(Theme.accent).interpolationMethod(.monotone)
+                        LineMark(x: x, y: y, series: .value("Segment", sample.segment))
+                            .foregroundStyle(Theme.accent).interpolationMethod(.monotone)
                     }
                 }
                 RuleMark(y: .value("Load", 1)).foregroundStyle(Theme.border).lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))

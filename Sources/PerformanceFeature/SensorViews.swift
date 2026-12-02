@@ -116,22 +116,15 @@ struct TemperatureChart: View {
     }
 
     var body: some View {
-        Chart {
-            ForEach(history) { p in
-                if let c = p.cpu, c.isFinite {
-                    LineMark(x: .value("Time", p.time), y: .value(fahrenheit ? "°F" : "°C", temperature(c)), series: .value("Sensor", "CPU"))
-                        .foregroundStyle(by: .value("Sensor", "CPU"))
-                }
-                if let g = p.gpu, g.isFinite {
-                    LineMark(x: .value("Time", p.time), y: .value(fahrenheit ? "°F" : "°C", temperature(g)), series: .value("Sensor", "GPU"))
-                        .foregroundStyle(by: .value("Sensor", "GPU"))
-                }
-            }
+        let cpu = HistoryChartSample.samples(history, value: \.cpu)
+        let gpu = HistoryChartSample.samples(history, value: \.gpu)
+        return Chart {
+            TemperatureSeriesMarks(cpu: cpu, gpu: gpu, unit: fahrenheit ? "°F" : "°C", temperature: temperature)
         }
         .chartYScale(domain: domain)
         .chartYAxisLabel(fahrenheit ? "°F" : "°C")
         .chartOverlay { _ in
-            if !history.contains(where: { $0.cpu?.isFinite == true || $0.gpu?.isFinite == true }) {
+            if cpu.isEmpty && gpu.isEmpty {
                 Text(tr("Waiting for temperature readings…")).font(Theme.caption).foregroundStyle(Theme.textTertiary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -298,13 +291,12 @@ struct FansView: View {
                 if fans.isEmpty {
                     EmptyState(symbol: "fan", title: tr("This Mac has no fans."))
                 } else {
-                    HStack(alignment: .top, spacing: 0) {
-                        ForEach(Array(fans.enumerated()), id: \.element.id) { i, f in
-                            if i > 0 { Rectangle().fill(Theme.hairline).frame(width: 1) }
-                            FanFigure(fan: f, checking: monitor.helperState == .unknown, stopped: monitor.stoppedFans.contains(f.id))
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 196), spacing: Theme.Space.m, alignment: .topLeading)],
+                              alignment: .leading, spacing: Theme.Space.s) {
+                        ForEach(fans) { fan in
+                            FanFigure(fan: fan, checking: monitor.helperState == .unknown, stopped: monitor.stoppedFans.contains(fan.id))
                         }
                     }
-                    .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 HStack(spacing: Theme.Space.m) {
@@ -319,7 +311,8 @@ struct FansView: View {
             }
             InspectorDivider(inset: 0)
             VStack(alignment: .leading, spacing: Theme.Space.s) {
-                Text(tr("Fan speed, last 10 minutes")).font(Theme.label).foregroundStyle(Theme.textTertiary)
+                Label(tr("Fan speed, last 10 minutes"), systemImage: "chart.xyaxis.line")
+                    .font(Theme.sectionTitle).foregroundStyle(Theme.textSecondary)
                 FanChart(history: monitor.history)
             }
             .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
@@ -424,11 +417,11 @@ struct FanFigure: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             HStack(spacing: Theme.Space.xs) {
-                Image(systemName: "fan").font(.system(size: 11, weight: .medium)).accessibilityHidden(true)
-                Text(fan.displayName).font(Theme.label)
+                Image(systemName: "fan").font(.system(size: 14, weight: .medium)).accessibilityHidden(true)
+                Text(fan.displayName).font(Theme.rowTitle)
                 if fan.manual == true { StatusTag(text: tr("manual"), color: Theme.caution) }
             }
-            .foregroundStyle(Theme.textTertiary)
+            .foregroundStyle(Theme.textSecondary)
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xs) {
                 if checking && (fan.rpm ?? 0) == 0 && !stopped {
                     // A zero while the helper is still being read says nothing yet.

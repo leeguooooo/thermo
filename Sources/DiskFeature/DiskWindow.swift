@@ -181,9 +181,11 @@ struct DiskHome: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: Theme.Space.xl) {
-                hero.padding(.top, 48)
-                CleanupProtectionsButton(disk: model)
+            VStack(alignment: .leading, spacing: Theme.Space.l) {
+                PageHeader(title: tr("Smart Scan")) {
+                    CleanupProtectionsButton(disk: model)
+                }
+                hero
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
                     if let r = model.report, !r.items.isEmpty {
                         SectionHeader(title: tr("Disk Cleanup")) {
@@ -227,9 +229,10 @@ struct DiskHome: View {
                     DiskCleanupResult(model: model)
                     if let report = model.report { scanInsights(report) }
                 }
-                .frame(maxWidth: Theme.pageWidth)
-                .padding(.horizontal, Theme.pagePadding)
             }
+            .frame(maxWidth: Theme.pageWidth, alignment: .leading)
+            .padding(.horizontal, Theme.pagePadding)
+            .padding(.top, Theme.pageTop)
             .padding(.bottom, Theme.Space.xxl)
             .frame(maxWidth: .infinity)
         }
@@ -274,18 +277,18 @@ struct DiskHome: View {
         }
     }
 
-    /// The page's one figure: how much can be freed, in a ring that becomes progress while working.
     @ViewBuilder var hero: some View {
         if model.cleaning {
-            HeroStatus(symbol: "trash", color: Theme.caution, title: tr("Cleaning…"),
-                       subtitle: model.cleaningStep,
-                       progress: Double(model.cleaningDone) / Double(max(1, model.cleaningTotal)))
+            scanPanel(symbol: "trash", tone: Theme.caution, title: tr("Cleaning…"), detail: model.cleaningStep) {
+                ProgressView(value: Double(model.cleaningDone), total: Double(max(1, model.cleaningTotal)))
+                    .progressViewStyle(.linear).tint(Theme.caution)
+            }
         } else if model.scanning {
-            VStack(spacing: Theme.Space.l) {
-                HeroStatus(symbol: "magnifyingglass", color: Theme.accent,
-                           title: model.report.map { tr("%1$@ found so far", ByteFormat.string($0.totalBytes)) } ?? tr("Looking for space you can free…"),
-                           subtitle: model.progress, spinning: true)
-                HStack(spacing: Theme.Space.m) {
+            scanPanel(symbol: "magnifyingglass", tone: Theme.accent,
+                      title: model.report.map { tr("%1$@ found so far", ByteFormat.string($0.totalBytes)) } ?? tr("Looking for space you can free…"),
+                      detail: model.progress) {
+                HStack(spacing: Theme.Space.s) {
+                    ProgressView().controlSize(.small)
                     Button(tr("Stop")) { model.stop() }.buttonStyle(PillButtonStyle()).disabled(model.stopping)
                     if !model.safeItems.isEmpty {
                         Button(tr("Clean %1$@", ByteFormat.string(model.safeBytes))) {
@@ -295,47 +298,69 @@ struct DiskHome: View {
                     }
                 }
             }
-        } else if let r = model.report {
-            let summary = DiskScanSummary(r, safeBytes: model.safeBytes)
-            VStack(spacing: Theme.Space.l) {
-                HeroStatus(symbol: summary.symbol, color: summary.color,
-                           title: summary.title, subtitle: summary.subtitle)
-                BigRoundButton(title: tr("Clean"), color: Theme.accent, busy: model.cleaning) {
-                    model.selectSafe()
-                    clean()
-                }
-                .disabled(model.safeItems.isEmpty)
-                HStack(spacing: Theme.Space.m) {
-                    ThermoTabs(selection: $model.scope, options: DiskModel.Scope.allCases.map { ($0, $0.label) }, size: .small,
-                               label: tr("Scan scope"))
-                    Button(tr("Scan again")) { model.scan() }.buttonStyle(PillButtonStyle()).controlSize(.small)
+        } else if let report = model.report {
+            let summary = DiskScanSummary(report, safeBytes: model.safeBytes)
+            scanPanel(symbol: summary.symbol, tone: summary.color, title: summary.title, detail: summary.subtitle) {
+                FlowLayout(spacing: Theme.Space.s) {
+                    Button(tr("Clean")) {
+                        model.selectSafe()
+                        clean()
+                    }
+                    .buttonStyle(PillButtonStyle(prominent: true))
+                    .disabled(model.safeItems.isEmpty)
+                    Button(tr("Scan again")) { model.scan() }.buttonStyle(PillButtonStyle())
+                    ThermoTabs(selection: $model.scope, options: DiskModel.Scope.allCases.map { ($0, $0.label) },
+                               size: .small, label: tr("Scan scope"))
                 }
             }
         } else {
-            VStack(spacing: Theme.Space.l) {
-                HeroStatus(symbol: "internaldrive", color: Theme.accent,
-                           title: tr("Find space you can free"),
-                           subtitle: model.loadingSaved ? tr("Loading saved results…") : tr("Old AI sessions, model downloads, agent leftovers, build output and caches. Nothing is removed until you choose."), spinning: model.loadingSaved)
-                BigRoundButton(title: tr("Scan"), color: Theme.accent) { model.scan() }
-                if let disk = Self.startupDisk() {
-                    // Low the same way the menu bar panel says so: under 20 GB, or over 90% used.
-                    let low = disk.free < 20_000_000_000 || Double(disk.free) < Double(disk.total) * 0.1
-                    VStack(spacing: Theme.Space.xs) {
-                        GeometryReader { g in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Theme.surfaceRaised)
-                                Capsule().fill(low ? Theme.caution : Theme.accent.opacity(0.8))
-                                    .frame(width: g.size.width * CGFloat(Double(disk.total - disk.free) / Double(max(disk.total, 1))))
-                            }
-                        }
-                        .frame(width: 280, height: 6).accessibilityHidden(true)
-                        Text(tr("%1$@ free of %2$@ on this Mac", ByteFormat.string(disk.free), ByteFormat.string(disk.total)))
-                            .font(Theme.caption.monospacedDigit()).foregroundStyle(low ? Theme.caution : Theme.textTertiary)
-                    }
-                    .padding(.top, Theme.Space.s)
+            scanPanel(symbol: "internaldrive.fill", tone: Theme.accent,
+                      title: tr("Find space you can free"),
+                      detail: model.loadingSaved ? tr("Loading saved results…") : tr("Old AI sessions, model downloads, agent leftovers, build output and caches. Nothing is removed until you choose.")) {
+                HStack(spacing: Theme.Space.m) {
+                    Button { model.scan() } label: { Label(tr("Scan"), systemImage: "magnifyingglass") }
+                        .buttonStyle(PillButtonStyle(prominent: true))
+                    if model.loadingSaved { ProgressView().controlSize(.small) }
                 }
             }
+            if let disk = Self.startupDisk() {
+                let usedFraction = min(1, max(0, 1 - Double(disk.free) / Double(disk.total)))
+                let low = disk.free < 20_000_000_000 || usedFraction > 0.9
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    Text(tr("%1$@ free of %2$@ on this Mac", ByteFormat.string(disk.free), ByteFormat.string(disk.total)))
+                        .font(Theme.secondary.monospacedDigit()).foregroundStyle(low ? Theme.caution : Theme.textSecondary)
+                    ProgressView(value: usedFraction)
+                        .progressViewStyle(.linear).tint(low ? Theme.caution : Theme.accent).accessibilityHidden(true)
+                }
+                .padding(.horizontal, Theme.Space.xs)
+            }
         }
+    }
+
+    private func scanPanel<Actions: View>(symbol: String, tone: Color, title: String, detail: String,
+                                          @ViewBuilder actions: () -> Actions) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            HStack(alignment: .top, spacing: Theme.Space.l) {
+                Image(systemName: symbol)
+                    .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(tone)
+                    .frame(width: 52, height: 52)
+                    .background(Circle().fill(tone.opacity(0.12)))
+                    .overlay(Circle().strokeBorder(tone.opacity(0.30), lineWidth: 1))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Text(title).font(.title2.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(detail).font(Theme.body).foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Divider()
+            actions()
+        }
+        .padding(Theme.Space.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glass()
     }
 
     /// Free space as macOS counts it for new files (purgeable space included), and the disk's size.
@@ -457,28 +482,36 @@ struct DiskCategoryPage: View {
         } else if model.scanning {
             SkeletonList(rows: 5)
         } else if model.report == nil || model.scopeNeedsRefresh(category: category) {
-            VStack(spacing: Theme.Space.m) {
-                EmptyState(symbol: "magnifyingglass", title: tr("Find space you can free")).padding(.bottom, -36)
-                Button(tr("Scan")) { model.scan(category: category) }.buttonStyle(PillButtonStyle(prominent: true))
-            }.frame(maxWidth: .infinity)
+            categoryScanPrompt(title: tr("Find space you can free"), action: tr("Scan"))
         } else if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             // The search hid every row: say so. A stopped or incomplete scan already has its banner above the list.
             EmptyState(symbol: "magnifyingglass", title: tr("No matching items"))
         } else if model.report?.cancelled == true {
-            VStack(spacing: Theme.Space.m) {
-                EmptyState(symbol: "pause.circle", title: tr("Scan stopped. These are partial results.")).padding(.bottom, -36)
-                Button(tr("Scan again")) { model.scan(category: category) }.buttonStyle(PillButtonStyle())
-            }.frame(maxWidth: .infinity)
+            categoryScanPrompt(title: tr("Scan stopped. These are partial results."), action: tr("Scan again"))
         } else if model.report?.resultState == .incomplete {
-            VStack(spacing: Theme.Space.m) {
-                EmptyState(symbol: "exclamationmark.triangle", title: tr("Scan incomplete"),
-                           detail: tr("Some locations or sizes could not be checked. Review the available results or scan again.")).padding(.bottom, -36)
-                Button(tr("Scan again")) { model.scan(category: category) }.buttonStyle(PillButtonStyle())
-            }.frame(maxWidth: .infinity)
+            categoryScanPrompt(title: tr("Scan incomplete"), action: tr("Scan again"),
+                               detail: tr("Some locations or sizes could not be checked. Review the available results or scan again."))
         } else {
             EmptyState(symbol: "checkmark.circle",
                        title: category == .aiSessions ? tr("No conversations are eligible. Recent, active or unverified data are kept.") : tr("Nothing here."))
         }
+    }
+
+    private func categoryScanPrompt(title: String, action: String, detail: String? = nil) -> some View {
+        HStack(alignment: .center, spacing: Theme.Space.m) {
+            Image(systemName: DiskStyle.icon(category))
+                .font(.system(size: 21, weight: .medium)).foregroundStyle(DiskStyle.tint(category))
+                .frame(width: 40, height: 40).background(DiskStyle.tint(category).opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                Text(title).font(Theme.heading).foregroundStyle(Theme.textPrimary)
+                if let detail { Text(detail).font(Theme.secondary).foregroundStyle(Theme.textSecondary) }
+            }.fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Theme.Space.xs)
+            Button(action) { model.scan(category: category) }
+                .buttonStyle(PillButtonStyle(prominent: true))
+        }
+        .padding(Theme.Space.l).glass()
     }
 
     /// Ticks every item of `rows` that can be cleaned, or clears them all when they already are.
@@ -502,10 +535,10 @@ struct DiskCategoryPage: View {
                             ? model.report.map { DiskStyle.categoryStatus($0, category) } ?? tr("Not scanned yet")
                             : tr("%1$@ · %2$@ selected", model.report.map { DiskStyle.categoryStatus($0, category) } ?? ByteFormat.string(0),
                                  ByteFormat.string(selected.reduce(0) { $0 + $1.bytes }))) {
-            HStack(spacing: Theme.Space.s) {
-                CleanupProtectionsButton(disk: model, compact: true)
-                SearchField(text: $search, width: 200)
-            }
+            CleanupProtectionsButton(disk: model, compact: true)
+        } below: {
+            SearchField(text: $search)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

@@ -299,18 +299,20 @@ struct NativeUpdatesPanel: View {
     func sourceRow(_ source: NativeUpdateSource) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             HStack(alignment: .center, spacing: Theme.Space.m) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: source.app.path)).resizable().frame(width: 28, height: 28)
+                Image(nsImage: NSWorkspace.shared.icon(forFile: source.app.path)).resizable().frame(width: 34, height: 34)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(source.app.name).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                        Text(source.app.name).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary).lineLimit(1).layoutPriority(1).help(source.app.name)
                         Text((source.app.version ?? "–") + (source.installedBuild.flatMap { $0 == source.app.version ? nil : " (" + $0 + ")" } ?? ""))
                             .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary).lineLimit(1)
-                        StatusTag(text: source.kind == "sparkle" ? "Sparkle" : source.kind == "appStore" ? "App Store" : tr("Other apps"))
                     }
-                    Text(source.feedHost ?? (source.kind == "appStore" ? "App Store" : tr("No app-declared update feed")))
-                        .font(Theme.caption).foregroundStyle(Theme.textTertiary).lineLimit(1).textSelection(.enabled)
-                        .help(FS.tilde(source.app.path))
+                    HStack(spacing: Theme.Space.xs) {
+                        StatusTag(text: source.kind == "sparkle" ? "Sparkle" : source.kind == "appStore" ? "App Store" : tr("Other apps"))
+                        Text(source.feedHost ?? (source.kind == "appStore" ? "App Store" : tr("No app-declared update feed")))
+                            .font(Theme.caption).foregroundStyle(Theme.textTertiary).lineLimit(1).textSelection(.enabled)
+                            .help(FS.tilde(source.app.path))
+                    }
                 }
                 Spacer(minLength: Theme.Space.s)
                 if model.checking.contains(source.id) { ProgressView().controlSize(.small) }
@@ -330,7 +332,7 @@ struct NativeUpdatesPanel: View {
                         .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.loading || model.installing)
                 }
             }
-            if let blocked = source.blocked { Text(tr(blocked)).font(Theme.caption).foregroundStyle(Theme.caution).padding(.leading, 40) }
+            if let blocked = source.blocked { Text(tr(blocked)).font(Theme.caption).foregroundStyle(Theme.caution).padding(.leading, 46) }
             if let result = model.results[source.id] {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     if let release = result.release {
@@ -354,7 +356,7 @@ struct NativeUpdatesPanel: View {
                         }
                     }
                 }
-                .padding(.leading, 40)
+                .padding(.leading, 46)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -420,7 +422,7 @@ struct NativeUpdatesPanel: View {
                                 : "No matching items"))
                         }
                     } else {
-                        RowList(items: rows, inset: 56) { source in sourceRow(source) }
+                        RowList(items: rows, inset: 58) { source in sourceRow(source) }
                     }
                 }
                 .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.xl)

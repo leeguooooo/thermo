@@ -64,7 +64,7 @@ struct MemoryPage: View {
                                          expanded.formUnion(["program:cmd:" + name.lowercased(), "program:app:" + name.lowercased()])
                                      }, acted: resample, tools: tools, showTools: { section = .tools })
                     actionNotices
-                    ThermoTabs(selection: $section, options: sectionOptions, label: tr("Show"))
+                    ThermoTabs(selection: $section, options: sectionOptions, size: .navigation, label: tr("Show"))
                     switch section {
                     case .programs: programsCard
                     case .tools: ToolProcessesCard(model: tools, acted: resample)
@@ -216,11 +216,14 @@ struct MemoryPage: View {
         let sum = Double(max(1, parts.reduce(0) { $0 + $1.bytes }))
         let pressureColor = b.pressure == .unknown ? Theme.textSecondary : b.pressure == .normal ? Theme.good : b.pressure == .warning ? Theme.caution : Theme.danger
         return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(MemoryFormat.string(bytes: b.used)).font(Theme.figure(.hero)).foregroundStyle(Theme.textPrimary)
-                    .contentTransition(.numericText())
-                Text(tr("used of %1$@", MemoryFormat.string(bytes: b.total))).font(Theme.body).foregroundStyle(Theme.textSecondary)
-                Spacer()
+            HStack(alignment: .top, spacing: Theme.Space.m) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(MemoryFormat.string(bytes: b.used)).font(Theme.figure(points: 44)).foregroundStyle(Theme.textPrimary)
+                        .contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(tr("used of %1$@", MemoryFormat.string(bytes: b.total))).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: Theme.Space.s)
                 StatusTag(text: tr("Pressure: %1$@", MachinePulse.memoryName(b.pressure)), color: pressureColor)
             }
             GeometryReader { g in
@@ -232,13 +235,13 @@ struct MemoryPage: View {
                     }
                 }
             }
-            .frame(height: 10).clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous)).accessibilityHidden(true)
+            .frame(height: 12).clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous)).accessibilityHidden(true)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), alignment: .leading)], alignment: .leading, spacing: 12) {
                 ForEach(parts) { s in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
                             RoundedRectangle(cornerRadius: 2).fill(s.color).frame(width: 8, height: 8)
-                            Text(s.title).font(Theme.label).foregroundStyle(Theme.textTertiary)
+                            Text(s.title).font(Theme.label).foregroundStyle(Theme.textSecondary)
                         }
                         Text(MemoryFormat.string(bytes: s.bytes)).font(Theme.figure(.row, weight: .medium)).foregroundStyle(Theme.textPrimary)
                             .contentTransition(.numericText())

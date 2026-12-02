@@ -62,8 +62,8 @@ struct SensorsPage: View {
         return InspectorPanel {
             HStack(alignment: .center, spacing: Theme.Space.xl) {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                    Text(tr("Hottest sensor")).font(Theme.label).foregroundStyle(Theme.textTertiary)
-                    Text(tempText(hottest?.value, fahrenheit: fahrenheit)).font(Theme.figure(.hero))
+                    Text(tr("Hottest sensor")).font(Theme.label).foregroundStyle(Theme.textSecondary)
+                    Text(tempText(hottest?.value, fahrenheit: fahrenheit)).font(Theme.figure(points: 44))
                         .foregroundStyle(hottest == nil ? Theme.textTertiary : heatColor(hottest?.value))
                         .contentTransition(.numericText())
                         .animation(Theme.gentle, value: hottest?.value)
@@ -80,7 +80,7 @@ struct SensorsPage: View {
                           alignment: .leading, spacing: Theme.Space.m) {
                     ForEach(groups, id: \.0) { name, value in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(name).font(Theme.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                            Text(name).font(Theme.caption).foregroundStyle(Theme.textSecondary).lineLimit(1)
                             Text(tempText(value, fahrenheit: fahrenheit)).font(Theme.figure(.large))
                                 .foregroundStyle(heatColor(value)).contentTransition(.numericText())
                         }
@@ -94,17 +94,33 @@ struct SensorsPage: View {
     }
 
     var controls: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.Space.m) {
+                sensorSearch.frame(minWidth: 188)
+                filterOptions
+            }
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                sensorSearch
+                filterOptions
+            }
+        }
+    }
+
+    private var sensorSearch: some View {
+        SearchField(text: $search, prompt: tr("Search sensors by name or key"))
+    }
+
+    private var filterOptions: some View {
         HStack(spacing: Theme.Space.m) {
-            SearchField(text: $search, prompt: tr("Search sensors by name or key"))
             Picker(tr("Sort"), selection: $hottestFirst) {
                 Text(tr("Name")).tag(false)
                 Text(tr("Hottest first")).tag(true)
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.small).help(tr("Sort sensors"))
-            Toggle(tr("Include unnamed sensors"), isOn: $includeUnnamed).toggleStyle(.switch).controlSize(.mini)
+            Toggle(tr("Include unnamed sensors"), isOn: $includeUnnamed).toggleStyle(.switch).controlSize(.small)
                 .font(Theme.secondary).foregroundStyle(Theme.textSecondary).fixedSize()
             Text(tr("Refresh: %1$@ s", String(format: "%g", monitor.interval)))
-                .font(Theme.caption).foregroundStyle(Theme.textTertiary).fixedSize()
+                .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary).fixedSize()
         }
     }
 

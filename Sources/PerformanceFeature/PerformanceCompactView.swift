@@ -33,13 +33,15 @@ struct PerformanceCompactView: View {
         let current = pulse.current
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(tempText(hot, fahrenheit: fahrenheit))
-                    .font(Theme.figure(.hero))
-                    .foregroundStyle(heatColor(hot))
-                    .contentTransition(.numericText())
-                    .animation(Theme.standard, value: hot)
-                Text(current == nil ? tr("Checking…") : verdictWord)
-                    .font(Theme.rowTitle.weight(.semibold)).foregroundStyle(current == nil ? Theme.textTertiary : verdictColor)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(tr("Hottest sensor")).font(Theme.label).foregroundStyle(Theme.textSecondary)
+                    Text(tempText(hot, fahrenheit: fahrenheit))
+                        .font(Theme.figure(.hero))
+                        .foregroundStyle(heatColor(hot))
+                        .contentTransition(.numericText())
+                        .animation(Theme.standard, value: hot)
+                }
+                .accessibilityElement(children: .combine)
                 Spacer()
                 if let w = monitor.snapshot?.systemPower {
                     VStack(alignment: .trailing, spacing: 0) {
@@ -49,9 +51,12 @@ struct PerformanceCompactView: View {
                     }
                 }
             }
-            Text(current.flatMap { OverviewPage.sourceText($0) ?? $0.culpritText } ?? (current == nil ? tr("Checking…") : ""))
-                .font(Theme.caption).foregroundStyle(Theme.textSecondary).lineLimit(2)
-                .frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30, alignment: .topLeading)
+            Text(Self.statusText(current, hottest: hot))
+                .font(Theme.rowTitle).foregroundStyle(current?.verdict == .ok || current == nil ? Theme.textSecondary : verdictColor)
+                .fixedSize(horizontal: false, vertical: true)
+            if let detail = current.flatMap({ OverviewPage.sourceText($0) ?? $0.culpritText }), !detail.isEmpty {
+                Text(detail).font(Theme.caption).foregroundStyle(Theme.textSecondary).lineLimit(2)
+            }
             HStack(spacing: 5) {
                 ForEach([panel.chip, PanelFormat.gb(panel.memoryTotal) + " GB", panel.macOS] + (PanelModel.uptime.map { [PanelFormat.uptime($0)] } ?? []), id: \.self) { fact in
                     Text(fact).font(Theme.label).foregroundStyle(Theme.textTertiary)
@@ -68,16 +73,11 @@ struct PerformanceCompactView: View {
         return Theme.caution
     }
 
-    /// The verdict in two or three words, for the header.
-    var verdictWord: String {
-        switch pulse.current?.verdict {
-        case .hot: return tr("Too hot")
-        case .disk: return tr("Disk full")
-        case .overloaded: return tr("Overloaded")
-        case .memory: return tr("Memory tight")
-        case .busy: return tr("Busy")
-        default: return tr("All good")
-        }
+    static func statusText(_ pulse: MachinePulse?, hottest: Double?) -> String {
+        guard let pulse else { return tr("Checking…") }
+        if pulse.verdict != .ok { return pulse.verdictText }
+        guard hottest?.isFinite == true else { return tr("Waiting for temperature readings…") }
+        return tr("Thermal pressure") + " · " + MachinePulse.thermalName(pulse.thermal)
     }
 
     // MARK: Cards

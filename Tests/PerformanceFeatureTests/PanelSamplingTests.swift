@@ -1,9 +1,27 @@
 import Combine
 import Foundation
 import XCTest
+@testable import CleanKit
+import ThermoL10n
 @testable import PerformanceFeature
 
 final class PanelSamplingTests: XCTestCase {
+    @MainActor func testHeaderNamesThermalPressureWithoutDeclaringHotOrUnavailableSensorsHealthy() {
+        var pulse = MachinePulse(load1: 0, load5: 0, cores: 8, thermal: .nominal, memory: .normal,
+                                 swapUsedMB: 0, hogs: [], sampled: Date())
+        XCTAssertEqual(PerformanceCompactView.statusText(pulse, hottest: 113), tr("Thermal pressure") + " · " + MachinePulse.thermalName(.nominal))
+        XCTAssertEqual(PerformanceCompactView.statusText(pulse, hottest: nil), tr("Waiting for temperature readings…"))
+        XCTAssertEqual(PerformanceCompactView.statusText(pulse, hottest: .nan), tr("Waiting for temperature readings…"))
+        pulse.thermal = .critical
+        XCTAssertEqual(PerformanceCompactView.statusText(pulse, hottest: nil), pulse.verdictText)
+    }
+
+    @MainActor func testMenuSparklineKeepsMissingTimeSlotsAndIsolatedReadings() {
+        let runs = Sparkline.runs([2, 4, nil, 0, .nan, -1, 7])
+        XCTAssertEqual(runs.map { $0.map(\.x) }, [[0, 1], [3], [6]])
+        XCTAssertEqual(runs.map { $0.map(\.y) }, [[2, 4], [0], [7]])
+    }
+
     private final class SlowPanel: @unchecked Sendable {
         let began = XCTestExpectation(description: "physical read began off main thread")
         let release = DispatchSemaphore(value: 0)
@@ -74,7 +92,8 @@ final class PanelSamplingTests: XCTestCase {
         reading = .init(gpu: .nan)
         panel.setActive(true)
         XCTAssertNil(panel.currentCPU); XCTAssertNil(panel.currentGPU)
-        XCTAssertEqual(panel.cpu, [70])
+        XCTAssertEqual(panel.cpu.compactMap { $0 }, [70])
+        XCTAssertNil(panel.cpu.last ?? nil, "missing readings must break the sparkline")
         panel.setActive(false)
         XCTAssertEqual(holders, 1)
     }

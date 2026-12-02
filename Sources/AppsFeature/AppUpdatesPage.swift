@@ -75,10 +75,16 @@ struct AppUpdatesPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PageHeader(title: tr("Software"), subtitle: tr("App updates")) {
-                ThermoTabs(selection: $model.channel, options: [("homebrew", "Homebrew"), ("native", tr("Other apps"))],
-                           size: .small, label: tr("Update source"))
+                EmptyView()
             } below: {
-                SoftwareTabPicker(tab: $tab)
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
+                    SoftwareTabPicker(tab: $tab)
+                    HStack(spacing: Theme.Space.s) {
+                        Text(tr("Update source")).font(Theme.label).foregroundStyle(Theme.textSecondary)
+                        ThermoTabs(selection: $model.channel, options: [("homebrew", "Homebrew"), ("native", tr("Other apps"))],
+                                   size: .small, label: tr("Update source"))
+                    }
+                }
             }
             .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.l)
             if model.channel == "native" { NativeUpdatesPanel(model: native) }

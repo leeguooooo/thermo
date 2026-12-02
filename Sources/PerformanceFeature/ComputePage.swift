@@ -172,31 +172,45 @@ struct ComputePage: View {
     /// The gauge (one per GPU) with what it measures, and the curve since the page opened.
     var hero: some View {
         InspectorPanel {
-            HStack(alignment: .center, spacing: Theme.Space.xl) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: Theme.Space.l) {
+                    deviceReadout.frame(width: 260, alignment: .leading)
+                    Divider()
+                    historyPlot.frame(minWidth: 250)
+                }
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
-                    if gpu {
-                        ForEach(model.current?.devices ?? []) { device in
-                            gauge(device.name, value: device.percent, detail: tr("Whole-device utilization"))
-                        }
-                        if model.current?.devices.isEmpty ?? true { gauge(tr("GPU usage"), value: nil, detail: nil) }
-                    } else {
-                        gauge(tr("Whole-machine CPU"), value: model.current?.cpu,
-                              detail: tr("%1$@ logical cores · 100%% means the whole machine is busy", String(model.current?.cores ?? ProcessInfo.processInfo.activeProcessorCount)))
-                    }
+                    deviceReadout
+                    Divider()
+                    historyPlot
                 }
-                .frame(width: 280, alignment: .leading)
-                Rectangle().fill(Theme.hairline).frame(width: 1).padding(.vertical, Theme.Space.xs)
-                VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    Text(tr("Usage since opening this page (up to 15 minutes)")).font(Theme.label).foregroundStyle(Theme.textTertiary)
-                    if model.history.count > 1 { chart } else {
-                        Label(tr("Waiting for two samples…"), systemImage: "clock").font(Theme.secondary).foregroundStyle(Theme.textTertiary)
-                            .frame(maxWidth: .infinity, minHeight: 120)
-                    }
-                }
-                .frame(maxWidth: .infinity)
             }
             .padding(Theme.Space.l)
         }
+    }
+
+    private var deviceReadout: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            if gpu {
+                ForEach(model.current?.devices ?? []) { device in
+                    gauge(device.name, value: device.percent, detail: tr("Whole-device utilization"))
+                }
+                if model.current?.devices.isEmpty ?? true { gauge(tr("GPU usage"), value: nil, detail: nil) }
+            } else {
+                gauge(tr("Whole-machine CPU"), value: model.current?.cpu,
+                      detail: tr("%1$@ logical cores · 100%% means the whole machine is busy", String(model.current?.cores ?? ProcessInfo.processInfo.activeProcessorCount)))
+            }
+        }
+    }
+
+    private var historyPlot: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            Text(tr("Usage since opening this page (up to 15 minutes)")).font(Theme.label).foregroundStyle(Theme.textSecondary)
+            if model.history.count > 1 { chart } else {
+                Label(tr("Waiting for two samples…"), systemImage: "clock").font(Theme.secondary).foregroundStyle(Theme.textTertiary)
+                    .frame(maxWidth: .infinity, minHeight: 120)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     func gauge(_ name: String, value: Double?, detail: String?) -> some View {

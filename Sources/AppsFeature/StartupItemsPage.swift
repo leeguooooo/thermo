@@ -105,9 +105,12 @@ struct StartupItemsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PageHeader(title: tr("Software"), subtitle: tr("User and shared startup items, plus system services")) {
-                SearchField(text: $search, width: 200)
+                EmptyView()
             } below: {
-                SoftwareTabPicker(tab: $tab)
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
+                    SoftwareTabPicker(tab: $tab)
+                    SearchField(text: $search)
+                }
             }
             .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.l)
             VStack(alignment: .leading, spacing: Theme.Space.s) {
@@ -192,8 +195,9 @@ struct StartupItemsPage: View {
                             .foregroundStyle(item.enabled == true ? Theme.good : Theme.textTertiary)
                             .frame(width: 18)
                         VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(item.label).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary).lineLimit(1).textSelection(.enabled)
+                            Text(item.label).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                                .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(item.label)
+                            HStack(spacing: Theme.Space.xs) {
                                 StatusTag(text: item.enabled.map { $0 ? tr("Enabled") : tr("Disabled") } ?? tr("Unknown"),
                                           color: item.enabled == true ? Theme.good : Theme.textSecondary)
                                 if item.requiresAdministrator { StatusTag(text: tr("Administrator approval required")) }

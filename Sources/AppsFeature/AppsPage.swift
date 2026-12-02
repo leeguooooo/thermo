@@ -23,7 +23,7 @@ enum AppsTab: String, Hashable, CaseIterable {
 struct SoftwareTabPicker: View {
     @Binding var tab: AppsTab
     var body: some View {
-        ThermoTabs(selection: $tab, options: AppsTab.allCases.map { ($0, $0.title) }, label: tr("Show"))
+        ThermoTabs(selection: $tab, options: AppsTab.allCases.map { ($0, $0.title) }, size: .navigation, label: tr("Show"))
     }
 }
 
@@ -491,15 +491,18 @@ struct AppsPage: View {
 
     var header: some View {
         PageHeader(title: tr("Software"), subtitle: subtitle) {
-            if tab == .installed {
-                HStack(spacing: Theme.Space.s) {
-                    Picker(tr("Sort"), selection: $sort) { ForEach(AppSort.allCases) { Text($0.title).tag($0) } }
-                        .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.small).help(tr("Sort apps"))
-                    SearchField(text: $search, width: 200)
+            EmptyView()
+        } below: {
+            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                SoftwareTabPicker(tab: $tab)
+                if tab == .installed {
+                    HStack(spacing: Theme.Space.m) {
+                        SearchField(text: $search)
+                        Picker(tr("Sort"), selection: $sort) { ForEach(AppSort.allCases) { Text($0.title).tag($0) } }
+                            .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.small).help(tr("Sort apps"))
+                    }
                 }
             }
-        } below: {
-            SoftwareTabPicker(tab: $tab)
         }
     }
 
@@ -543,7 +546,7 @@ struct AppsPage: View {
             if model.loading { SkeletonList(rows: 6) }
             else { EmptyState(symbol: "magnifyingglass", title: tr("No matching items")) }
         } else {
-            RowList(items: list, inset: 60) { appCard($0) }
+            RowList(items: list, inset: 62) { appCard($0) }
         }
     }
 
@@ -560,21 +563,29 @@ struct AppsPage: View {
         let running = model.running.contains(a.path)
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: a.path)).resizable().frame(width: 32, height: 32)
+                Image(nsImage: NSWorkspace.shared.icon(forFile: a.path)).resizable().frame(width: 36, height: 36)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(a.name).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                        if let v = a.version { Text(v).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary).lineLimit(1) }
-                        if a.protected != nil { StatusTag(text: tr("Protected")) }
-                        if running { StatusTag(text: tr("Running"), color: Theme.caution) }
-                        if a.cask != nil { StatusTag(text: "Homebrew", color: Color(red: 0.95, green: 0.8, blue: 0.35)) }
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+                        Text(a.name).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1).layoutPriority(1).help(a.name)
+                        if let v = a.version {
+                            Text(v).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                        }
                     }
-                    Text(a.protected ?? detail(a)).font(Theme.caption).foregroundStyle(Theme.textTertiary).lineLimit(1).truncationMode(.middle)
+                    if a.protected != nil || running || a.cask != nil {
+                        HStack(spacing: Theme.Space.xs) {
+                            if a.protected != nil { StatusTag(text: tr("Protected")) }
+                            if running { StatusTag(text: tr("Running"), color: Theme.caution) }
+                            if a.cask != nil { StatusTag(text: "Homebrew") }
+                        }
+                    }
+                    Text(a.protected ?? detail(a)).font(Theme.caption).foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1).truncationMode(.middle).help(a.protected ?? detail(a))
                 }
                 Spacer(minLength: 12)
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(a.totalSizeText).font(Theme.figure(.row)).foregroundStyle(Theme.textPrimary)
+                    Text(a.totalSizeText).font(Theme.figure(.large)).foregroundStyle(Theme.textPrimary)
                         .contentTransition(.numericText())
                     if a.leftoverBytes > 0 {
                         Text(tr("%1$@ of files", AppSize.text(a.leftoverBytes, state: a.leftoverSizeState)))
@@ -602,7 +613,7 @@ struct AppsPage: View {
                         .buttonStyle(PillButtonStyle()).controlSize(.small).padding(.top, 4)
                         .disabled(a.protected != nil || running || model.working || model.planning != nil)
                 }
-                .padding(.leading, 44)
+                .padding(.leading, 48)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -636,19 +647,37 @@ struct AppsPage: View {
     @ViewBuilder var leftoverList: some View {
         if let orphans = model.orphans {
             if !model.orphanScanComplete {
-                HStack(spacing: Theme.Space.s) {
-                    Label(tr("Residual scan incomplete; showing known results"), systemImage: "exclamationmark.triangle")
-                        .font(Theme.body).foregroundStyle(Theme.caution)
-                    Spacer(minLength: Theme.Space.s)
-                    // A protected container never reads without the permission; scanning again would not help.
-                    if model.orphanIssues.contains(where: { $0.message.contains("Full Disk Access") }) {
-                        Button(tr("Open Full Disk Access")) { NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!) }
-                            .buttonStyle(PillButtonStyle()).controlSize(.small)
+                InspectorPanel {
+                    VStack(alignment: .leading, spacing: Theme.Space.s) {
+                        Label(tr("Residual scan incomplete; showing known results"), systemImage: "exclamationmark.triangle")
+                            .font(Theme.rowTitle).foregroundStyle(Theme.caution)
+                        if model.orphanIssues.contains(where: { $0.message.contains("Full Disk Access") }) {
+                            Button(tr("Open Full Disk Access")) { NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!) }
+                                .buttonStyle(PillButtonStyle()).controlSize(.small)
+                        }
+                        if !model.orphanIssues.isEmpty {
+                            DisclosureGroup {
+                                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                                    ForEach(model.orphanIssues, id: \.self) { issue in
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(tr(issue.message)).font(Theme.secondary)
+                                            if let path = issue.path {
+                                                Text(FS.tilde(path)).font(Theme.mono)
+                                                    .foregroundStyle(Theme.textTertiary).textSelection(.enabled)
+                                            }
+                                        }
+                                        .textSelection(.enabled)
+                                    }
+                                }
+                                .padding(.top, Theme.Space.s)
+                            } label: {
+                                Text(tr("Locations requiring another check")).font(Theme.secondary)
+                            }
+                            .foregroundStyle(Theme.textSecondary)
+                        }
                     }
-                }
-                ForEach(model.orphanIssues, id: \.self) { issue in
-                    Text(tr(issue.message) + (issue.path.map { " · " + FS.tilde($0) } ?? ""))
-                        .font(Theme.caption).foregroundStyle(Theme.textTertiary).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Theme.Space.m)
                 }
             }
             let pickable = orphanPickable
@@ -698,7 +727,7 @@ struct AppsPage: View {
                         .font(Theme.caption).foregroundStyle(o.blocked == nil ? Theme.textTertiary : Theme.caution)
                 }
                 Spacer()
-                Text(o.sizeText).font(Theme.figure(.row)).foregroundStyle(Theme.textPrimary)
+                Text(o.sizeText).font(Theme.figure(.large)).foregroundStyle(Theme.textPrimary)
                 Button { toggle(o.id) } label: { DisclosureChevron(expanded: expanded) }
                     .buttonStyle(.plain).accessibilityLabel(tr("Details for %1$@", o.bundleID))
                     .accessibilityValue(expanded ? tr("Expanded") : tr("Collapsed"))

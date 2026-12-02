@@ -39,34 +39,56 @@ struct BigValue: View {
             Text(value).font(Theme.figure(.metric)).foregroundStyle(Theme.textPrimary)
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .contentTransition(.numericText())
-            if let unit { Text(unit).font(Theme.label).foregroundStyle(Theme.textTertiary) }
+            if let unit, value != "—" { Text(unit).font(Theme.label).foregroundStyle(Theme.textTertiary) }
         }
     }
 }
 
-/// A light line with a soft fill; draws nothing until there are two points.
+/// Missing samples leave gaps; isolated readings remain visible as dots.
 struct Sparkline: View {
-    let values: [Double]
+    let values: [Double?]
     var top: Double? = nil
     var color: Color = Theme.accent
 
-    var body: some View {
-        GeometryReader { g in
-            let maxValue = max(top ?? 0, values.max() ?? 0, 1e-9)
-            // The newest sample sits at the right edge; a short history grows in from the right.
-            let offset = PanelModel.length - values.count
-            let points = values.enumerated().map { i, v in
-                CGPoint(x: g.size.width * CGFloat(i + offset) / CGFloat(PanelModel.length - 1),
-                        y: g.size.height * (1 - CGFloat(min(v, maxValue) / maxValue)))
+    static func runs(_ values: [Double?]) -> [[CGPoint]] {
+        var runs = [[CGPoint]]()
+        var current = [CGPoint]()
+        for (index, value) in values.enumerated() {
+            if let value, value.isFinite, value >= 0 {
+                current.append(CGPoint(x: CGFloat(index), y: CGFloat(value)))
+            } else if !current.isEmpty {
+                runs.append(current)
+                current = []
             }
-            if points.count > 1 {
-                Path { p in p.addLines(points) }.stroke(color, style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
-                Path { p in
-                    p.move(to: CGPoint(x: points[0].x, y: g.size.height)); p.addLines(points)
-                    p.addLine(to: CGPoint(x: points.last!.x, y: g.size.height)); p.closeSubpath()
-                }.fill(LinearGradient(colors: [color.opacity(0.28), color.opacity(0.02)], startPoint: .top, endPoint: .bottom))
-            } else {
-                Rectangle().fill(Theme.hairline).frame(height: 1).frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        if !current.isEmpty { runs.append(current) }
+        return runs
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let runs = Self.runs(values)
+            let peak = max(CGFloat(top ?? 0), runs.lazy.flatMap { $0 }.map(\.y).max() ?? 0, 1e-9)
+            let offset = CGFloat(PanelModel.length - values.count)
+            for run in runs {
+                let points = run.map { point in
+                    CGPoint(x: (point.x + offset) * (size.width - 3) / CGFloat(PanelModel.length - 1) + 1.5,
+                            y: (1 - point.y / peak) * (size.height - 3) + 1.5)
+                }
+                guard let first = points.first, let last = points.last else { continue }
+                if points.count == 1 {
+                    context.fill(Path(ellipseIn: CGRect(x: first.x - 1.5, y: first.y - 1.5, width: 3, height: 3)), with: .color(color))
+                } else {
+                    var line = Path()
+                    line.addLines(points)
+                    var fill = line
+                    fill.addLine(to: CGPoint(x: last.x, y: size.height))
+                    fill.addLine(to: CGPoint(x: first.x, y: size.height))
+                    fill.closeSubpath()
+                    context.fill(fill, with: .linearGradient(Gradient(colors: [color.opacity(0.28), color.opacity(0.02)]),
+                                                             startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+                    context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
+                }
             }
         }
         .frame(height: 26)

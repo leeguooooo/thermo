@@ -44,34 +44,60 @@ struct OverviewPage: View {
     func hero(now: Date) -> some View {
         let s = monitor.snapshot
         let hot = s?.hottest
+        let timeline = HeatTimeline(history: monitor.history, events: events.events, now: now)
         return InspectorPanel {
-            HStack(alignment: .top, spacing: Theme.Space.xl) {
-                VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                    Text(tr("Hottest")).font(Theme.label).foregroundStyle(Theme.textTertiary)
-                    Text(tempText(hot, fahrenheit: fahrenheit)).font(Theme.figure(.hero))
-                        .foregroundStyle(hot == nil ? Theme.textTertiary : heatColor(hot))
-                        .contentTransition(.numericText())
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                    if let s {
-                        Text("CPU \(tempText(s.cpu, fahrenheit: fahrenheit)) · GPU \(tempText(s.gpu, fahrenheit: fahrenheit))")
-                            .font(Theme.secondary.monospacedDigit()).foregroundStyle(Theme.textSecondary)
-                    }
-                    if let change = Self.trend(history: monitor.history, now: now, fahrenheit: fahrenheit) {
-                        Label(change.text, systemImage: change.rising ? "arrow.up.right" : "arrow.down.right")
-                            .font(Theme.caption.monospacedDigit())
-                            .foregroundStyle(change.rising ? Theme.caution : Theme.good)
-                            .padding(.top, Theme.Space.xs)
-                    }
-                    heatScale(hot).padding(.top, Theme.Space.m)
-                    Spacer(minLength: 0)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: Theme.Space.xl) {
+                    thermalReadout(hot, snapshot: s, now: now)
+                        .frame(width: 166, alignment: .leading)
+                    Divider()
+                    timeline.frame(minWidth: 340, maxWidth: .infinity)
                 }
-                .frame(width: 168, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                Rectangle().fill(Theme.hairline).frame(width: 1)
-                HeatTimeline(history: monitor.history, events: events.events, now: now)
-                    .frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: Theme.Space.l) {
+                    thermalReadout(hot, snapshot: s, now: now, inline: true)
+                    Divider()
+                    timeline
+                }
             }
             .padding(Theme.Space.l)
+        }
+    }
+
+    private func thermalReadout(_ hot: Double?, snapshot: Snapshot?, now: Date, inline: Bool = false) -> some View {
+        let layout = inline ? AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Space.xl))
+                            : AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.m))
+        return layout {
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                Label(tr("Hottest"), systemImage: "thermometer.medium")
+                    .font(Theme.label).foregroundStyle(Theme.textSecondary)
+                Text(tempText(hot, fahrenheit: fahrenheit))
+                    .font(Theme.figure(points: 48)).foregroundStyle(hot == nil ? Theme.textTertiary : heatColor(hot))
+                    .contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.75)
+                heatScale(hot).frame(width: 156)
+            }
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                if let snapshot {
+                    HStack(alignment: .top, spacing: Theme.Space.l) {
+                        temperatureReading("CPU", snapshot.cpu)
+                        temperatureReading("GPU", snapshot.gpu)
+                    }
+                }
+                if let change = Self.trend(history: monitor.history, now: now, fahrenheit: fahrenheit) {
+                    Label(change.text, systemImage: change.rising ? "arrow.up.right" : "arrow.down.right")
+                        .font(Theme.caption.monospacedDigit())
+                        .foregroundStyle(change.rising ? Theme.caution : Theme.good)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func temperatureReading(_ name: String, _ value: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(Theme.caption).foregroundStyle(Theme.textTertiary)
+            Text(tempText(value, fahrenheit: fahrenheit)).font(Theme.figure(.large))
+                .foregroundStyle(Theme.textPrimary).contentTransition(.numericText())
         }
     }
 

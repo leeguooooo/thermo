@@ -323,13 +323,17 @@ struct DiskOverviewView: View {
         let measured = SpaceStyle.segments(model.entries, used: usedBytes)
         let segments = measured.isEmpty && usedBytes > 0 ? [SpaceStyle.Segment(id: "used", title: tr("Used"), color: tone, bytes: usedBytes)] : measured
         return VStack(alignment: .leading, spacing: Theme.Space.m) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-                Text(ByteFormat.string(free)).font(Theme.figure(.hero)).foregroundStyle(Theme.textPrimary)
-                    .contentTransition(.numericText())
-                Text(tr("free")).font(Theme.body).foregroundStyle(Theme.textSecondary)
-                Spacer()
+            HStack(alignment: .bottom, spacing: Theme.Space.m) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tr("free")).font(Theme.label).foregroundStyle(Theme.textSecondary)
+                    Text(ByteFormat.string(free)).font(Theme.figure(.hero)).foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1).minimumScaleFactor(0.75).contentTransition(.numericText())
+                }
+                Spacer(minLength: Theme.Space.s)
                 Text(tr("%1$@ of %2$@ used", ByteFormat.string(usedBytes), ByteFormat.string(capacity)))
                     .font(Theme.secondary.monospacedDigit()).foregroundStyle(tone)
+                    .multilineTextAlignment(.trailing)
+                    .padding(.bottom, Theme.Space.xs)
             }
             GeometryReader { g in
                 HStack(spacing: 1.5) {
@@ -341,11 +345,11 @@ struct DiskOverviewView: View {
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.white.opacity(0.07))
+                .background(Theme.surfaceRaised)
                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 .animation(Theme.gentle.unlessReduced(reduceMotion), value: segments.map(\.bytes))
             }
-            .frame(height: 22)
+            .frame(height: 14)
             // The legend names what the colours are, like the bar in System Settings.
             FlowLayout(spacing: Theme.Space.m) {
                 ForEach(segments) { seg in
@@ -353,6 +357,10 @@ struct DiskOverviewView: View {
                         Circle().fill(seg.color).frame(width: 8, height: 8)
                         Text(seg.title).font(Theme.caption).foregroundStyle(Theme.textSecondary)
                     }
+                    .help(seg.title + " · " + ByteFormat.string(seg.bytes))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(seg.title)
+                    .accessibilityValue(ByteFormat.string(seg.bytes))
                 }
             }
             if purgeable > 1_000_000_000 {
@@ -405,7 +413,7 @@ struct DiskOverviewView: View {
                     }
                     Spacer(minLength: Theme.Space.s)
                     Text(e.sizeText).font(Theme.figure(.row, weight: .medium))
-                        .foregroundStyle(e.effectiveSizeState == .complete ? Theme.textSecondary : Theme.caution)
+                        .foregroundStyle(e.effectiveSizeState == .complete ? Theme.textPrimary : Theme.caution)
                         .contentTransition(.numericText())
                 }
                 .contentShape(Rectangle())
@@ -661,8 +669,17 @@ struct SpaceStyle {
         }
         let rest = sorted.dropFirst(shown).reduce(Int64(0)) { $0 + $1.bytes }
         if rest > 0 { out.append(Segment(id: "rest", title: tr("Other"), color: Color(white: 0.7), bytes: rest)) }
-        let sys = system.reduce(Int64(0)) { $0 + $1.bytes }
-        if sys > 0 { out.append(Segment(id: "system", title: tr("Managed by macOS"), color: systemGrey.opacity(0.6), bytes: sys)) }
+        let sys = system.filter { $0.id != "other" }.reduce(Int64(0)) { $0 + $1.bytes }
+        if sys > 0 { out.append(Segment(id: "system", title: tr("Managed by macOS"), color: systemGrey, bytes: sys)) }
+        let known = out.reduce(Int64(0)) { $0 + $1.bytes }
+        let reportedResidual = system.first { $0.id == "other" }?.bytes ?? 0
+        guard known > 0 || reportedResidual > 0 else { return [] }
+        // Space in use is known before all folders finish measuring. Keep that share distinct from free space.
+        let residual = max(reportedResidual, used - known)
+        if residual > 0 {
+            let style = of("other")
+            out.append(Segment(id: "other", title: tr("Not attributed"), color: style.color, bytes: residual))
+        }
         let total = out.reduce(Int64(0)) { $0 + $1.bytes }
         guard total > used, total > 0 else { return out }
         let scale = Double(used) / Double(total)
