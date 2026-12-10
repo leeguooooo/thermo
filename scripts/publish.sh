@@ -48,6 +48,16 @@ for item in ET.parse(sys.argv[1]).iter('item'):
         print(item.findtext(S + 'shortVersionString') or ''); break
 PY
 )"
+        # A delta whose release has dropped out of the appcast still lives on that release's GitHub page.
+        if [ -z "$ver" ]; then
+            ver="$(curl -sf "https://api.github.com/repos/leeguooooo/thermo/releases?per_page=100" | python3 -I -c '
+import json, sys
+name = sys.argv[1]
+for r in json.load(sys.stdin):
+    if any(a["name"] == name for a in r.get("assets", [])):
+        print(r["tag_name"].lstrip("v")); break
+' "$name")"
+        fi
     fi
     [ -n "$ver" ] || { echo "$name is over 25 MiB and is not a Thermo installer or listed delta; Pages cannot serve it" >&2; exit 1; }
     url="https://github.com/leeguooooo/thermo/releases/download/v$ver/$name"
