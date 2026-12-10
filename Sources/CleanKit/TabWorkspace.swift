@@ -430,10 +430,12 @@ public enum TabWorkspace {
         OperationJournal.record(OperationRecord(feature: "tabs", action: action, subject: archive.name, items: items,
                                                 undo: action == "archive" ? .init(kind: "tabArchive", ref: archive.id.uuidString) : nil), home: home)
     }
-    static func reopen(_ page: Page, _ app: String, execute: ((String) -> String?)? = nil) -> String? {
+    static func reopen(_ page: Page, _ app: String, execute: ((String) -> String?)? = nil,
+                       identity: (String) -> ProcessIdentity? = { ChromeInspector.browserIdentity(app: $0) }) -> String? {
+        guard let process = identity(app) else { return nil }
         let script = """
-        const app = Application(\(ChromeInspector.jsString(app)));
-        if (!app.running()) { '' } else {
+        const app = \(ChromeInspector.target(process));
+        {
           const windows = app.windows().filter(w => String(w.id()) === \(ChromeInspector.jsString(String(page.tab.window))));
           if (windows.length !== 1) { '' } else {
             const w = windows[0];

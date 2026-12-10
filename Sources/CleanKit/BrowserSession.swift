@@ -94,8 +94,8 @@ public enum BrowserSession {
     public static func reopen(_ saved: Saved) -> Bool {
         guard !saved.windows.isEmpty else { return true }
         let data = (try? JSONSerialization.data(withJSONObject: saved.windows)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
-        let script = """
-        const app = Application(\(ChromeInspector.jsString(saved.app)));
+        func script(_ process: ProcessIdentity) -> String { """
+        const app = \(ChromeInspector.target(process));
         const wins = \(data);
         for (const urls of wins) {
           app.Window().make();
@@ -104,12 +104,17 @@ public enum BrowserSession {
           for (const u of urls.slice(1)) w.tabs.push(app.Tab({url: u}));
         }
         'ok'
-        """
-        // Wait until it answers, then open the windows once (a retry could open them twice).
-        let ready = "const app = Application(\(ChromeInspector.jsString(saved.app))); app.running() ? String(app.windows.length) : 'no'"
+        """ }
+        // Wait until the launched process answers, then open the windows once (a retry could open them twice).
+        // Only the running process is asked, so a browser the user quits meanwhile is not launched again.
+        var process: ProcessIdentity?
         let deadline = Date().addingTimeInterval(30)
-        while Date() < deadline, ChromeInspector.osascript(ready).flatMap(Int.init) == nil { Thread.sleep(forTimeInterval: 1) }
-        if ChromeInspector.osascript(script) == "ok" { return true }
+        while Date() < deadline {
+            if let p = ChromeInspector.browserIdentity(app: saved.app),
+               ChromeInspector.osascript("String(\(ChromeInspector.target(p)).windows.length)").flatMap(Int.init) != nil { process = p; break }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        if let process, ChromeInspector.osascript(script(process)) == "ok" { return true }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         p.arguments = ["-a", saved.app] + saved.windows.flatMap { $0 }
