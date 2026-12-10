@@ -506,11 +506,12 @@ public enum ChromeInspector {
     /// Every tab of every window, through the browser's AppleScript dictionary (no memory numbers).
     /// Nil when the browser is not running or Thermo may not control it.
     public static func tabs(app: String = "Google Chrome") -> [Tab]? {
-        let process = browserIdentity(app: app)
+        // Addressed by pid: if the browser exits mid-scan the event fails instead of relaunching it windowless.
+        guard let process = browserIdentity(app: app) else { return nil }
         let script = """
         let app = null;
-        try { app = Application(\(jsString(app))); } catch (e) {}
-        if (!app || !app.running()) { '[]' } else {
+        try { app = \(target(process)); } catch (e) {}
+        if (!app) { '[]' } else {
           JSON.stringify(app.windows().map(w => {
             let active = null; try { active = w.activeTabIndex(); } catch(e) {}
             return [w.id(), active, w.tabs().map(t => {
@@ -556,8 +557,9 @@ public enum ChromeInspector {
     /// Only ever on the user's explicit confirmation.
     @discardableResult
     public static func close(url: String, title: String? = nil, app: String = "Google Chrome") -> Bool {
+        guard let process = browserIdentity(app: app) else { return false }
         let script = """
-        const app = Application(\(jsString(app)));
+        const app = \(target(process));
         let hits = [];
         for (const w of app.windows()) for (const t of w.tabs()) if (t.url() === \(jsString(url))) hits.push(t);
         const exact = hits.filter(t => t.title() === \(jsString(title ?? "")));
@@ -566,6 +568,10 @@ public enum ChromeInspector {
         """
         return osascript(script) == "closed"
     }
+
+    /// A JXA reference to this exact process. Apple Events sent by name launch the app when it is not
+    /// running (a scan racing a quit or crash left a windowless browser behind); by pid they just fail.
+    static func target(_ process: ProcessIdentity) -> String { "Application(\(process.pid))" }
 
     static func jsString(_ s: String) -> String {
         let data = (try? JSONSerialization.data(withJSONObject: [s])) ?? Data("[\"\"]".utf8)

@@ -69,7 +69,7 @@ extension ChromeInspector {
                                       "protectActive": $0.active != true, "window": $0.window] as [String: Any] }
         guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return refused() }
         let script = """
-        const app = Application(\(jsString(app)));
+        const app = \(target(process));
         const requests = \(String(decoding: data, as: UTF8.self));
         const results = requests.map(r => {
           try {

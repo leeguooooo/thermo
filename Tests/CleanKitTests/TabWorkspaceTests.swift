@@ -129,9 +129,19 @@ final class TabWorkspaceTests: XCTestCase {
         window.tabs.push = t => pages.push({id:()=> 'new',url:()=>t.url});
         function Application() {return {running:()=>true,windows:()=>[window],Tab: x=>x};}
         """)
-        XCTAssertEqual(TabWorkspace.reopen(page("one"), "Fixture", execute: { context.evaluateScript($0)?.toString() }), "new")
+        let process = ProcessIdentity(pid: 42, uid: 501, started: Date(timeIntervalSince1970: 100), executable: "/Fixture.app/Contents/MacOS/Fixture")
+        var sent: [String] = []
+        XCTAssertEqual(TabWorkspace.reopen(page("one"), "Fixture", execute: { sent.append($0); return context.evaluateScript($0)?.toString() },
+                                           identity: { _ in process }), "new")
         XCTAssertNil(context.exception)
         XCTAssertEqual(context.evaluateScript("pages.length")?.toInt32(), 2)
+        // Addressed by pid, never by name: a name would relaunch a browser that just exited.
+        XCTAssertTrue(sent.allSatisfy { $0.contains("Application(42)") && !$0.contains("Application(\"Fixture\")") })
+    }
+    func testNativeRestoreSendsNothingWhenBrowserIsNotRunning() {
+        var sent = 0
+        XCTAssertNil(TabWorkspace.reopen(page("one"), "Fixture", execute: { _ in sent += 1; return "new" }, identity: { _ in nil }))
+        XCTAssertEqual(sent, 0)
     }
     func testEveryProtectionFlagAndUnknownMetadataRemainExcluded() {
         let p = page("one")
