@@ -45,6 +45,8 @@ extension ChromeInspector {
         public struct WorkerSite: Decodable, Sendable { public var site: String; public var count: Int; public var usedSize: Double? }
         public struct Workers: Decodable, Sendable { public var total: Int?; public var sites: [WorkerSite]? }
 
+        public struct Options: Decodable, Sendable { public var backgroundOnly: Bool? }
+        public var options: Options?
         public var schema: Int
         public var exitCode: Int?
         public var exitReason: String?
@@ -90,6 +92,18 @@ extension ChromeInspector {
         let result = CommandRunner.run(path, arguments: args, timeout: timeout, captureError: false, cancelled: cancelled)
         guard !result.timedOut, !result.cancelled, !result.truncated, result.status >= 0 else { return nil }
         return (result.output, result.status)
+    }
+
+    /// Never fall back to whole-browser measurement if the guard is unavailable.
+    public static func backgroundSample() async -> Report? {
+        guard !Task.isCancelled, let tool = chromeUseDiagTool(),
+              let run = run(tool, ["diag","pages","--measure","--force","--background-only","--json","--limit","200"],
+                            timeout: 45, cancelled: { Task.isCancelled }),
+              !Task.isCancelled, let data = run.output.data(using: .utf8),
+              let doc = try? JSONDecoder().decode(ChromeUseReport.self, from: data),
+              doc.schema == 1, doc.options?.backgroundOnly == true, doc.connection?.state == "connected"
+        else { return nil }
+        return report(doc)
     }
 
     /// One `chrome-use diag pages` run. `measure` adds `--measure --force` (each tab not held by

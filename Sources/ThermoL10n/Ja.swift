@@ -1,5 +1,11 @@
 // 日本語。本期只覆盖专注／休息计时和语言选择；其他键缺失时 tr() 回退英文。
 let ja: [String: String] = [
+    "Sampling background tabs…": "バックグラウンドタブを計測中…",
+    "No eligible pages. Check chrome-use 1.5.318 and extension 0.5.119.": "対象がありません。chrome-use 1.5.318 と拡張機能 0.5.119 を確認してください。",
+    "Background tabs measured %1$@ · Sample %2$@": "バックグラウンド %1$@ 件 · 計測 %2$@ 回目",
+    "Sustained heap growth in %1$@ background tabs": "%1$@ 件のバックグラウンドタブでヒープが増加中",
+    "Watch background growth": "バックグラウンドの増加を監視",
+    "Checks background tabs every minute with the debugger. Stop or leave this view to end monitoring.": "毎分デバッガで計測します。停止するか画面を離れると終了します。",
     "Search installed features": "インストール済みの機能を検索",
     "Wait for the file export to finish.": "ファイルの書き出しが完了するまでお待ちください。",
     "Matching features: %@": "一致する機能：%@ 件",

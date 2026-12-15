@@ -3,6 +3,7 @@ import NativeFeatureAPI
 import AppKit
 import CleanKit
 import SwiftUI
+import UserNotifications
 import ThermoL10n
 
 /// "View pages" on a browser's row in the Overview: measures every page twice, a minute apart, and
@@ -147,7 +148,58 @@ final class ChromePagesModel: ObservableObject {
         }
     }
 
+    @Published private(set) var watchingGrowth = false
+    @Published private(set) var growthStatus = ""
+    @Published private(set) var growthAlert = ""
+
+    func watchGrowth() {
+        guard app == "Google Chrome", work.acceptsWork, !busy else { return }
+        generation = UUID()
+        let token = generation
+        watchingGrowth = true
+        stopped = false
+        growthAlert = ""
+        growthStatus = tr("Sampling background tabs…")
+        task = work.runOnMain { [weak self] in
+            var tracker = BackgroundGrowth()
+            var rounds = 0
+            while !Task.isCancelled {
+                let sample = await ChromeInspector.backgroundSample()
+                guard let self, self.generation == token, self.work.acceptsWork, !Task.isCancelled else { return }
+                guard let sample, !sample.pages.isEmpty else {
+                    self.growthStatus = tr("No eligible pages. Check chrome-use 1.5.318 and extension 0.5.119.")
+                    self.watchingGrowth = false
+                    self.task = nil
+                    return
+                }
+                rounds += 1
+                self.growthStatus = tr("Background tabs measured %1$@ · Sample %2$@", String(sample.pages.count), String(rounds))
+                let readings = sample.pages.map { BackgroundGrowth.Reading(id: $0.id, url: $0.url, mib: $0.heapMB) }
+                let alerts = tracker.observe(readings, at: Date())
+                if !alerts.isEmpty {
+                    let sites = alerts.prefix(4).map { (URL(string: $0.url)?.host ?? "Chrome") + " · " + String(format: "%.0f", $0.mib) + " MiB" }
+                    self.growthAlert = tr("Sustained heap growth in %1$@ background tabs", String(alerts.count)) + " · " + sites.joined(separator: ", ")
+                    if Bundle.main.bundleIdentifier == "dev.thermo.app" {
+                        let center = UNUserNotificationCenter.current()
+                        let settings = await center.notificationSettings()
+                        guard self.generation == token, !Task.isCancelled else { return }
+                        if settings.authorizationStatus == .authorized {
+                            let content = UNMutableNotificationContent()
+                            content.title = "Thermo"
+                            content.body = tr("Sustained heap growth in %1$@ background tabs", String(alerts.count))
+                            try? await center.add(UNNotificationRequest(identifier: "thermo.browser.growth", content: content, trigger: nil))
+                        }
+                    }
+                }
+                do { try await Task.sleep(nanoseconds: 60_000_000_000) } catch { return }
+            }
+        }
+    }
+
     func stop() {
+        watchingGrowth = false
+        growthStatus = ""
+        growthAlert = ""
         generation = UUID()
         task?.cancel()
         task = nil
@@ -261,7 +313,9 @@ struct ChromePagesView: View {
             toolbar.padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.m)
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
-                    if model.running { progress }
+                    if !model.growthAlert.isEmpty { note(model.growthAlert, color: Theme.caution) }
+                    if !model.growthStatus.isEmpty { note(model.growthStatus, color: Theme.textSecondary) }
+                    if model.running && !model.watchingGrowth { progress }
                     if let d = model.diagnosis { content(d) } else if !model.running { progress }
                 }
                 .padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.xl)
@@ -335,6 +389,11 @@ struct ChromePagesView: View {
             } else {
                 Button { model.start() } label: { Label(tr("Refresh tabs"), systemImage: "arrow.clockwise") }
                     .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.busy)
+                if model.app == "Google Chrome" {
+                    Button(tr("Watch background growth")) { model.watchGrowth() }
+                        .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.busy)
+                        .help(tr("Checks background tabs every minute with the debugger. Stop or leave this view to end monitoring."))
+                }
                 if model.canMeasure {
                     Button(model.diagnosis?.mode == .devtools ? tr("Measure again") : tr("Measure memory")) { model.start(measure: true) }
                         .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.busy)
@@ -346,6 +405,7 @@ struct ChromePagesView: View {
     }
 
     var summary: String {
+        if model.watchingGrowth { return model.growthStatus }
         if model.running { return model.measuring ? tr("Measuring every page twice, a minute apart, to see which ones grow.") : tr("Listing tabs…") }
         guard let d = model.diagnosis else {
             if model.stopped { return tr("Check stopped. You can start again when ready.") }

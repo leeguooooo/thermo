@@ -1,6 +1,12 @@
 // 简体中文. Keys are the English format strings passed to tr(); keep positional arguments (%1$@) intact.
 // Add new sections at the end (e.g. `// Disk`) so parallel work doesn't collide.
 let zhHans: [String: String] = [
+    "Sampling background tabs…": "正在采样后台标签页…",
+    "No eligible pages. Check chrome-use 1.5.318 and extension 0.5.119.": "没有可测页面，请检查 chrome-use 1.5.318 和扩展 0.5.119。",
+    "Background tabs measured %1$@ · Sample %2$@": "已测 %1$@ 个后台标签 · 第 %2$@ 次采样",
+    "Sustained heap growth in %1$@ background tabs": "%1$@ 个后台标签的 JS 堆持续增长",
+    "Watch background growth": "监控后台页增长",
+    "Checks background tabs every minute with the debugger. Stop or leave this view to end monitoring.": "每分钟通过调试器检查后台页。停止或离开此页面即结束监控。",
     "Refreshing Bluetooth devices…": "正在刷新蓝牙设备…",
     "The list comes from macOS. Local network model records can help identify custom device names; those matches are marked as inferred. Connecting or disconnecting asks for Bluetooth access the first time.": "列表来自 macOS。局域网机型记录可辅助识别自定义名称的设备，这类结果会标明为推断。首次连接或断开时，系统会请求蓝牙权限。",
     "Possible computer · %1$@": "可能是电脑 · %1$@",

@@ -1,0 +1,51 @@
+name: Universal release build
+on:
+  push:
+    branches: ['release/thermo-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: thermo-universal
+  cancel-in-progress: false
+jobs:
+  universal:
+    if: github.repository == 'leeguooooo/thermo' && github.event_name != 'pull_request'
+    runs-on: [self-hosted, build, macos-arm64]
+    timeout-minutes: 100
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      THERMO_BUILD_JOBS: "2"
+      ARCHS: "arm64 x86_64"
+      APPCAST_URL: https://app.leeguoo.com/thermo/appcast.xml
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          clean: false
+      - name: Prepare isolated staging
+        run: |
+          set -eu
+          echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "EVERYTHING_DIR=$RUNNER_TEMP/thermo-web-$GITHUB_RUN_ID" >> "$GITHUB_ENV"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code
+      - name: Test browser diagnostics
+        run: nice -n 15 swift test --jobs 2 --filter 'BrowserFeatureTests|ChromeInspectorTests|ChromeUseDiagTests'
+      - name: Assemble universal app and tools
+        run: |
+          set -eu
+          nice -n 15 sh scripts/build.sh
+          test "$(git status --porcelain)" = ""
+          stage="/tmp/thermo-universal-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -m 700 "$stage"
+          ditto dist.noindex "$stage/dist.noindex"
+          bin="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+          cp "$bin/ModuleCheck" "$stage/"
+          printf '%s\n' "$GITHUB_SHA" > "$stage/revision"
+          cd "$stage"
+          find dist.noindex -type f -exec shasum -a 256 {} + > SHA256SUMS
+          shasum -a 256 ModuleCheck >> SHA256SUMS
+          shasum -a 256 SHA256SUMS
