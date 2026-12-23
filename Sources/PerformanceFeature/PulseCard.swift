@@ -39,7 +39,7 @@ struct PulseCard: View {
             }
             }
             // The main window shows it on the Overview itself, above the vitals.
-            if !plain { SlowdownCulpritsCard().padding(.leading, indent) }
+            if !plain && pulse.current?.prioritizesLiveSummary != true { SlowdownCulpritsCard().padding(.leading, indent) }
             if plain { table } else {
             ForEach(pulse.hogs) { h in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {

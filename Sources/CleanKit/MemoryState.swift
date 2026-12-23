@@ -31,7 +31,7 @@ public struct MemoryBreakdown: Codable, Sendable, Equatable {
     /// "Memory used" as Activity Monitor shows it.
     public var used: UInt64 { app + wired + compressed }
 
-    public static func read() -> MemoryBreakdown? {
+    static func vmStatistics() -> vm_statistics64? {
         var stats = vm_statistics64()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
         let host = mach_host_self()
@@ -39,7 +39,11 @@ public struct MemoryBreakdown: Codable, Sendable, Equatable {
         let r = withUnsafeMutablePointer(to: &stats) {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics64(host, HOST_VM_INFO64, $0, &count) }
         }
-        guard r == KERN_SUCCESS else { return nil }
+        return r == KERN_SUCCESS ? stats : nil
+    }
+
+    public static func read() -> MemoryBreakdown? {
+        guard let stats = vmStatistics() else { return nil }
         let page = UInt64(vm_kernel_page_size)
         let app = UInt64(stats.internal_page_count) - min(UInt64(stats.internal_page_count), UInt64(stats.purgeable_count))
         var swap = xsw_usage()

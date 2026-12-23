@@ -17,6 +17,7 @@ struct PulseCommand {
         let summary: String
         let culprit: String?
         let nextStep: MachinePulse.NextStep?
+        let activity: MachinePulse.Activity?
         let load1: Double
         let load5: Double
         let cores: Int
@@ -137,7 +138,7 @@ struct PulseCommand {
             let report = Report(
                 sampled: pulse.sampled, units: MachinePulse.units, selection: MachinePulse.selection,
                 verdict: pulse.verdict.rawValue, summary: pulse.verdictText, culprit: pulse.culpritText, nextStep: pulse.nextStep,
-                load1: pulse.load1, load5: pulse.load5, cores: pulse.cores, thermal: pulse.thermal.rawValue,
+                activity: pulse.activity, load1: pulse.load1, load5: pulse.load5, cores: pulse.cores, thermal: pulse.thermal.rawValue,
                 memory: pulse.memory.rawValue, swapUsedMB: pulse.swapUsedMB, swapTotalMB: pulse.swapTotalMB,
                 swapNote: pulse.swapDiskText, diskFreeBytes: pulse.diskFreeBytes, diskNote: pulse.diskText, advice: pulse.hogs.compactMap { $0.advice?.text },
                 programs: pulse.hogs, temperatures: temps,

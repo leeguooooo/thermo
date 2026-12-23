@@ -25,8 +25,12 @@ struct OverviewPage: View {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
                 hero(now: Date())
                 // One answer: when the diagnosis names culprits, its card replaces the older one-line verdict.
-                if recorder.diagnosis?.culprits.isEmpty ?? true { headline }
-                SlowdownCulpritsCard()
+                if pulse.current?.prioritizesLiveSummary == true {
+                    headline
+                } else {
+                    if recorder.diagnosis?.culprits.isEmpty ?? true { headline }
+                    SlowdownCulpritsCard()
+                }
                 vitals
             }
             .onAppear { if visible { events.refreshJournal() } }
@@ -156,7 +160,7 @@ struct OverviewPage: View {
     static func sourceText(_ p: MachinePulse) -> String? {
         // Capacity and pressure facts must not be replaced by project metadata.
         switch p.verdict { case .hot, .disk: return nil; default: break }
-        guard !p.memory.isHigh else { return nil }
+        guard !p.memory.isHigh, !p.hasLivePressureEvidence else { return nil }
         let observed = p.hogs.filter { $0.cpu.isFinite && $0.cpu >= 0 }
         let groups = Dictionary(grouping: observed) { h -> String in
             guard let project = h.project, h.app == nil else { return "program|" + h.id }

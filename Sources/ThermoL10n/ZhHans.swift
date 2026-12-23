@@ -4976,4 +4976,18 @@ let zhHans: [String: String] = [
     "Inspect this event on the timeline": "在时间线上查看此事件",
     "Click or drag either chart to inspect a time.": "点按或拖动任一图表，查看该时刻的读数。",
 
+    // Live slowdown evidence
+    "%1$@ (PID %2$@): %3$@ direct workers, descendants using %4$@ logical CPUs.": "%1$@（PID %2$@）有 %3$@ 个直接子进程，下属进程共占用约 %4$@ 个逻辑核心。",
+    "Check the running jobs. Reduce parallelism or stagger them if possible.": "检查正在运行的任务，能错开执行的就分开跑，或降低并发数。",
+    "Installer source: %1$@.": "安装任务来源为 %1$@。",
+    "Installing %1$@.": "正在安装 %1$@。",
+    "Simulator (launchd_sim %1$@): %2$@ processes using %3$@ logical CPUs.": "模拟器（launchd_sim %1$@）共 %2$@ 个进程，合计占用约 %3$@ 个逻辑核心。",
+    "Current CPU usage: %1$@%%.": "当前整机 CPU 使用率 %1$@%%。",
+    "Elevated memory pressure. Swap in %1$@ MiB/s, out %2$@ MiB/s.": "内存压力偏高，每秒换入 %1$@ MiB、换出 %2$@ MiB。",
+    "Check the running Simulator task before interrupting it. Recheck CPU and swap activity after it finishes.": "先检查模拟器中正在执行的任务，确认能否中断。任务结束后复查 CPU 和内存换入换出。",
+    "Review growing apps in Memory. Check swap activity again after work subsides.": "在「内存」里检查占用持续增长的应用。任务结束后复查换入换出速度。",
+    "Review %1$@. Estimated upper bound for memory savings: %2$@.": "建议检查 %1$@。预计最多可释放 %2$@ 内存。",
+    "Review %1$@.": "建议检查 %1$@。",
+    "High one-minute system load: %1$@ on %2$@ logical CPUs.": "过去一分钟系统负载偏高（%1$@，共 %2$@ 个逻辑核心）。",
+    "One-minute system load: %1$@ on %2$@ logical CPUs.": "过去一分钟系统负载为 %1$@，共 %2$@ 个逻辑核心。",
 ]

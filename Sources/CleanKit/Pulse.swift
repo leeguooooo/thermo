@@ -134,6 +134,7 @@ public struct MachinePulse: Codable, Sendable, Equatable {
     public var diskFreeBytes: Int64? = nil
     /// OS-reported capacity for important usage, including estimated reclaimable space.
     public var diskAvailableBytes: Int64? = nil
+    public var activity: Activity? = nil
 
     /// Capacity-warning thresholds, not proof of failed writes or a performance cause.
     public static let diskCriticalBytes: Int64 = 2_000_000_000
@@ -151,6 +152,7 @@ public struct MachinePulse: Codable, Sendable, Equatable {
     public var verdict: Verdict {
         if thermal == .serious || thermal == .critical { return .hot }
         if diskCritical { return .disk }
+        if memory.isHigh && (memory == .critical || activity?.exchanging == true) { return .memory }
         if busy >= 2 { return .overloaded }
         if memory.isHigh { return .memory }
         if busy >= 1 { return .busy }
@@ -183,8 +185,22 @@ public struct MachinePulse: Codable, Sendable, Equatable {
             return NextStep(kind: "freeDisk", program: nil,
                             text: tr("Review disk usage (Thermo → Disk, or thermo clean), then check actual available space, memory pressure and workload again."))
         }
-        if thermal == .serious || thermal == .critical || busy >= 2 {
-            return NextStep(kind: "pauseWork", program: hogs.max(by: { $0.cpu < $1.cpu })?.name,
+        if thermal != .serious && thermal != .critical {
+            if simulatorLoad != nil && (busy >= 1 || memory.isHigh) {
+                return NextStep(kind: "reviewSimulator", program: nil,
+                                text: tr("Check the running Simulator task before interrupting it. Recheck CPU and swap activity after it finishes."))
+            }
+            if showsParallelWork {
+                return NextStep(kind: "reviewParallelWork", program: nil,
+                                text: tr("Check the running jobs. Reduce parallelism or stagger them if possible."))
+            }
+            if memory.isHigh && activity?.exchanging == true {
+                return NextStep(kind: "reviewMemory", program: nil,
+                                text: tr("Review growing apps in Memory. Check swap activity again after work subsides."))
+            }
+        }
+        if thermal == .serious || thermal == .critical || verdict == .overloaded {
+            return NextStep(kind: "pauseWork", program: nil,
                             text: tr("Pause work you can postpone, then check CPU load and thermal pressure again."))
         }
         if memory.isHigh {
@@ -209,13 +225,14 @@ public struct MachinePulse: Codable, Sendable, Equatable {
 
     /// Observed context for the warning; one snapshot does not establish a causal diagnosis.
     public var culpritText: String? {
-        if diskCritical, let available = effectiveDiskAvailableBytes {
+        if verdict == .disk, let available = effectiveDiskAvailableBytes {
             return tr("macOS reports %1$@ of available disk space. This may limit writes or swap growth; remaining capacity alone does not explain current load.",
                       Self.bytes(available))
         }
         if thermal == .serious || thermal == .critical {
             return tr("macOS reports high thermal pressure. This sample does not measure CPU throttling or identify a heat source.")
         }
+        if hasLivePressureEvidence || verdict == .overloaded, let text = activityText { return text }
         if memory.isHigh {
             let swap = MemoryFormat.string(mebibytes: swapUsedMB)
             if let big = hogs.filter({ $0.memoryMetric != .unavailable && $0.memoryKB > 0 }).max(by: { $0.memoryKB < $1.memoryKB }) {
@@ -415,6 +432,7 @@ public struct MachinePulse: Codable, Sendable, Equatable {
     /// What every memory and CPU number in pulse output means; printed with `--json` so a reading
     /// is never an unlabeled "MB".
     public static let units: [String: String] = [
+        "activity": "Measured window in seconds. CPU busy percent is machine-wide. Swap rates are MiB/s of VM pages, not physical disk throughput. Simulator and parallel task CPU are percent of one core, overlapping programs.",
         "memoryKB": "KiB. memoryMetric footprint: phys_footprint, Activity Monitor's Memory column, including compressed memory (also when that is swapped out); residentEstimate: resident set size, used when footprint is unavailable; mixed: both within one row; unavailable: not readable",
         "residentKB": "KiB resident set size (RSS) at sampling: pages in RAM now, shared pages counted in every process; not comparable with footprint",
         "cpu": "percent of one core (200 = two cores) over the sampling window",

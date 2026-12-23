@@ -6,7 +6,7 @@ import Foundation
 /// CPU % comes from the difference between two passes, and paths, arguments and owners are read
 /// only for the handful of processes that could make the list. Not thread-safe; use from one queue.
 public final class PulseSampler {
-    private var last: (at: UInt64, cpu: [pid_t: UInt64])?
+    private var last: (at: UInt64, cpu: [pid_t: (started: Date, nanos: UInt64)], counters: PulseCounters)?
 
     public init() {}
 
@@ -30,9 +30,30 @@ public final class PulseSampler {
         var candidates: [MachinePulse.Candidate] = []
         let me = getpid(), uid = getuid()
         func cpu(_ u: ProcessUsage) -> Double {
-            let before = previous.cpu[u.pid] ?? u.cpuNanos  // new since the last pass: no share yet
-            return u.cpuNanos >= before ? Double(u.cpuNanos - before) / window * 100 : 0
+            guard u.cpuAvailable, let before = previous.cpu[u.pid], before.started == u.started,
+                  u.cpuNanos >= before.nanos else { return 0 }
+            return Double(u.cpuNanos - before.nanos) / window * 100
         }
+        var simulator = MachinePulse.SimulatorActivity.busiest(in: usage, uid: uid, cpu: cpu)
+        if let pid = simulator?.launchPID, let root = byPid[pid] {
+            func arguments(_ proc: ProcessUsage) -> [String]? {
+                guard let identity = ProcessTable.identity(proc.pid), identity.uid == uid,
+                      identity.started == proc.started else { return nil }
+                let details = ProcessTable.details(proc.pid)
+                return ProcessTable.identity(proc.pid) == identity ? details.argv : nil
+            }
+            let installers = usage.filter { $0.uid == uid && $0.name == "simctl" }
+            if !installers.isEmpty, let bootstrap = arguments(root) {
+                for installer in installers {
+                    guard let argv = arguments(installer),
+                          let name = MachinePulse.SimulatorActivity.installation(bootstrap: bootstrap, command: argv) else { continue }
+                    simulator?.installingApp = name
+                    simulator?.installerOwner = owner(of: installer, in: byPid)
+                    break
+                }
+            }
+        }
+        var activity = last?.counters.activity(since: previous.counters, seconds: window / 1e9, simulator: simulator)
         func candidate(_ u: ProcessUsage, details: ProcessDetails, owner: String?, started: Date?) -> MachinePulse.Candidate {
             .init(pid: u.pid, uid: u.uid, name: u.name, cpu: cpu(u), memoryKB: u.footprintKB,
                   details: details, owner: owner,
@@ -47,6 +68,16 @@ public final class PulseSampler {
             return candidate(u,details:details,owner:association,started:started)
         }
         let mine = usage.filter { $0.uid == uid && $0.pid != me }  // Thermo is the observer, not a suspect
+        if (activity?.cpuBusyPercent ?? 0) >= 85 {
+            activity?.parallelTasks = MachinePulse.ParallelTask.sample(mine, byPid: byPid, cpu: cpu) { parent in
+                guard let candidate = checkedCandidate(parent) else { return parent.name }
+                let argv = candidate.details.argv
+                guard argv.count > 1, !argv[1].hasPrefix("-"),
+                      ["py", "js", "mjs", "cjs"].contains((argv[1] as NSString).pathExtension) else { return parent.name }
+                let file = (argv[1] as NSString).lastPathComponent
+                return file.count <= 100 && file.rangeOfCharacter(from: .controlCharacters) == nil ? file : parent.name
+            }
+        }
         // Resident size and start time only for candidates: a few calls, not one per process.
         for u in mine where cpu(u) > 0.5 || u.footprintKB > 200_000 {
             if let value=checkedCandidate(u) { candidates.append(value) }
@@ -71,6 +102,7 @@ public final class PulseSampler {
         }
         if !more.isEmpty { hogs = MachinePulse.group(candidates + more, byMemory: memory.isHigh, me: me) }
         var pulse = MachinePulse.measure(hogs: hogs)
+        pulse.activity = activity
         for index in pulse.hogs.indices {
             pulse.hogs[index].processIdentities = pulse.hogs[index].pids.compactMap(ProcessTable.identity)
         }
@@ -78,7 +110,11 @@ public final class PulseSampler {
     }
 
     private func remember(_ usage: [ProcessUsage], at: UInt64) {
-        last = (at, Dictionary(usage.map { ($0.pid, $0.cpuNanos) }, uniquingKeysWith: { a, _ in a }))
+        var cpu: [pid_t: (Date, UInt64)] = [:]
+        for u in usage where u.cpuAvailable {
+            if let start = u.started { cpu[u.pid] = (start, u.cpuNanos) }
+        }
+        last = (at, cpu, PulseCounters.read())
     }
 
     /// Current ancestor evidence, never a claim about the original launcher.

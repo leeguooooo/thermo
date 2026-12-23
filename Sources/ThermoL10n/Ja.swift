@@ -183,4 +183,18 @@ let ja: [String: String] = [
     "Inspect this event on the timeline": "タイムラインでこのイベントを表示",
     "Click or drag either chart to inspect a time.": "いずれかのグラフをクリックまたはドラッグして、時刻を選択します。",
 
+    // Live slowdown evidence
+    "%1$@ (PID %2$@): %3$@ direct workers, descendants using %4$@ logical CPUs.": "%1$@（PID %2$@）の直接の子プロセスは %3$@ 個で、子孫が論理 CPU 約 %4$@ 個分を使用中です。",
+    "Check the running jobs. Reduce parallelism or stagger them if possible.": "実行中のジョブを確認し、可能なら並列数を減らすか実行時間をずらしてください。",
+    "Installer source: %1$@.": "インストール元は %1$@ です。",
+    "Installing %1$@.": "%1$@ をインストール中です。",
+    "Simulator (launchd_sim %1$@): %2$@ processes using %3$@ logical CPUs.": "シミュレータ（launchd_sim %1$@）の %2$@ プロセスが論理 CPU 約 %3$@ 個分を使用しています。",
+    "Current CPU usage: %1$@%%.": "現在の CPU 使用率は %1$@%% です。",
+    "Elevated memory pressure. Swap in %1$@ MiB/s, out %2$@ MiB/s.": "メモリプレッシャーが上昇しています。スワップイン %1$@ MiB/秒、アウト %2$@ MiB/秒。",
+    "Check the running Simulator task before interrupting it. Recheck CPU and swap activity after it finishes.": "シミュレータのタスクを中断してよいか確認してください。終了後に CPU とスワップを再確認してください。",
+    "Review growing apps in Memory. Check swap activity again after work subsides.": "「メモリ」で使用量が増えているアプリを確認し、作業後にスワップを再確認してください。",
+    "Review %1$@. Estimated upper bound for memory savings: %2$@.": "%1$@ を確認してください。解放できるメモリの推定上限は %2$@ です。",
+    "Review %1$@.": "%1$@ を確認してください。",
+    "High one-minute system load: %1$@ on %2$@ logical CPUs.": "直近 1 分間のシステム負荷が高めです（%1$@、論理 CPU %2$@ 個）。",
+    "One-minute system load: %1$@ on %2$@ logical CPUs.": "直近 1 分間のシステム負荷は %1$@（論理 CPU %2$@ 個）です。",
 ]

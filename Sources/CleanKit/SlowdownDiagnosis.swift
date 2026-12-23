@@ -600,16 +600,16 @@ public struct SlowdownDiagnosis: Codable, Sendable {
         var first: String
         switch (memory, cpu) {
         case (.exhausted, _): first = tr("Memory is exhausted (%1$@).", swap)
-        case (_, .exhausted): first = tr("The processors are overloaded (load %1$@ on %2$@ cores).", String(format: "%.0f", s.load1), String(s.cores))
+        case (_, .exhausted): first = tr("High one-minute system load: %1$@ on %2$@ logical CPUs.", String(format: "%.0f", s.load1), String(s.cores))
         case (.tight, _): first = tr("Memory is tight (%1$@).", swap)
-        case (_, .tight): first = tr("The processors are busy (load %1$@ on %2$@ cores).", String(format: "%.0f", s.load1), String(s.cores))
+        case (_, .tight): first = tr("One-minute system load: %1$@ on %2$@ logical CPUs.", String(format: "%.0f", s.load1), String(s.cores))
         default: first = tr("Nothing is slowing this Mac down right now.")
         }
         guard !culprits.isEmpty else { return first }
         let names = culprits.map(\.name).joined(separator: ", ")
         return MachinePulse.sentences(first, frees > 0
-            ? tr("Main causes: %1$@ — acting on them frees about %2$@.", names, MemoryFormat.string(kibibytes: frees))
-            : tr("Main causes: %1$@.", names))
+            ? tr("Review %1$@. Estimated upper bound for memory savings: %2$@.", names, MemoryFormat.string(kibibytes: frees))
+            : tr("Review %1$@.", names))
     }
 }
 
