@@ -181,15 +181,19 @@ enum DiskStyle {
 
 struct DiskHome: View {
     @ObservedObject var model: DiskModel
+    let availability: @MainActor () -> Bool
+    let showMap: () -> Void
     let open: (CleanCategory) -> Void
     let clean: () -> Void
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
-                PageHeader(title: tr("Smart Scan")) {
+                PageHeader(title: tr("Disk") + " · " + tr("Smart Scan")) {
                     CleanupProtectionsButton(disk: model)
                 }
+                DiskReview(availability: availability, showMap: showMap)
+                DiskCleanupResult(model: model)
                 hero
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
                     if let r = model.report, !r.items.isEmpty {
@@ -231,7 +235,6 @@ struct DiskHome: View {
                         .padding(Theme.Space.m + 2).glass()
                     }
                     DiskProtectionNotice(model: model)
-                    DiskCleanupResult(model: model)
                     if let report = model.report { scanInsights(report) }
                 }
             }
@@ -328,17 +331,7 @@ struct DiskHome: View {
                     if model.loadingSaved { ProgressView().controlSize(.small) }
                 }
             }
-            if let disk = Self.startupDisk() {
-                let usedFraction = min(1, max(0, 1 - Double(disk.free) / Double(disk.total)))
-                let low = disk.free < 20_000_000_000 || usedFraction > 0.9
-                VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    Text(tr("%1$@ free of %2$@ on this Mac", ByteFormat.string(disk.free), ByteFormat.string(disk.total)))
-                        .font(Theme.secondary.monospacedDigit()).foregroundStyle(low ? Theme.caution : Theme.textSecondary)
-                    ProgressView(value: usedFraction)
-                        .progressViewStyle(.linear).tint(low ? Theme.caution : Theme.accent).accessibilityHidden(true)
-                }
-                .padding(.horizontal, Theme.Space.xs)
-            }
+
         }
     }
 
@@ -368,12 +361,7 @@ struct DiskHome: View {
         .glass()
     }
 
-    /// Free space as macOS counts it for new files (purgeable space included), and the disk's size.
-    static func startupDisk() -> (free: Int64, total: Int64)? {
-        guard let v = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey]),
-              let total = v.volumeTotalCapacity, total > 0, let free = v.volumeAvailableCapacityForImportantUsage else { return nil }
-        return (free, Int64(total))
-    }
+
 }
 
 // MARK: - Category page

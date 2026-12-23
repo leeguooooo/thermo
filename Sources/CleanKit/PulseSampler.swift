@@ -34,25 +34,7 @@ public final class PulseSampler {
                   u.cpuNanos >= before.nanos else { return 0 }
             return Double(u.cpuNanos - before.nanos) / window * 100
         }
-        var simulator = MachinePulse.SimulatorActivity.busiest(in: usage, uid: uid, cpu: cpu)
-        if let pid = simulator?.launchPID, let root = byPid[pid] {
-            func arguments(_ proc: ProcessUsage) -> [String]? {
-                guard let identity = ProcessTable.identity(proc.pid), identity.uid == uid,
-                      identity.started == proc.started else { return nil }
-                let details = ProcessTable.details(proc.pid)
-                return ProcessTable.identity(proc.pid) == identity ? details.argv : nil
-            }
-            let installers = usage.filter { $0.uid == uid && $0.name == "simctl" }
-            if !installers.isEmpty, let bootstrap = arguments(root) {
-                for installer in installers {
-                    guard let argv = arguments(installer),
-                          let name = MachinePulse.SimulatorActivity.installation(bootstrap: bootstrap, command: argv) else { continue }
-                    simulator?.installingApp = name
-                    simulator?.installerOwner = owner(of: installer, in: byPid)
-                    break
-                }
-            }
-        }
+        let simulator = simulatorActivity(usage, byPid: byPid, uid: uid, cpu: cpu)
         var activity = last?.counters.activity(since: previous.counters, seconds: window / 1e9, simulator: simulator)
         func candidate(_ u: ProcessUsage, details: ProcessDetails, owner: String?, started: Date?) -> MachinePulse.Candidate {
             .init(pid: u.pid, uid: u.uid, name: u.name, cpu: cpu(u), memoryKB: u.footprintKB,
@@ -71,11 +53,7 @@ public final class PulseSampler {
         if (activity?.cpuBusyPercent ?? 0) >= 85 {
             activity?.parallelTasks = MachinePulse.ParallelTask.sample(mine, byPid: byPid, cpu: cpu) { parent in
                 guard let candidate = checkedCandidate(parent) else { return parent.name }
-                let argv = candidate.details.argv
-                guard argv.count > 1, !argv[1].hasPrefix("-"),
-                      ["py", "js", "mjs", "cjs"].contains((argv[1] as NSString).pathExtension) else { return parent.name }
-                let file = (argv[1] as NSString).lastPathComponent
-                return file.count <= 100 && file.rangeOfCharacter(from: .controlCharacters) == nil ? file : parent.name
+                return Self.scriptLabel(candidate.details.argv, fallback: parent.name)
             }
         }
         // Resident size and start time only for candidates: a few calls, not one per process.
@@ -107,6 +85,38 @@ public final class PulseSampler {
             pulse.hogs[index].processIdentities = pulse.hogs[index].pids.compactMap(ProcessTable.identity)
         }
         return pulse
+    }
+
+    // Both live views use the process list already collected for their own sample.
+    func simulatorActivity(_ usage: [ProcessUsage], byPid: [pid_t: ProcessUsage], uid: uid_t,
+                           cpu: (ProcessUsage) -> Double) -> MachinePulse.SimulatorActivity? {
+        var simulator = MachinePulse.SimulatorActivity.busiest(in: usage, uid: uid, cpu: cpu)
+        if let pid = simulator?.launchPID, let root = byPid[pid] {
+            func arguments(_ proc: ProcessUsage) -> [String]? {
+                guard let identity = ProcessTable.identity(proc.pid), identity.uid == uid,
+                      identity.started == proc.started else { return nil }
+                let details = ProcessTable.details(proc.pid)
+                return ProcessTable.identity(proc.pid) == identity ? details.argv : nil
+            }
+            let installers = usage.filter { $0.uid == uid && $0.name == "simctl" }
+            if !installers.isEmpty, let bootstrap = arguments(root) {
+                for installer in installers {
+                    guard let argv = arguments(installer),
+                          let name = MachinePulse.SimulatorActivity.installation(bootstrap: bootstrap, command: argv) else { continue }
+                    simulator?.installingApp = name
+                    simulator?.installerOwner = owner(of: installer, in: byPid)
+                    break
+                }
+            }
+        }
+        return simulator
+    }
+
+    static func scriptLabel(_ argv: [String], fallback: String) -> String {
+        guard argv.count > 1, !argv[1].hasPrefix("-"),
+              ["py", "js", "mjs", "cjs"].contains((argv[1] as NSString).pathExtension) else { return fallback }
+        let file = (argv[1] as NSString).lastPathComponent
+        return file.count <= 100 && file.rangeOfCharacter(from: .controlCharacters) == nil ? file : fallback
     }
 
     private func remember(_ usage: [ProcessUsage], at: UInt64) {

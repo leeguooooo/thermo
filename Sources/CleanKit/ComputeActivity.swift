@@ -62,6 +62,8 @@ public struct ComputeActivity: Codable, Sendable {
     public var cores: Int
     public var devices: [GPUDeviceActivity]
     public var programs: [ComputeProgram]
+    public var simulator: MachinePulse.SimulatorActivity? = nil
+    public var parallelTasks: [MachinePulse.ParallelTask]? = nil
 }
 
 /// Queue-confined, read-only sampling. Host CPU is normalized to the machine's capacity;
@@ -171,7 +173,20 @@ public final class ComputeSampler {
         guard !cancelled() else { return cancelledReading() }
         previous = Baseline(at: now, processes: byPID, host: host,
                             clients: Dictionary(clients.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
-        return ComputeActivity(sampled: Date(), cpu: cpu, cores: ProcessInfo.processInfo.activeProcessorCount, devices: devices, programs: programs)
+        var result = ComputeActivity(sampled: Date(), cpu: cpu, cores: ProcessInfo.processInfo.activeProcessorCount,
+                                     devices: devices, programs: programs)
+        if !includeGPU, valid {
+            let uid = getuid()
+            func rate(_ p: ProcessUsage) -> Double { readings[p.pid]?.cpu ?? 0 }
+            result.simulator = PulseSampler().simulatorActivity(usage, byPid: byPID, uid: uid, cpu: rate)
+            if (cpu ?? 0) >= 85 {
+                let labels = Dictionary(candidates.map { ($0.pid, $0.details.argv) }, uniquingKeysWith: { first, _ in first })
+                result.parallelTasks = MachinePulse.ParallelTask.sample(usage.filter { $0.uid == uid }, byPid: byPID, cpu: rate) {
+                    PulseSampler.scriptLabel(labels[$0.pid] ?? [], fallback: $0.name)
+                }
+            }
+        }
+        return result
     }
 
     private static func hostTicks() -> [UInt32]? {

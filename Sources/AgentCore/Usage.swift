@@ -18,6 +18,7 @@ public struct ProcessUsage: Equatable, Sendable {
     public var started: Date? = nil
     public var cpuAvailable = true
     /// Bytes written to disk since the process started (rusage); nil when unreadable.
+    public var diskReadBytes: UInt64? = nil
     public var diskWrittenBytes: UInt64? = nil
     /// CPU time of children it has already reaped (user + system), in nanoseconds; nil when unreadable.
     public var childCPUNanos: UInt64? = nil
@@ -67,6 +68,7 @@ extension ProcessTable {
             var process = ProcessUsage(pid: pid, ppid: k.kp_eproc.e_ppid, uid: k.kp_eproc.e_ucred.cr_uid, name: name,
                                     cpuNanos: ticks &* numer / denom, footprintKB: ok ? Int(info.ri_phys_footprint / 1024) : 0)
             process.cpuAvailable = ok
+            process.diskReadBytes = ok ? info.ri_diskio_bytesread : nil
             process.diskWrittenBytes = ok ? info.ri_diskio_byteswritten : nil
             process.childCPUNanos = ok ? (info.ri_child_user_time &+ info.ri_child_system_time) &* numer / denom : nil
             let start = k.kp_proc.p_un.__p_starttime

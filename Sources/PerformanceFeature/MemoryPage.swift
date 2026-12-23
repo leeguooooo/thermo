@@ -13,7 +13,7 @@ struct MemoryPage: View {
     let open: (PerformanceDestination) -> Void
     @State private var hours = 6
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var expanded: Set<String> = {
+    @State var expanded: Set<String> = {
         // Offscreen review can open a named program without invoking any process action.
         let args = CommandLine.arguments
         guard args.contains("--main"), let i = args.firstIndex(of: "--inspect-memory"), i + 1 < args.count else { return [] }
@@ -21,8 +21,11 @@ struct MemoryPage: View {
         return ["program:cmd:" + name, "program:app:" + name]
     }()
     /// The lists below the summary, one at a time: stacking them made the page a wall.
-    enum Section: String, Hashable { case programs, tools, trend }
-    @State private var section: Section = {
+    enum Section: String, Hashable { case programs, growth, tools, trend }
+    @State var comparison: MemoryReview?
+    @State var growthMinutes = 30
+    @State private var showBreakdown = false
+    @State var section: Section = {
         // Offscreen review: `--memory-tab tools|trend` opens that list.
         let args = CommandLine.arguments
         guard args.contains("--main"), let i = args.firstIndex(of: "--memory-tab"), i + 1 < args.count else { return .programs }
@@ -32,7 +35,7 @@ struct MemoryPage: View {
     @State private var confirming: MachinePulse.Hog?
     @State private var restartTarget: MachinePulse.Hog?
     @State private var showAll = false
-    @State private var search: String = {
+    @State var search: String = {
         // Offscreen review: `--inspect-memory NAME` also searches for it, so a small program is in frame.
         let args = CommandLine.arguments
         guard args.contains("--main"), args.contains("--offscreen"), let i = args.firstIndex(of: "--inspect-memory"), i + 1 < args.count else { return "" }
@@ -53,7 +56,13 @@ struct MemoryPage: View {
                 header
                 if let b = model.breakdown {
                     if b.swapBlocked { swapBlockedBanner(b) }
-                    breakdownCard(b)
+                    pressureReview(b)
+                    DisclosureGroup(isExpanded: $showBreakdown) {
+                        breakdownCard(b).padding(.top, 8)
+                    } label: {
+                        Text(tr("Memory breakdown") + "   ·   " + MemoryFormat.string(bytes: b.used) + " / " + MemoryFormat.string(bytes: b.total))
+                            .font(Theme.rowTitle)
+                    }
                 } else if model.sampled == nil {
                     SkeletonList(rows: 3)
                 }
@@ -67,6 +76,7 @@ struct MemoryPage: View {
                     ThermoTabs(selection: $section, options: sectionOptions, size: .navigation, label: tr("Show"))
                     switch section {
                     case .programs: programsCard
+                    case .growth: growthReview
                     case .tools: ToolProcessesCard(model: tools, acted: resample)
                     case .trend:
                         if !model.suspects.isEmpty { suspectsCard }
@@ -162,6 +172,9 @@ struct MemoryPage: View {
     }
 
     func resample() {
+        if comparison == nil, let b = model.breakdown {
+            comparison = MemoryReview(reading: b, activity: model.activity)
+        }
         for delay in [2.0, 8.0, 20.0] { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { model.sample() } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { tools.refresh() }
     }
@@ -169,7 +182,7 @@ struct MemoryPage: View {
     /// Each tab says what is behind it, so nothing needs opening just to find out it is empty.
     var sectionOptions: [(Section, String)] {
         let toolRows = ToolProcesses.summary(tools.groups).count
-        return [(.programs, tr("Programs")),
+        return [(.programs, tr("Programs")), (.growth, tr("Growth")),
                 (.tools, toolRows == 0 ? tr("AI tool processes") : tr("AI tool processes (%1$@)", String(toolRows))),
                 (.trend, model.suspects.isEmpty ? tr("Trend") : tr("Trend (%1$@ growing)", String(model.suspects.count)))]
     }
@@ -177,7 +190,7 @@ struct MemoryPage: View {
     // MARK: Header
 
     var header: some View {
-        PageHeader(title: tr("Memory"), subtitle: model.breakdown?.summary ?? (model.sampled == nil ? tr("Reading memory…") : tr("Unavailable")))
+        PageHeader(title: tr("Memory"), subtitle: model.breakdown == nil ? (model.sampled == nil ? tr("Reading memory…") : tr("Unavailable")) : tr("Pressure, swap in use, and what holds the most"))
     }
 
     func swapBlockedBanner(_ b: MemoryBreakdown) -> some View {

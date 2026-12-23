@@ -29,7 +29,7 @@ public enum OverviewHistory {
     public static var url: URL {
         URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Caches/dev.thermo/space-overview-history.jsonl")
     }
-    static let keep: TimeInterval = 14 * 86_400
+    static let keep: TimeInterval = 32 * 86_400
     /// Never compare with anything younger, so "grew" means over hours, not between two clicks.
     static let minimumAge: TimeInterval = 12 * 3_600
     static let threshold: Int64 = 1_000_000_000
@@ -68,7 +68,17 @@ public enum OverviewHistory {
         return SpaceGrowth(since: base.at, freeDropBytes: base.free - current.free, items: Array(shown.prefix(5)))
     }
 
-    /// Adds this complete overview and returns what grew since an earlier one. One snapshot per hour, 14 days kept.
+    /// Only compare measurements near the requested date. Report the actual
+    /// baseline date instead of presenting a recent scan as a month of history.
+    public static func comparison(_ overview: SpaceOverview, at: Date, days: Int, url: URL = url) -> SpaceGrowth? {
+        guard [1, 7, 30].contains(days), overview.cancelled != true, overview.sizeVersion == 1 else { return nil }
+        let age = Double(days) * 86_400
+        let candidates = read(url).filter { abs(at.timeIntervalSince($0.at) - age) <= (days == 1 ? minimumAge : 2 * 86_400) }
+        guard let base = candidates.min(by: { abs(at.timeIntervalSince($0.at) - age) < abs(at.timeIntervalSince($1.at) - age) }) else { return nil }
+        return growth(snapshot(overview, at: at), history: [base])
+    }
+
+    /// Adds this complete overview and returns what grew since an earlier one. One snapshot per hour, 32 days kept.
     @discardableResult
     public static func record(_ overview: SpaceOverview, at: Date = Date(), to url: URL = url) -> SpaceGrowth? {
         let current = snapshot(overview, at: at)

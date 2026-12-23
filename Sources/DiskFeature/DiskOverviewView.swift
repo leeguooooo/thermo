@@ -195,6 +195,10 @@ struct DiskOverviewView: View {
     var cleanupDisabled = false
     /// Opens a folder in Space Lens, where it can be picked and moved to the Trash.
     var openInSpaceLens: (String) -> Void = { _ in }
+    enum Mode: Hashable { case map, growth, list }
+    @State private var mode = Mode.map
+    @State private var days = 1
+    @State private var changes: SpaceGrowth?
     @State private var detail: SpaceOverview.Entry?
     @State private var pendingDestination:DetailDestination?
     @State private var sheetHost=DiskSheetHost()
@@ -229,14 +233,31 @@ struct DiskOverviewView: View {
                             .font(Theme.secondary).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if !model.measuring, let growth = model.overview?.growth { growthSection(growth) }
+                ThermoTabs(selection: $mode, options: [(.map, tr("Space map")), (.growth, tr("Growth")), (.list, tr("List"))],
+                           size: .navigation, label: tr("Show"))
+                if mode == .map {
+                    SpaceMap(entries: SpaceStyle.split(model.entries).yours) { detail = $0 }
+                }
+                if mode == .growth {
+                    ThermoTabs(selection: $days, options: [1, 7, 30].map { ($0, tr("%1$@ d", String($0))) },
+                               size: .small, label: tr("Time range"))
+                    if model.measuring || model.stopped {
+                        Text(tr("Finish measuring before comparing folders.")).font(Theme.secondary)
+                    } else if let changes {
+                        Text(changes.since, style: .date).font(Theme.secondary)
+                        growthSection(changes)
+                    } else {
+                        Text(tr("No comparable snapshots or no measured increase of at least 1 GB."))
+                            .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                    }
+                }
                 if model.entries.isEmpty {
                     if model.stopped {
                         EmptyState(symbol: "pause.circle", title: tr("No folders finished before stopping. Measure again to continue."))
                     } else {
                         SkeletonList(rows: 6)
                     }
-                } else {
+                } else if mode != .growth {
                     let groups = SpaceStyle.split(model.entries)
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
                         SectionHeader(title: tr("Your data")) {
@@ -272,6 +293,16 @@ struct DiskOverviewView: View {
             .frame(maxWidth: .infinity)
         }
         .onAppear { model.measureIfStale() }
+        .task(id: GrowthRequest(date: model.measuredAt, days: days, active: mode == .growth && !model.measuring && !model.stopped)) {
+            changes = nil
+            guard mode == .growth, !model.measuring, !model.stopped, availability(),
+                  let overview = model.overview, let at = model.measuredAt else { return }
+            let range = days
+            let found = await Task.detached(priority: .utility) {
+                OverviewHistory.comparison(overview, at: at, days: range)
+            }.value
+            if !Task.isCancelled && availability() { changes = found }
+        }
         .background(DiskSheetHostProbe(host:sheetHost).frame(width:0,height:0))
         .onDisappear { model.stop();pendingDestination=nil }
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didEndSheetNotification).receive(on:RunLoop.main)){_ in
@@ -283,6 +314,11 @@ struct DiskOverviewView: View {
         }
     }
 
+    private struct GrowthRequest: Equatable {
+        let date: Date?
+        let days: Int
+        let active: Bool
+    }
     private enum DetailDestination {case cleanup(CleanCategory?),space(String)}
     private func requestDetailDestination(_ destination:DetailDestination) {
         guard availability(),pendingDestination == nil else{return}

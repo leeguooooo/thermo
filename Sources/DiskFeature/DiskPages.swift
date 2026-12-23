@@ -61,7 +61,7 @@ struct DiskPages: View {
     @ViewBuilder var content: some View {
         switch sub {
         case .home:
-            DiskHome(model: disk, open: { navigate(.category($0)) }, clean: startClean).transition(.page)
+            DiskHome(model: disk, availability: availability, showMap: { if availability() { navigate(.overview) } }, open: { navigate(.category($0)) }, clean: startClean).transition(.page)
         case .overview:
             if let measured=overview {
             DiskOverviewView(model:measured,explanationWork:disk.explanationWork,availability:availability,openCleanup:{category in

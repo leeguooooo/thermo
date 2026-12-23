@@ -39,6 +39,11 @@ final class ComputeModel: ObservableObject {
         let time: Date
         let cpu: Double?
         let devices: [GPUDeviceActivity]
+        var leaders: [Leader] = []
+        struct Leader {
+            let name: String
+            let share: Double
+        }
     }
     @Published private(set) var current: ComputeActivity?
     @Published private(set) var history: [Point] = []
@@ -103,8 +108,16 @@ final class ComputeModel: ObservableObject {
                 }
                 self.current = reading
                 guard self.generation == token, self.timer != nil else { return }
-                self.history.append(Point(time: reading.sampled, cpu: reading.cpu, devices: reading.devices))
-                self.history.removeAll { reading.sampled.timeIntervalSince($0.time) > 900 }
+                var point = Point(time: reading.sampled, cpu: reading.cpu, devices: reading.devices)
+                if reading.cpu != nil, reading.devices.isEmpty {
+                    let cores = Double(max(1, reading.cores))
+                    point.leaders = Array(reading.programs.compactMap { program -> Point.Leader? in
+                        guard let cpu = program.cpu, cpu > 0 else { return nil }
+                        return Point.Leader(name: program.name, share: cpu / cores)
+                    }.sorted { $0.share > $1.share }.prefix(3))
+                }
+                self.history.append(point)
+                self.history.removeAll { reading.sampled.timeIntervalSince($0.time) > (reading.devices.isEmpty ? 1800 : 900) }
             }
         }
     }
@@ -118,6 +131,10 @@ struct ComputePage: View {
         self.gpu = gpu; self.available = available
         _model = ObservedObject(wrappedValue: model)
     }
+    @State private var minutes = 5
+    @State private var baseline: ComputeActivity?
+    @State private var inspecting: ComputeModel.Point?
+    @AppStorage("computePage.perCore") private var perCore = false
     @State private var search = ""
     @State private var expanded = Set<String>()
     @State private var showAll = false
@@ -153,7 +170,10 @@ struct ComputePage: View {
             if gpu, let current = model.current, current.devices.isEmpty {
                 NoticeBanner(text: tr("This GPU driver does not expose utilization counters."))
             }
-            hero
+            if gpu { hero } else {
+                cpuReview
+                LoadReplay()
+            }
             programsSection
         }
         .sheet(item: $stopping) { target in
@@ -165,6 +185,71 @@ struct ComputePage: View {
         }
         .samplingWhileVisible { owner, active in model.setVisible(active, owner: owner) }
         .onDisappear { DispatchQueue.main.async { model.releaseReadingsIfIdle() } }
+    }
+
+    var visibleHistory: [ComputeModel.Point] {
+        guard !gpu, let end = model.history.last?.time else { return model.history }
+        return model.history.filter { end.timeIntervalSince($0.time) <= Double(minutes * 60) }
+    }
+
+    func processPercent(_ cpu: Double?) -> String {
+        let divisor = gpu || perCore ? 1.0 : Double(max(1, model.current?.cores ?? 1))
+        return percent(cpu.map { $0 / divisor })
+    }
+
+    @ViewBuilder var cpuReview: some View {
+        if let reading = model.current, let busy = reading.cpu {
+            let window = visibleHistory
+            let now = CPUReview(reading, history: window)
+            ResourceReview("cpu", tone: now.color, title: now.title, detail: now.explanation,
+                           metrics: [.init(tr("Whole Mac"), percent(busy)), .init(tr("Idle"), percent(100 - busy)),
+                                     .init(tr("Busy cores"), now.coreCount)],
+                           sampled: reading.sampled, mark: baseline?.sampled,
+                           previous: baseline.map { [percent($0.cpu), percent($0.cpu.map { 100 - $0 }),
+                                                     CPUReview($0, history: []).coreCount] } ?? []) {
+                baseline = baseline == nil ? reading : nil
+            }
+            InspectorPanel {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(tr("CPU since opening")).font(Theme.rowTitle)
+                        Spacer()
+                        ThermoTabs(selection: $minutes, options: [1, 5, 30].map { ($0, tr("%1$@ min", String($0))) },
+                                   size: .small, label: tr("Time range"))
+                            .onChange(of: minutes) { _ in inspecting = nil }
+                    }
+                    chart.chartOverlay { proxy in
+                        GeometryReader { geo in
+                            let rect = geo[proxy.plotAreaFrame]
+                            Rectangle().fill(.clear).contentShape(Rectangle())
+                                .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                                    guard let t: Date = proxy.value(atX: value.location.x - rect.minX) else { return }
+                                    inspecting = window.min { abs($0.time.timeIntervalSince(t)) < abs($1.time.timeIntervalSince(t)) }
+                                })
+                        }
+                    }
+                    if let point = inspecting ?? window.last {
+                        HStack(spacing: 8) {
+                            Text(point.time, style: .time).monospacedDigit()
+                            Text(percent(point.cpu)).foregroundStyle(Theme.accent)
+                            if inspecting != nil {
+                                Button(tr("Back to live")) { inspecting = nil }.buttonStyle(PillButtonStyle()).controlSize(.small)
+                            } else {
+                                Button(tr("View peak")) { inspecting = window.max { ($0.cpu ?? -1) < ($1.cpu ?? -1) } }
+                                    .buttonStyle(PillButtonStyle()).controlSize(.small)
+                            }
+                            Spacer()
+                            Text(tr("Mean %1$@", percent(now.mean)))
+                        }.font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                        if !point.leaders.isEmpty {
+                            Text(point.leaders.map { $0.name + "  " + percent($0.share) }.joined(separator: "     ·     "))
+                                .font(Theme.secondary.monospacedDigit()).foregroundStyle(Theme.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }.padding(16)
+            }
+        } else { SkeletonList(rows: 3) }
     }
 
     // MARK: Hero
@@ -227,7 +312,7 @@ struct ComputePage: View {
 
     var chart: some View {
         let singleGPU = (model.current?.devices.count ?? 0) <= 1
-        return Chart(model.history) { p in
+        return Chart(visibleHistory) { p in
             if gpu && !singleGPU {
                 ForEach(p.devices) { d in
                     if let v = d.percent {
@@ -237,6 +322,10 @@ struct ComputePage: View {
                     }
                 }
             } else if let v = gpu ? p.devices.first?.percent : p.cpu {
+                if !gpu && p.id == inspecting?.id {
+                    RuleMark(x: .value("Time", p.time)).foregroundStyle(Theme.textSecondary)
+                    PointMark(x: .value("Time", p.time), y: .value("Usage", v)).foregroundStyle(Theme.accent)
+                }
                 // One CPU and one GPU draw the same way, so the two pages read alike.
                 AreaMark(x: .value("Time", p.time), y: .value("Usage", v))
                     .foregroundStyle(LinearGradient(colors: [accent.opacity(0.30), accent.opacity(0.02)], startPoint: .top, endPoint: .bottom))
@@ -269,7 +358,7 @@ struct ComputePage: View {
 
     var chartDomain: ClosedRange<Date> {
         let last = model.history.last?.time ?? Date()
-        let first = model.history.first?.time ?? last
+        let first = visibleHistory.first?.time ?? last
         return min(first, last.addingTimeInterval(-60))...last
     }
 
@@ -292,10 +381,16 @@ struct ComputePage: View {
                         Text(date, style: .time).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary)
                     }
                     InfoButton(text: gpu ? tr("GPU time rate covers reporting clients only. Parallel GPU work can exceed 100%; it is not a share of the device gauge. Missing counters show —.")
-                               : tr("Program CPU: 100% equals one logical core, so multi-core programs can exceed 100%. Protected or unreadable processes show —."))
+                               : !perCore ? tr("Program shares use the entire Mac as 100%. Missing samples show —.") : tr("Program CPU: 100% equals one logical core, so multi-core programs can exceed 100%. Protected or unreadable processes show —."))
                 }
             }
-            SearchField(text: $search, prompt: tr("Search program, project or PID"))
+            HStack {
+                SearchField(text: $search, prompt: tr("Search program, project or PID"))
+                if !gpu {
+                    ThermoTabs(selection: $perCore, options: [(false, tr("Whole Mac")), (true, tr("Per core"))],
+                               size: .small, label: tr("CPU scale"))
+                }
+            }
             if let stopProblem { NoticeBanner(text: stopProblem, dismiss: { self.stopProblem = nil }) }
             if gpu, !programs.isEmpty, programs.allSatisfy({ $0.observedGPU == nil }) {
                 NoticeBanner(text: tr("No program GPU rates available yet. New clients need two samples; this driver may not expose program counters."))
@@ -359,7 +454,7 @@ struct ComputePage: View {
                 }
                 .frame(width: 64, height: 4).accessibilityHidden(true)
                 // Idle programs (0.0%) step back, so the ones doing work stand out in a long list.
-                Text(percent(v)).font(Theme.figure(.row)).foregroundStyle(v == nil || v == 0 ? Theme.textTertiary : Theme.textPrimary)
+                Text(processPercent(v)).font(Theme.figure(.row)).foregroundStyle(v == nil || v == 0 ? Theme.textTertiary : Theme.textPrimary)
                     // Which processes the figure covers is a detail; on every row it was noise.
                     .help(gpu ? tr("%1$@ reporting processes", String(program.gpuReportingProcesses)) : "")
                     .frame(width: 64, alignment: .trailing)
@@ -397,7 +492,7 @@ struct ComputePage: View {
                                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                             }
                             Spacer(minLength: Theme.Space.s)
-                            Text(percent(gpu ? process.gpu : process.cpu)).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
+                            Text(processPercent(gpu ? process.gpu : process.cpu)).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
                             stopButton(program.processes.count > 1 && process.quittable == true ? ComputeStopTarget(process, in: program) : nil,
                                        visible: hovered == key || previewHovered, small: true)
                         }
@@ -470,6 +565,7 @@ struct ComputePage: View {
                 stopProblem=tr("System processes, AI agent sessions and Thermo itself cannot be stopped here.");return
             }
             let accepted=outcome == .requested
+            if accepted && !gpu && baseline == nil { baseline = model.current }
             if !accepted { stopProblem = tr("%1$@ did not accept the quit request. Check its dialogs.", target.name) }
             Self.record(action: "quit", target: target, items: [(target.name, accepted)])
             return
@@ -484,6 +580,7 @@ struct ComputePage: View {
             items.append(("\(target.name) · PID \(pid)",sent))
         }
         if skipped { stopProblem = tr("%1$@ changed or exited since the reading. Check again before stopping it.", target.name) }
+        if !gpu && baseline == nil && items.contains(where: { $0.1 }) { baseline = model.current }
         if !items.isEmpty { Self.record(action: "end", target: target, items: items) }
     }
 

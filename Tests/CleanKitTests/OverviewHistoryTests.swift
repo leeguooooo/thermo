@@ -31,8 +31,23 @@ final class OverviewHistoryTests: XCTestCase {
         OverviewHistory.record(overview(free: 1, downloads: 1, apps: 1), at: t0, to: url)
         OverviewHistory.record(overview(free: 1, downloads: 1, apps: 1), at: t0 + 600, to: url)
         XCTAssertEqual(OverviewHistory.read(url).count, 1)
-        OverviewHistory.record(overview(free: 1, downloads: 1, apps: 1), at: t0 + 15 * 86_400, to: url)
-        XCTAssertEqual(OverviewHistory.read(url).map(\.at), [t0 + 15 * 86_400])
+        OverviewHistory.record(overview(free: 1, downloads: 1, apps: 1), at: t0 + 33 * 86_400, to: url)
+        XCTAssertEqual(OverviewHistory.read(url).map(\.at), [t0 + 33 * 86_400])
+    }
+
+    func testComparisonDoesNotSubstituteAShorterWindow() {
+        let url = file()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let old = overview(free: 10, downloads: 100, apps: 200)
+        OverviewHistory.record(old, at: now - 30 * 86400, to: url)
+        OverviewHistory.record(old, at: now - 86400, to: url)
+        var current = overview(free: 5, downloads: 2_000_000_100, apps: 200)
+        current.sizeVersion = 1
+        XCTAssertEqual(OverviewHistory.comparison(current, at: now, days: 30, url: url)?.since, now - 30 * 86400)
+        XCTAssertNil(OverviewHistory.comparison(current, at: now, days: 7, url: url))
+        XCTAssertEqual(OverviewHistory.comparison(current, at: now, days: 1, url: url)?.since, now - 86400)
+        current.cancelled = true
+        XCTAssertNil(OverviewHistory.comparison(current, at: now, days: 1, url: url))
     }
 
     func testStoppedMeasurementsAreNotRecorded() {
