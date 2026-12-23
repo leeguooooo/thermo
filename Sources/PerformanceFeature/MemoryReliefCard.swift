@@ -126,7 +126,7 @@ struct MemoryReliefCard: View {
     }
 
     func header(_ d: SlowdownDiagnosis, _ plan: MemoryReliefPlan) -> some View {
-        let state = SlowdownCulpritsCard.split(d.headline).0
+        let state = tr("Free memory") + "  ·  " + d.sampled.formatted(date: .omitted, time: .standard)
         let safe = plan.safe
         let count = safe.reduce(0) { $0 + ($1.culprit.identities?.count ?? 0) }
         return HStack(alignment: .top, spacing: Theme.Space.m) {
