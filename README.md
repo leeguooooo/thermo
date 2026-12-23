@@ -2,6 +2,12 @@
 
 macOS 温度 / 风扇 / 功耗监控与风扇控制。命令行 + 菜单栏 App，支持 Intel 与 Apple Silicon，macOS 13+。
 
+<p align="center">
+  <a href="#安装">安装</a> · <a href="#app-操作">App 操作</a> · <a href="#cli">CLI</a> · <a href="#磁盘清理">磁盘清理</a> · <a href="#风扇控制安全机制">风扇控制安全机制</a> · <a href="#卸载">卸载</a>
+</p>
+
+只想看机器现在热不热，装好后在终端运行 `thermo`，或打开菜单栏 App。下面是一次采样，实际传感器和读数随机型而异。调整风扇前，先看上面的安全机制。
+
 ```
 $ thermo
 thermo · MacBookPro16,1 · 08:47:18
