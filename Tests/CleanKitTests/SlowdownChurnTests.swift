@@ -53,6 +53,20 @@ final class SlowdownChurnTests: XCTestCase {
         XCTAssertFalse((d.culprits + d.also).contains { $0.pids.first == 65213 }, "the visible worker is not the culprit")
     }
 
+    /// Issue #143: one child reaped inside the window read as 242% of a core and was called a 42-minute average.
+    func testOneShortSampleIsNotReportedAsTheAverage() throws {
+        var ps = churn()
+        ps[1].childCPU = 242; ps[1].childCPULifetime = 26.7
+        ps[1].youngChildren = ["example-cli": 4, "example-helper": 2]
+        let d = SlowdownDiagnosis.diagnose(ps, system: system(), me: 1, launchdLabel: { _ in nil }, packageVersion: { _ in nil })
+        let c = try XCTUnwrap(d.culprits.first { $0.kind == .respawnChurn })
+        XCTAssertEqual(c.cpu, 26.7)
+        XCTAssertTrue(c.evidence.contains("27%") && !c.evidence.contains("242%"), c.evidence)
+        XCTAssertTrue(c.evidence.contains("example-cli ×4, example-helper ×2"), c.evidence)
+        var alerts = SlowdownAlerts()
+        XCTAssertFalse(alerts.evaluate(d).contains { $0.key.hasPrefix("churn:") }, "a spike alone does not notify")
+    }
+
     func testChurnWithoutLaunchAgentSuggestsItsOwnStopCommand() {
         let d = SlowdownDiagnosis.diagnose(churn(), system: system(), me: 1, launchdLabel: { _ in nil }, packageVersion: { _ in nil })
         let c = d.culprits.first { $0.kind == .respawnChurn }

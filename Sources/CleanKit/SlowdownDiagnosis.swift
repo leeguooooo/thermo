@@ -357,10 +357,15 @@ public struct SlowdownDiagnosis: Codable, Sendable {
         let shells: Set<String> = ["zsh", "bash", "sh", "fish", "login", "tmux", "screen", "make", "ninja", "xcodebuild", "swift-build", "cargo", "npm", "pnpm", "yarn"]
         for p in mine where !claimed.contains(p.pid) && !isAgentSession(p) && !isAppServer(p) && !shells.contains(p.name)
             && !(p.executable?.contains(".app/Contents/MacOS/") ?? false) {
-            guard let kids = p.youngChildren, let (command, seen) = kids.max(by: { $0.value < $1.value }),
+            guard let kids = p.youngChildren, !kids.isEmpty,
                   let lifetime = p.childCPULifetime, lifetime >= 20, p.elapsed >= 10 * 60,
-                  (p.childCPU ?? 0) >= 10 || seen >= 2 else { continue }
-            let cpu = max(lifetime, p.childCPU ?? 0)
+                  (p.childCPU ?? 0) >= 10 || kids.values.contains(where: { $0 >= 2 }) else { continue }
+            // The average, never the latest window: a child's whole CPU time is credited in the instant it is
+            // reaped, so a window of a few seconds reads anything from 0 to several cores (issue #143).
+            let cpu = lifetime
+            let seen = kids.values.reduce(0, +)
+            let commands = kids.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+                .prefix(3).map { "\($0.key) ×\($0.value)" }.joined(separator: ", ")
             let name = friendlyName(p)
             let tool = toolName(p.executable)
             var chain: [SlowdownProcess] = [p], up = byPID[p.ppid]
@@ -374,8 +379,8 @@ public struct SlowdownDiagnosis: Codable, Sendable {
                 kind: .respawnChurn, action: .review, name: name, launcher: launcher(p).text, project: tilde(p.cwd),
                 pids: [p.pid], identities: identity(p).map { [$0] }, app: nil, cpu: cpu, memoryKB: p.footprintKB, freesKB: 0,
                 children: seen, elapsed: p.elapsed,
-                evidence: tr("%1$@ keeps starting short-lived %2$@ processes (%3$@ seen just now); together they use about %4$@ of a core, averaged over %5$@. A single reading only shows a seconds-old %2$@.",
-                             name, command, String(seen), String(format: "%.0f%%", cpu), MemorySuspects.duration(p.elapsed)),
+                evidence: tr("%1$@ keeps starting short-lived processes (seen lately: %2$@). All the processes it has started and that have ended used about %3$@ of a core, averaged over the %4$@ it has run. A single reading only shows a seconds-old process.",
+                             name, commands, String(format: "%.0f%%", cpu), MemorySuspects.duration(p.elapsed)),
                 guidance: guidance, command: label.map { "launchctl kickstart -k gui/\(uid)/\($0)" }, sessions: nil,
                 score: score(cpu: cpu, freesKB: 0, certain: true)))
             claimed.insert(p.pid)
