@@ -141,7 +141,7 @@ final class PulseRecorder: ObservableObject {
         let found: SlowdownDiagnosis
         if let fixture { found = fixture; lastProcesses = [] }
         else if let read = readDiagnosis?() { found = read.0; lastProcesses = read.1 }
-        else { let processes = slowdown.sample(); lastProcesses = processes; found = SlowdownDiagnosis.diagnose(processes, system: .read()) }
+        else { let processes = slowdown.sample(); lastProcesses = processes; found = SlowdownDiagnosis.live(processes) }
         DispatchQueue.main.async {
             if self.samplingAllowed(), self.lifetime.accepts(token) { self.diagnosis = found }
         }
@@ -170,7 +170,7 @@ final class PulseRecorder: ObservableObject {
             if let read = self.readDiagnosis { (found, processes) = read() }
             else {
                 processes = self.slowdown.sample()
-                found = SlowdownDiagnosis.diagnose(processes, system: .read())
+                found = SlowdownDiagnosis.live(processes)
             }
             guard self.samplingAllowed(), self.lifetime.accepts(token) else { onSkipped(); return }
             DispatchQueue.main.async {

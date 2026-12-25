@@ -24,7 +24,7 @@ public struct MemoryReliefPlan: Sendable, Equatable {
 
     public init(_ d: SlowdownDiagnosis) {
         var seen = Set<String>()
-        steps = (d.culprits + d.also).filter { $0.freesKB >= Self.floorKB && seen.insert($0.id).inserted }
+        steps = (d.culprits + d.also).filter { ($0.freesKB >= Self.floorKB || $0.kind == .systemDaemon) && seen.insert($0.id).inserted }
             .map { Step(tier: Self.tier($0), culprit: $0) }
             .sorted { a, b in
                 a.tier != b.tier ? a.tier.rank < b.tier.rank

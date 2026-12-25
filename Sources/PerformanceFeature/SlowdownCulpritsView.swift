@@ -69,6 +69,9 @@ struct SlowdownCulpritsCard: View {
                     Text(tr("Handling the %1$@ items below frees about %2$@.", String(d.culprits.count), MemoryFormat.string(kibibytes: total)))
                         .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
                 }
+                if d.systemUncounted == true {
+                    Text(SystemMemory.unavailableText).font(Theme.caption).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -133,7 +136,7 @@ struct SlowdownCulpritsCard: View {
             Button(tr("Copy command")) {
                 NSPasteboard.general.clearContents(); NSPasteboard.general.setString(command, forType: .string)
             }.controlSize(.small).modifier(ActionButtonStyle(prominent: false))
-        } else if !renderingPreview {
+        } else if !renderingPreview, c.kind != .systemDaemon {
             // Thermo cannot safely stop it itself (who runs it is unknown, or it is shared); show its processes instead.
             Button(tr("Show processes")) {
                 navigation.open(.inspectMemory(c.name.components(separatedBy: " ").first ?? c.name))

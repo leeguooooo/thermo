@@ -279,12 +279,16 @@ struct PulseCommand {
         var rows: [MachinePulse.Hog]
         if let pid = Int32(target) {
             // A pid names its program; show every copy of that program.
-            guard let h = all.first(where: { $0.pids.contains(pid) }) else { throw CLIError("no process \(pid) of yours is running") }
+            guard let h = all.first(where: { $0.pids.contains(pid) }) else {
+                if try inspectSystem(target) { return }
+                throw CLIError("no process \(pid) of yours is running")
+            }
             rows = all.filter { h.isSameProgram(as: $0) }
         } else {
             rows = all.filter { $0.name.lowercased() == lower }
             if rows.isEmpty { rows = all.filter { $0.name.lowercased().contains(lower) } }
         }
+        if rows.isEmpty, try inspectSystem(target) { return }
         guard !rows.isEmpty else { throw CLIError("no running program matches '\(target)'; see thermo pulse or thermo memory") }
         rows.sort { $0.memoryKB > $1.memoryKB }
         let names = Set(rows.map(\.name))
@@ -341,6 +345,28 @@ struct PulseCommand {
         lines.append("")
         lines.append(style.dim(tr("Memory is %1$@; RSS counts shared pages in every process and is not comparable with it. Many copies or long uptimes alone do not prove a leak.", metricName)))
         out(lines)
+    }
+
+    /// A process of root or another user: what it holds and what can be done. False when none matches.
+    func inspectSystem(_ target: String) throws -> Bool {
+        let memory = SystemMemory.recent()
+        guard memory.available else { throw CLIError("'\(target)' is not a process of yours; " + SystemMemory.unavailableText) }
+        guard let p = memory.find(target) else { return false }
+        let large = p.footprintKB >= SystemDaemon.floorKB(memoryBytes: ProcessInfo.processInfo.physicalMemory)
+        if app.args.has("json") {
+            struct Out: Encodable { let sampled: Date; let query: String; let systemProcess: SystemMemoryProcess; let user: String; let guidance: String?; let command: String? }
+            print(Export.diagnosticJSON(Out(sampled: memory.sampled, query: target, systemProcess: p, user: p.user,
+                                            guidance: large ? SystemDaemon.guidance(p) : nil, command: large ? SystemDaemon.command(p) : nil)))
+            return true
+        }
+        var lines = [app.style.bold(p.name) + app.style.dim("  PID \(p.pid) · \(p.user) · ") + p.sizes]
+        if let path = p.executable { lines.append(app.style.dim("  " + path)) }
+        if large {
+            lines.append("  " + app.style.yellow(SystemDaemon.guidance(p)))
+            if let command = SystemDaemon.command(p) { lines.append("  " + app.style.cyan("→ " + command)) }
+        } else { lines.append("  " + tr("It runs as another user; Thermo does not end it.")) }
+        out(lines)
+        return true
     }
 
     static func hours(_ s: String) -> Double? {

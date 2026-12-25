@@ -111,6 +111,8 @@ public struct SlowdownCulprit: Codable, Sendable, Equatable, Identifiable {
         case respawnChurn
         /// The same MCP server idle in many sessions, some of them already ended.
         case idleMCP
+        /// A process of root or another user holding far more than it should. Only pointed out, never ended.
+        case systemDaemon
     }
 
     public enum Action: String, Codable, Sendable {
@@ -167,6 +169,8 @@ public struct SlowdownDiagnosis: Codable, Sendable {
     public var culprits: [SlowdownCulprit]
     /// Worth knowing, not the main cause.
     public var also: [SlowdownCulprit]
+    /// True when memory is short and the processes of root and other users could not be read.
+    public var systemUncounted: Bool? = nil
 
     /// Pressure a person would feel: worth a notification.
     public var isReal: Bool { memoryStrain == .exhausted || cpuStrain == .exhausted || culprits.contains { $0.kind == .runaway || $0.kind == .orphan } }
@@ -232,7 +236,14 @@ public struct SlowdownDiagnosis: Codable, Sendable {
         return path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
-    public static func diagnose(_ processes: [SlowdownProcess], system: SlowdownSystem, me: Int32 = getpid(),
+    /// `diagnose` for this Mac: when memory is short, the processes only root can read are looked at too.
+    public static func live(_ processes: [SlowdownProcess], system: SlowdownSystem = .read(),
+                            systemMemory: () -> SystemMemory = { SystemMemory.recent() }) -> SlowdownDiagnosis {
+        diagnose(processes, system: system, systemMemory: system.memoryStrain == .none ? nil : systemMemory())
+    }
+
+    /// `systemMemory` is nil when it was not looked at.
+    public static func diagnose(_ processes: [SlowdownProcess], system: SlowdownSystem, systemMemory: SystemMemory? = nil, me: Int32 = getpid(),
                                 uid: uid_t = getuid(), sampled: Date = Date(),
                                 launchdLabel: (String) -> String? = LaunchAgentLabels.label(forExecutable:),
                                 packageVersion: (SlowdownProcess) -> PackageVersion? = PackageVersion.installed,
@@ -283,6 +294,20 @@ public struct SlowdownDiagnosis: Codable, Sendable {
         var found: [SlowdownCulprit] = []
         var claimed = Set<Int32>()
         let mine = processes.filter { $0.pid != me && !isSystem($0, me: uid) }
+
+        // A root daemon that leaked: often the biggest process of all, and no app the person quits makes up for it.
+        if memoryStrain != .none, let systemMemory {
+            for p in SystemDaemon.oversized(systemMemory, memoryBytes: system.memoryBytes) where p.uid != uid {
+                let restartable = SystemDaemon.canRestart(p)
+                found.append(SlowdownCulprit(
+                    kind: .systemDaemon, action: .review, name: p.name, launcher: nil, project: nil,
+                    pids: [p.pid], identities: nil, app: nil, cpu: byPID[p.pid]?.cpu ?? 0, memoryKB: p.footprintKB,
+                    freesKB: restartable ? p.footprintKB : 0, children: nil, elapsed: byPID[p.pid]?.elapsed,
+                    evidence: tr("%1$@ runs as %2$@ and holds %3$@.", p.name, p.user, p.sizes),
+                    guidance: SystemDaemon.guidance(p), command: SystemDaemon.command(p), sessions: nil,
+                    score: score(cpu: 0, freesKB: p.footprintKB, certain: true), program: p.name))
+            }
+        }
 
         for p in mine where !claimed.contains(p.pid) && !isAgentSession(p) && !isAppServer(p) {
             let isGUI = p.app != nil && p.executable?.contains(".app/Contents/MacOS/") == true
@@ -550,10 +575,19 @@ public struct SlowdownDiagnosis: Codable, Sendable {
         }
         let ranked = found.sorted { $0.score == $1.score ? $0.memoryKB > $1.memoryKB : $0.score > $1.score }
         // A culprit must matter: the top three that would make a difference.
-        let main = Array(ranked.filter { $0.score >= 1 || $0.kind == .runaway || $0.kind == .orphan || $0.kind == .stuck }.prefix(3))
+        // Next to a daemon holding many times as much, quitting an app or a few tool copies is a side note.
+        let daemonKB = memoryStrain == .none ? 0 : systemMemory.map { SystemDaemon.oversized($0, memoryBytes: system.memoryBytes) }?
+            .filter { $0.uid != uid && $0.isMacOS }.map(\.footprintKB).max() ?? 0
+        func sideNote(_ c: SlowdownCulprit) -> Bool {
+            [.heavyApp, .idleMCP, .agentSessions].contains(c.kind) && c.memoryKB < daemonKB / 2
+        }
+        let main = Array(ranked.filter { !sideNote($0) }.filter { $0.score >= 1 || $0.kind == .runaway || $0.kind == .orphan || $0.kind == .stuck }.prefix(3))
         let rest = ranked.filter { r in !main.contains { $0.id == r.id } }
+        let uncounted = memoryStrain != .none && systemMemory?.available == false
+        let summary = headline(system, memoryStrain, cpuStrain, main, frees: freed(main))
         return SlowdownDiagnosis(sampled: sampled, system: system, memoryStrain: memoryStrain, cpuStrain: cpuStrain,
-                                 headline: headline(system, memoryStrain, cpuStrain, main, frees: freed(main)), culprits: main, also: Array(rest.prefix(5)))
+                                 headline: uncounted ? MachinePulse.sentences(summary, SystemMemory.unavailableText) : summary,
+                                 culprits: main, also: Array(rest.prefix(5)), systemUncounted: uncounted ? true : nil)
     }
 
     static func headline(_ s: SlowdownSystem, _ memory: SlowdownSystem.Strain, _ cpu: SlowdownSystem.Strain, _ culprits: [SlowdownCulprit], frees: Int) -> String {

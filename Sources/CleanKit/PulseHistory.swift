@@ -297,6 +297,9 @@ public struct SlowdownAlerts: Sendable {
                 out.append(Alert(key: "mcp:\(c.name)", title: tr("%1$@ is idle in %2$@ sessions", c.name, String(c.children ?? 0)), body: line(c), program: c.program))
             case .leakyParent where d.memoryStrain != .none:
                 out.append(Alert(key: "leak:\(c.name)", title: tr("%1$@ keeps piling up helper processes", c.name), body: line(c), program: c.program))
+            // When memory has run out, the alert above already names it.
+            case .systemDaemon where d.memoryStrain == .tight:
+                out.append(Alert(key: "system:\(c.name)", title: tr("%1$@ holds a lot of memory", c.name), body: line(c), program: c.program))
             default: break
             }
         }
