@@ -79,7 +79,7 @@ import ThermoL10n
         }
     }
     private nonisolated static func measure(_ live:Snapshot?,_ home:String)->CheckupSnapshot {
-            let diagnosis = SlowdownDiagnosis.diagnose(SlowdownSampler().sample(window: 2), system: .read())
+            let diagnosis = SlowdownDiagnosis.live(SlowdownSampler().sample(window: 2))
             let volume = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
             let thermal: String = {
                 switch ProcessInfo.processInfo.thermalState {

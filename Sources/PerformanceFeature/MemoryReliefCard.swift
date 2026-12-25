@@ -228,7 +228,7 @@ struct MemoryReliefCard: View {
                         .fixedSize(horizontal: false, vertical: open).help(lead)
                 }
                 Spacer(minLength: Theme.Space.s)
-                Text(MemoryFormat.string(kibibytes: c.freesKB)).font(Theme.body.monospacedDigit()).foregroundStyle(Theme.textPrimary).fixedSize()
+                Text(MemoryFormat.string(kibibytes: c.kind == .systemDaemon ? c.memoryKB : c.freesKB)).font(Theme.body.monospacedDigit()).foregroundStyle(Theme.textPrimary).fixedSize()
                 action(step)
                 Button { if open { opened.remove(step.id) } else { opened.insert(step.id) } } label: {
                     Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold))
@@ -320,7 +320,14 @@ struct MemoryReliefCard: View {
                 Button(tr("Show processes")) { inspect(c.name) }.buttonStyle(PillButtonStyle()).controlSize(.small)
             }
         case .manual:
-            if c.kind != .agentSessions, let program = c.program ?? c.name.components(separatedBy: " ").first {
+            if c.kind == .systemDaemon {
+                // Not in the list below, which only holds this user's programs.
+                if let command = c.command {
+                    Button(tr("Copy command")) {
+                        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(command, forType: .string)
+                    }.buttonStyle(PillButtonStyle()).controlSize(.small).help(command)
+                }
+            } else if c.kind != .agentSessions, let program = c.program ?? c.name.components(separatedBy: " ").first {
                 Button(tr("Show processes")) { inspect(program) }.buttonStyle(PillButtonStyle()).controlSize(.small)
             } else if c.kind == .agentSessions, let program = programs.first(where: { p in
                 p.contexts.contains { h in h.pids.contains { c.pids.contains($0) } }

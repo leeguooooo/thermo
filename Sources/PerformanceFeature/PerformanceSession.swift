@@ -75,6 +75,7 @@ import ThermoUI
         let history=recorder.history, programs=recorder.programHistory
         let value=MemoryModel(readHistory:{$0.isCancelled ? []:programs.records(since:Date().addingTimeInterval(-PulseHistory.keep))},
                               readDay:{history.records(since:Date().addingTimeInterval(-PulseHistory.keep))},
+                              readSystem:{cancellation in SystemMemory.recent(cancelled:{cancellation.isCancelled})},
                               samplingAllowed:{[weak self] in self?.visible("memory") == true})
         storedMemory=value; return value
     }

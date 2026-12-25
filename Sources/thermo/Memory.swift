@@ -12,15 +12,19 @@ struct MemoryCommand {
         let inventory: MemoryInventory
         /// Programs that keep growing; `leak` is set when the growth also looks like a leak.
         let suspects: [MemorySuspect]
+        /// Processes of root and other users, which `inventory` cannot read; sizes as `top` rounds them.
+        let systemProcesses: SystemMemory
     }
     func run(_ rest: [String]) throws {
         guard rest.isEmpty else { throw CLIError("usage: thermo memory [--json]") }
-        let diagnosis = SlowdownDiagnosis.diagnose(SlowdownSampler().sample(window: 1), system: .read())
+        let system = SystemMemory.recent()
+        let diagnosis = SlowdownDiagnosis.live(SlowdownSampler().sample(window: 1), systemMemory: { system })
         let inventory = MemoryInventory.collect()
         // The app records program footprints; the same readings decide growth and leaks here.
         let history = ProgramMemoryHistory().records(since: Date().addingTimeInterval(-PulseHistory.keep))
-        let report = Report(system: MemoryBreakdown.read(), verdict: diagnosis.headline, culprits: diagnosis.culprits.filter { $0.freesKB >= 64 * 1024 },
-                            inventory: inventory, suspects: MemorySuspects.find(programs: inventory.programs.map(\.historyEntry), history: history))
+        let report = Report(system: MemoryBreakdown.read(), verdict: diagnosis.headline, culprits: diagnosis.culprits.filter { $0.freesKB >= 64 * 1024 || $0.kind == .systemDaemon },
+                            inventory: inventory, suspects: MemorySuspects.find(programs: inventory.programs.map(\.historyEntry), history: history),
+                            systemProcesses: system)
         if app.args.has("json") {
             print(Export.json(report))
             return
@@ -29,6 +33,7 @@ struct MemoryCommand {
         print(app.style.bold(report.verdict))
         for c in report.culprits {
             print("  " + app.style.bold(c.name) + (c.freesKB >= 64 * 1024 ? app.style.dim("  " + tr("frees ~%1$@", MemoryFormat.string(kibibytes: c.freesKB))) : ""))
+            if c.kind == .systemDaemon { print("    " + c.evidence) }
             print("    " + app.style.yellow(c.guidance))
             if let cmd = c.command { print("    " + app.style.cyan("→ " + cmd)) }
         }
@@ -49,6 +54,11 @@ struct MemoryCommand {
                 print("  " + app.style.dim(MemoryGap.text(footprintKB: program.memoryKB, residentKB: resident)))
             }
             if let leak = report.suspects.first(where: { $0.id == program.id })?.leakText { print("  " + app.style.yellow(leak)) }
+        }
+        if !system.available { print(app.style.yellow(SystemMemory.unavailableText)) }
+        else if !system.listed.isEmpty {
+            print(tr("Processes of root and other users (Thermo does not end them)"))
+            for p in system.listed.prefix(10) { print("  \(p.name) · PID \(p.pid) · \(p.user) · \(p.sizes)") }
         }
         print(tr("Memory footprint is Activity Monitor's Memory column: what a program is charged for, compressed memory included, some of which may be in swap. Adding programs up gives neither the used memory above nor the swap size; resident memory counts shared pages and cannot be subtracted from footprint to get swap. A footprint far above resident memory still means most of it has been compressed or moved to swap."))
         if !report.inventory.available { throw CLIError("process inventory unavailable") }

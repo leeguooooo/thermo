@@ -9,7 +9,7 @@ extension PulseCommand {
         guard rest.isEmpty else { throw CLIError("usage: thermo pulse why [--for SEC] [--json]") }
         let window = min(30, try app.args.double("for") ?? 3)
         let processes = SlowdownSampler().sample(window: window)
-        let report = SlowdownDiagnosis.diagnose(processes, system: .read())
+        let report = SlowdownDiagnosis.live(processes)
         if app.args.has("json") { print(Export.json(report)); return }
         let style = app.style
         print(style.bold(report.headline))
@@ -79,6 +79,10 @@ extension PulseCommand {
                 return
             }
             guard SlowdownFix.endable(p) else {
+                // Root daemons known to come back by themselves: say how the person can restart one.
+                if p.uid == 0, let command = SystemDaemon.command(.init(pid: p.pid, uid: p.uid, name: p.name, executable: p.executable, footprintKB: 0)) {
+                    throw CLIError(MachinePulse.sentences(SlowdownFix.refusal(p).summary, tr("To restart it yourself: %1$@", command)))
+                }
                 throw CLIError(SlowdownFix.refusal(p).summary)
             }
             targets.append((p, ProcessTable.identity(pid)))

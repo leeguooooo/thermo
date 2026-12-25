@@ -17,6 +17,8 @@ final class MemoryModel: ObservableObject {
     @Published var inspect: String?
     @Published private(set) var programs: [MemoryProgram] = []
     @Published private(set) var unreadableCount = 0
+    /// Processes of root and other users, which the inventory cannot read; nil until looked at.
+    @Published private(set) var systemMemory: SystemMemory?
     @Published private(set) var inventoryAvailable = false
     @Published private(set) var sampled: Date?
     @Published private(set) var suspects: [MemorySuspect] = []
@@ -41,11 +43,13 @@ final class MemoryModel: ObservableObject {
     private let read: @Sendable (ScanCancellation) -> Reading
     private let readDay: @Sendable () -> [PulseRecord]
     private let readHistory: @Sendable (ScanCancellation) -> [ProgramMemoryRecord]
+    private let readSystem: @Sendable (ScanCancellation) -> SystemMemory?
     init(read: @escaping @Sendable (ScanCancellation) -> Reading = { MemoryModel.readLive($0) },
          readHistory: @escaping @Sendable (ScanCancellation) -> [ProgramMemoryRecord],
          readDay: @escaping @Sendable () -> [PulseRecord],
+         readSystem: @escaping @Sendable (ScanCancellation) -> SystemMemory? = { _ in nil },
          samplingAllowed: @escaping @MainActor () -> Bool = { true }) {
-        self.read = read; self.readHistory = readHistory; self.readDay = readDay
+        self.read = read; self.readHistory = readHistory; self.readDay = readDay; self.readSystem = readSystem
         self.samplingAllowed = samplingAllowed
     }
     nonisolated private static func readLive(_ cancellation: ScanCancellation) -> Reading {
@@ -78,7 +82,7 @@ final class MemoryModel: ObservableObject {
     func releaseReadingsIfIdle() {
         guard timer == nil, !sampleInFlight else { return }
         activity = nil; breakdown = nil; programs = []; suspects = []; day = []; programReadings = []
-        liveReadings = []; historyReadings = []; sampled = nil; inventoryAvailable = false
+        liveReadings = []; historyReadings = []; sampled = nil; inventoryAvailable = false; systemMemory = nil
         dayLoaded = .distantPast
     }
 
@@ -88,7 +92,7 @@ final class MemoryModel: ObservableObject {
         let token = generation
         let cancellation = ScanCancellation()
         self.cancellation = cancellation
-        let read = self.read, readHistory = self.readHistory
+        let read = self.read, readHistory = self.readHistory, readSystem = self.readSystem
         let reloadHistory = Date().timeIntervalSince(historyLoaded) >= 60
         if Date().timeIntervalSince(dayLoaded) >= 60 { loadDay() }
         Task.detached(priority: .userInitiated) {
@@ -135,6 +139,7 @@ final class MemoryModel: ObservableObject {
                 return true
             }
             let history = published && reloadHistory && !cancellation.isCancelled ? readHistory(cancellation) : nil
+            let system = published && !cancellation.isCancelled ? readSystem(cancellation) : nil
             await MainActor.run {
                 self.sampling = false
                 self.cancellation = nil
@@ -143,6 +148,7 @@ final class MemoryModel: ObservableObject {
                     if self.timer != nil { self.sample() }
                     return
                 }
+                if let system, system != self.systemMemory { self.systemMemory = system }
                 if let history {
                     self.historyLoaded = Date()
                     self.historyReadings = reading.history + history

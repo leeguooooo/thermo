@@ -447,6 +447,39 @@ struct MemoryPage: View {
                 Text(tr("%1$@ processes have no footprint reading; resident estimates and missing values are marked.", String(model.unreadableCount)))
                     .font(Theme.caption).foregroundStyle(Theme.caution)
             }
+            if search.isEmpty { systemProcesses }
+        }
+    }
+
+    /// Processes of root and other users. The list above cannot hold them, and leaving them out unsaid
+    /// makes it look complete.
+    @ViewBuilder var systemProcesses: some View {
+        if let system = model.systemMemory {
+            if !system.available {
+                Text(SystemMemory.unavailableText).font(Theme.caption).foregroundStyle(Theme.caution)
+            } else if !system.listed.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(tr("Processes of root and other users (Thermo does not end them)"))
+                        .font(Theme.label).foregroundStyle(Theme.textTertiary)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                    ForEach(Array(system.listed.prefix(6))) { p in
+                        InspectorDivider(inset: 14)
+                        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(p.name).font(Theme.body).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                                Text(verbatim: "PID \(p.pid) · \(p.user)").font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary)
+                            }
+                            Spacer(minLength: Theme.Space.s)
+                            Text(p.sizes).font(Theme.secondary.monospacedDigit()).foregroundStyle(Theme.textSecondary)
+                                .multilineTextAlignment(.trailing)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .help(p.executable ?? p.name)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .glass()
+            }
         }
     }
 
