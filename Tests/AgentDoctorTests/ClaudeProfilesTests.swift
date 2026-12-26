@@ -50,6 +50,13 @@ final class ClaudeProfilesTests: XCTestCase {
         }
     }
 
+    func testCreateDoesNotWaitForTheKeychain() throws {
+        try fixture { home, _ in
+            let profiles = ClaudeProfiles(home: home, keychainHasItem: { _ in XCTFail("create runs on the main thread"); return nil }, alive: { _ in false })
+            XCTAssertNil(try profiles.create(name: "work").signedIn)
+        }
+    }
+
     func testLiveSessionsCountOnlyRunningProcesses() throws {
         try fixture { home, profiles in
             try write(home, ".claude-work/.claude.json")

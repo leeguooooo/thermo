@@ -79,7 +79,8 @@ public struct ClaudeProfiles: Sendable {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
         FileManager.default.createFile(atPath: directory.appendingPathComponent(Self.marker).path, contents: nil)
-        return profile(name: name, directory: directory, isDefault: false)
+        // Called from the main thread: the sign-in is left unknown for the next `list()` instead of waiting for `security`.
+        return ClaudeProfile(name: name, directory: directory.path, isDefault: false, signedIn: nil, liveSessions: 0)
     }
 
     public static func isValid(name: String) -> Bool {

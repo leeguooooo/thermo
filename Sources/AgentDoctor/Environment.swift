@@ -35,24 +35,17 @@ public struct DoctorEnvironment {
         self.tokenEncoding = tokenEncoding
         self.project = project
         self.home = home
-        execute = DoctorEnvironment.executeTool
         trash = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
         signal = { kill($0, $1) == 0 }
         backupRoot = home.appendingPathComponent("Library/Application Support/Thermo/Backups")
         logFile = home.appendingPathComponent("Library/Logs/Thermo/fix.log")
         self.uid = uid
         self.cancelled = cancelled
-        self.run = { executable, arguments in
-            guard !cancelled() else { return nil }
-            let output: String?
-            if let run { output = run(executable, arguments) }
-            else { output = Self.runTool(executable, arguments, cancelled: cancelled) }
-            return cancelled() ? nil : output
-        }
         self.executablePath = executablePath
         self.now = now
+        let search: [String]
         if let path {
-            self.path = path
+            search = path
         } else {
             let env = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
             // A GUI app inherits a bare PATH; agents usually run from a login shell with these added.
@@ -60,18 +53,34 @@ public struct DoctorEnvironment {
                 .map { home.appendingPathComponent($0).path }
                 + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
             var seen = Set<String>()
-            self.path = (env + common).filter { seen.insert($0).inserted }
+            search = (env + common).filter { seen.insert($0).inserted }
+        }
+        self.path = search
+        // codex, npx and codegraph are `#!/usr/bin/env node` scripts: finding them is not enough, they need
+        // the same PATH to find node.
+        var environment = ProcessInfo.processInfo.environment
+        environment["PATH"] = search.joined(separator: ":")
+        let toolEnvironment = environment
+        execute = { Self.executeTool($0, $1, $2, environment: toolEnvironment) }
+        self.run = { executable, arguments in
+            guard !cancelled() else { return nil }
+            let output: String?
+            if let run { output = run(executable, arguments) }
+            else { output = Self.runTool(executable, arguments, environment: toolEnvironment, cancelled: cancelled) }
+            return cancelled() ? nil : output
         }
     }
 
-    public static func runTool(_ executable: String, _ args: [String], cancelled: () -> Bool = { false }) -> String? {
-        let result = CommandRunner.run(executable, arguments: args, timeout: 15, captureError: false, cancelled: cancelled)
+    public static func runTool(_ executable: String, _ args: [String], environment: [String: String]? = nil,
+                               cancelled: () -> Bool = { false }) -> String? {
+        let result = CommandRunner.run(executable, arguments: args, environment: environment, timeout: 15, captureError: false, cancelled: cancelled)
         guard result.status == 0, !result.timedOut, !result.cancelled, !result.truncated else { return nil }
         return result.output
     }
 
-    public static func executeTool(_ executable: String, _ args: [String], _ cwd: String?) -> (status: Int32, output: String) {
-        let result = CommandRunner.run(executable, arguments: args, directory: cwd, timeout: 120)
+    public static func executeTool(_ executable: String, _ args: [String], _ cwd: String?,
+                                   environment: [String: String]? = nil) -> (status: Int32, output: String) {
+        let result = CommandRunner.run(executable, arguments: args, directory: cwd, environment: environment, timeout: 120)
         if result.timedOut { return (-1, result.output + "\ntimed out") }
         return (result.status, result.output)
     }

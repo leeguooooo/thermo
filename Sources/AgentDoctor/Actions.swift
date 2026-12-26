@@ -158,7 +158,10 @@ public enum ActionRunner {
         switch step {
         case let .run(tool, args, cwd):
             let r = env.execute(tool, args, cwd)
-            guard r.status == 0 else { throw Failure(r.output.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            guard r.status == 0 else {
+                let output = r.output.trimmingCharacters(in: .whitespacesAndNewlines)
+                throw Failure(output.isEmpty ? tr("exited with status %1$@", String(r.status)) : output)
+            }
 
         case let .unlink(path):
             try checkRemoval(path)

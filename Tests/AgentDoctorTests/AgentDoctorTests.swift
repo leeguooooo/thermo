@@ -431,5 +431,49 @@ final class DoctorTests: XCTestCase {
         XCTAssertTrue(find(r, .processes, "cs-python").isEmpty, "launchd-owned pid is not an orphan")
         XCTAssertEqual(find(r, .processes, "stuck-mcp").first?.severity, .warning)
         XCTAssertEqual(r.findings.count, 3)
+        let busy = try XCTUnwrap(r.items.first { $0.name.hasPrefix("stuck-mcp") }?.actions.first { $0.kind == .fix })
+        XCTAssertFalse(busy.bulk, "pid 14 still belongs to a live session; \"Fix all\" must not end it for being busy")
+    }
+
+    func testFixAllLeavesFreshDetachedHelpersAlone() throws {
+        for bin in ["my-mcp"] { try write("bin/" + bin, "") }
+        let b = home.appendingPathComponent("bin").path
+        let ps = """
+          11     1   0.0  1024    01:00 \(b)/my-mcp serve
+          14   500  95.0  1024    01:00 \(b)/my-mcp serve
+        """
+        let r = diagnose(ps: ps, launchctl: ["gui/501": "s = {\n\tservices = {\n\t}\n}"], exe: [11: b + "/my-mcp", 14: b + "/my-mcp"])
+        let item = try XCTUnwrap(r.items.first { $0.name.hasPrefix("my-mcp") })
+        XCTAssertEqual(item.severity, .warning)
+        XCTAssertEqual(item.actions.filter { $0.kind == .fix }.count, 2, "both stay available one by one")
+        XCTAssertFalse(item.actions.contains { $0.kind == .fix && $0.bulk })
+    }
+
+    func testPluginServerArgumentsPointIntoThePlugin() throws {
+        let installed = home.appendingPathComponent("plugins/a").path
+        try write("plugins/a/.mcp.json", #"{"mcpServers": {"s": {"command": "/bin/sh", "args": ["${CLAUDE_PLUGIN_ROOT}/server.js"]}}}"#)
+        try write(".claude/plugins/installed_plugins.json", #"{"version": 2, "plugins": {"a@m": [{"scope": "user", "installPath": "\#(installed)"}]}}"#)
+        try write(".claude/settings.json", #"{"enabledPlugins": {"a@m": true}}"#)
+        let server = try XCTUnwrap(diagnose().items.first { $0.area == .mcp && $0.name == "s" })
+        XCTAssertTrue(server.detail.contains("plugins/a/server.js"), server.detail)
+        XCTAssertFalse(server.detail.contains("CLAUDE_PLUGIN_ROOT"))
+    }
+
+    func testMultilineCodexArguments() {
+        let servers = ConfigChecks.tomlServers("""
+        [mcp_servers.a]
+        command = "node"
+        args = [
+          "server.js", # entry
+          "--name=[x]",
+        ]
+        enabled = false
+        [mcp_servers.b]
+        args = ["one", "two"]
+        command = "b"
+        """, source: "t")
+        XCTAssertEqual(servers.map(\.args), [["server.js", "--name=[x]"], ["one", "two"]])
+        XCTAssertEqual(servers.map(\.disabled), [true, false])
+        XCTAssertEqual(servers.last?.command, "b")
     }
 }

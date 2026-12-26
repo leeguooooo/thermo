@@ -173,10 +173,17 @@ struct ConfigChecks {
             var h = h; h.vars = vars; return h
         }
         inventory.hooks += hooks.count
-        for (i, h) in hooks.enumerated() {
+        var seen: [String: Int] = [:]
+        for h in hooks {
             guard !env.cancelled() else { return }
             let name = h.event + (h.matcher.map { $0.isEmpty || $0 == "*" ? "" : " [\($0)]" } ?? "")
-            item(.hooks, agent: agent, id: "\(h.source)#\(i)", name: name, detail: h.command, source: h.source)
+            // Named by content, not position: after one hook is removed the next must not take over its
+            // identity, and with it the "done" shown for the removed one.
+            let key = SHA256.hash(data: Data([h.event, h.matcher ?? "", h.command].joined(separator: "\0").utf8))
+                .prefix(6).map { String(format: "%02x", $0) }.joined()
+            let copy = seen[key, default: 0]
+            seen[key] = copy + 1
+            item(.hooks, agent: agent, id: "\(h.source)#\(key)" + (copy == 0 ? "" : "-\(copy)"), name: name, detail: h.command, source: h.source)
             // Hooks shipped inside a plugin are removed by disabling the plugin, not by editing its files.
             if vars.isEmpty {
                 offer(.uninstall, tr("Remove hook"), tr("Deletes this %1$@ hook from %2$@. The file is backed up first.", h.event, h.source),
@@ -268,10 +275,18 @@ struct ConfigChecks {
         var order: [String] = []
         var current: String?
         var sub: String?
+        var openArgs = false
         for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = raw.trimmingCharacters(in: .whitespaces)
+            // `args = [` with one value per line.
+            if openArgs, !line.hasPrefix("["), let name = current {
+                let part = tomlArrayPart(line)
+                servers[name]?.args += part.values
+                openArgs = !part.closed
+                continue
+            }
             if line.hasPrefix("[") {
-                current = nil; sub = nil
+                current = nil; sub = nil; openArgs = false
                 let header = line.trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
                 guard header.hasPrefix("mcp_servers.") else { continue }
                 var parts = tomlKeyPath(String(header.dropFirst("mcp_servers.".count)))
@@ -294,7 +309,11 @@ struct ConfigChecks {
             case ("http_headers", _), ("headers", _): servers[name]?.headers[key] = tomlString(value) ?? value
             case (nil, "command"): servers[name]?.command = tomlString(value)
             case (nil, "url"): servers[name]?.url = tomlString(value)
-            case (nil, "args"): servers[name]?.args = tomlArray(value)
+            case (nil, "args"):
+                guard value.hasPrefix("[") else { continue }
+                let part = tomlArrayPart(value.dropFirst())
+                servers[name]?.args = part.values
+                openArgs = !part.closed
             case (nil, "enabled"): servers[name]?.disabled = value.hasPrefix("false")
             case (nil, "bearer_token_env_var"): servers[name]?.bearerTokenEnv = tomlString(value)
             case (nil, "bearer_token"): servers[name]?.headers["bearer_token"] = tomlString(value)
@@ -322,17 +341,18 @@ struct ConfigChecks {
         return String(body[..<end])
     }
 
-    static func tomlArray(_ v: String) -> [String] {
-        guard v.hasPrefix("[") else { return [] }
+    /// The strings of one line of an array, and whether the array ends on it.
+    static func tomlArrayPart<S: StringProtocol>(_ v: S) -> (values: [String], closed: Bool) {
         var out: [String] = []
         var cur = ""
         var quote: Character?
-        for c in v.dropFirst() {
+        for c in v {
             if let q = quote { if c == q { out.append(cur); cur = ""; quote = nil } else { cur.append(c) } }
             else if c == "\"" || c == "'" { quote = c }
-            else if c == "]" { break }
+            else if c == "#" { break }
+            else if c == "]" { return (out, true) }
         }
-        return out
+        return (out, false)
     }
 
     mutating func checkServer(_ s: MCPServer) {
@@ -486,6 +506,10 @@ struct ConfigChecks {
                 let list = Self.jsonServers(m["mcpServers"] ?? m, agent: "claude", source: env.short(mcp.path)).map { s -> MCPServer in
                     var s = s
                     s.command = s.command.map { env.expand($0, vars: ["CLAUDE_PLUGIN_ROOT": p.installPath]) }
+                    // Most plugins run `node ${CLAUDE_PLUGIN_ROOT}/server.js`; without the path the server cannot be inspected.
+                    let root = { (value: String) in value.replacingOccurrences(of: "${CLAUDE_PLUGIN_ROOT}", with: p.installPath) }
+                    s.args = s.args.map(root)
+                    s.env = s.env.mapValues(root)
                     return s
                 }
                 servers += list
