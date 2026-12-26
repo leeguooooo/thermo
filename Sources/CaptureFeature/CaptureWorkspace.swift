@@ -800,6 +800,7 @@ private struct CaptureEditorToolbar: View {
     @ObservedObject var model: CaptureEditorModel
     private let frequent: [CaptureTool] = [.move, .select, .rectangle, .arrow, .pencil, .text, .crop]
     @State private var adjusting = false
+    @State private var framing = false
     @State private var showingPin = false
 
     var body: some View {
@@ -866,6 +867,12 @@ private struct CaptureEditorToolbar: View {
                 .help(tr("Adjust image colors")).accessibilityLabel(tr("Adjust image colors"))
                 .popover(isPresented: $adjusting, arrowEdge: .bottom) {
                     CaptureImageAdjustmentControls(model: model).disabled(model.locked).padding(Theme.Space.s).fixedSize()
+                }
+            Button { framing.toggle() } label: { Image(systemName: "photo.artframe").frame(width: 24, height: 24) }
+                .buttonStyle(CaptureToolbarButtonStyle(selected: model.document.backdrop != nil))
+                .help(tr("Add a background")).accessibilityLabel(tr("Add a background"))
+                .popover(isPresented: $framing, arrowEdge: .bottom) {
+                    CaptureBackdropControls(model: model).disabled(model.locked).padding(Theme.Space.m).fixedSize()
                 }
             Menu {
                 transform(.rotateClockwise, "Rotate clockwise", "rotate.right")

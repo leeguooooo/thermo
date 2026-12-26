@@ -38,7 +38,17 @@ public struct CaptureDocument {
     public private(set) var imageAdjustments=CaptureImageAdjustments()
     /// Image pixels per screen point when captured. Saved as DPI metadata only; pixels are never resampled.
     public let captureScale:CGFloat
-    private struct State { let image: CGImage; let annotations: [CaptureAnnotation];let adjustments:CaptureImageAdjustments }
+    /// The surround around the picture, and the picture without it so that another can be chosen.
+    public var backdrop:CaptureBackdrop? {surround?.style}
+    private struct Surround { let style:CaptureBackdrop;let plain:CGImage;let inset:Int }
+    private var surround:Surround?
+    /// Trying several surrounds in a row is one undo step.
+    private var choosingBackdrop=false
+    private struct State { let image: CGImage; let annotations: [CaptureAnnotation];let adjustments:CaptureImageAdjustments;let surround:Surround? }
+    private var state:State {
+        get {State(image:image,annotations:annotations,adjustments:imageAdjustments,surround:surround)}
+        set {image=newValue.image;annotations=newValue.annotations;imageAdjustments=newValue.adjustments;surround=newValue.surround}
+    }
     private var history: [State] = []
     private var undone: [State] = []
     public init(image: CGImage,annotations:[CaptureAnnotation] = [],imageAdjustments:CaptureImageAdjustments = .init(),captureScale:CGFloat=1) {
@@ -51,6 +61,17 @@ public struct CaptureDocument {
         guard next.valid else {throw CaptureFailure.invalidImage}
         guard next != imageAdjustments else{return}
         checkpoint();imageAdjustments=next
+    }
+    /// Marks stay on the spot they were drawn on and stay editable.
+    public mutating func applyBackdrop(_ next:CaptureBackdrop?) throws {
+        guard next != backdrop else{return}
+        let plain=surround?.plain ?? image,old=surround?.inset ?? 0
+        let output=try next?.rendered(plain,scale:captureScale) ?? plain
+        let inset=next?.inset(for:CGSize(width:plain.width,height:plain.height)) ?? 0
+        if !choosingBackdrop {checkpoint()}
+        choosingBackdrop=true
+        image=output;surround=next.map{Surround(style:$0,plain:plain,inset:inset)}
+        let shift=CGFloat(inset-old);annotations=annotations.map{$0.moved(dx:shift,dy:shift)}
     }
     public var canUndo: Bool { !history.isEmpty }
     public var canRedo: Bool { !undone.isEmpty }
@@ -65,16 +86,17 @@ public struct CaptureDocument {
         checkpoint(); annotations += items
     }
     private mutating func checkpoint() {
-        history.append(State(image: image, annotations: annotations,adjustments:imageAdjustments)); undone.removeAll()
+        choosingBackdrop=false
+        history.append(state); undone.removeAll()
         if history.count > 100 { history.removeFirst() }
     }
     public mutating func undo() {
-        guard let state = history.popLast() else { return }
-        undone.append(State(image: image, annotations: annotations,adjustments:imageAdjustments)); image = state.image; annotations = state.annotations;imageAdjustments=state.adjustments
+        guard let last = history.popLast() else { return }
+        choosingBackdrop=false;undone.append(state);state=last
     }
     public mutating func redo() {
-        guard let state = undone.popLast() else { return }
-        history.append(State(image: image, annotations: annotations,adjustments:imageAdjustments)); image = state.image; annotations = state.annotations;imageAdjustments=state.adjustments
+        guard let next = undone.popLast() else { return }
+        choosingBackdrop=false;history.append(state);state=next
     }
     public func rendered(adding draft:CaptureAnnotation? = nil,replacing index:Int? = nil,replacements:[Int:CaptureAnnotation] = [:]) throws -> CGImage {
         guard let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
@@ -126,7 +148,7 @@ public struct CaptureDocument {
         // CGImage cropping uses top-left coordinates; the editing canvas uses bottom-left.
         let topRect = CGRect(x: rect.minX, y: size.height-rect.maxY, width: rect.width, height: rect.height)
         guard let result = try rendered().cropping(to: topRect) else { throw CaptureFailure.invalidCrop }
-        checkpoint(); image = result; annotations.removeAll();imageAdjustments = .init()
+        checkpoint(); image = result; annotations.removeAll();imageAdjustments = .init();surround=nil
     }
     public func data(format: NSBitmapImageRep.FileType = .png) throws -> Data {
         let rep = bitmap(try rendered())
@@ -152,7 +174,7 @@ public struct CaptureDocument {
     private mutating func applyTransforms(_ operations:[CaptureImageTransform]) throws {
         var output=try rendered()
         for operation in operations {output=try operation.applying(to:output)}
-        checkpoint();image=output;annotations.removeAll();imageAdjustments = .init()
+        checkpoint();image=output;annotations.removeAll();imageAdjustments = .init();surround=nil
     }
     public static func load(_ url: URL) throws -> CGImage {
         // Screenshot files are removed before asynchronous after-actions run. Decode now,
@@ -231,7 +253,7 @@ extension CaptureDocument {
     /// `continuing` keeps the checkpoint of the gesture already in progress, so one drag is one undo step.
     public mutating func replaceAnnotation(at index:Int,with annotation:CaptureAnnotation,continuing:Bool=false) {
         guard annotations.indices.contains(index),!annotation.points.isEmpty else { return }
-        if continuing,canUndo {undone.removeAll()} else {checkpoint()}
+        if continuing,canUndo {choosingBackdrop=false;undone.removeAll()} else {checkpoint()}
         annotations[index]=annotation
     }
     public mutating func replaceAnnotations(_ replacements:[Int:CaptureAnnotation]) {

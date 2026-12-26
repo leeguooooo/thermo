@@ -61,6 +61,9 @@ import XCTest
         let model = CaptureEditorModel(image: try picture()); model.showPinLibrary = {}
         try panel("pin-options", CapturePinOptions(model: model))
         try panel("adjust", CaptureImageAdjustmentControls(model: model).padding(8).fixedSize())
+        try editor("editor-backdrop") { $0.document.append(arrow); try? $0.setBackdrop(.init()) }
+        try model.setBackdrop(.init(fill: .dusk))
+        try panel("backdrop", CaptureBackdropControls(model: model).padding(12).fixedSize())
         func window(_ name: String, _ width: CGFloat, _ height: CGFloat, _ content: some View) throws {
             try panel(name, content.frame(width: width, height: height))
         }
