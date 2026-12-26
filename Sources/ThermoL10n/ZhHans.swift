@@ -5183,7 +5183,6 @@ let zhHans: [String: String] = [
     "Monitor brightness, contrast and volume, sound devices, and the volume of each app.": "调节显示器的亮度、对比度和音量，选择声音设备，单独调节每个应用的音量。",
     "Monitor brightness, sound devices and the volume of each app": "显示器亮度、声音设备和各个应用的音量",
     "System Audio Recording for changing one app's volume (optional).": "单独调节应用音量时使用「系统录音」权限（可选）。",
-    "Displays": "显示器",
     "Display": "显示器",
     "Built-in display": "内建显示器",
     "Reading displays…": "正在读取显示器…",
