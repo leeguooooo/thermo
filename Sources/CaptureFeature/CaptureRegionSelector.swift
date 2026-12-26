@@ -248,36 +248,46 @@ import ThermoL10n
 }
 
 @available(macOS 14, *)
-private struct ScrollCaptureView: View {
+struct ScrollCaptureView: View {
     @ObservedObject var model: ScrollCaptureModel
     let open:(CGImage)->Void
     var body: some View {
         VStack(spacing: 12) {
             Text(tr("Scroll the selected content slowly. Thermo windows are excluded.")).font(.callout)
-            Toggle(tr("Horizontal scrolling"), isOn: $model.horizontal).disabled(model.running || model.image != nil)
-            Toggle(tr("Scroll automatically"), isOn: $model.autoScroll).disabled(model.running || model.image != nil)
-                .help(tr("Thermo scrolls the selected area and stops at the end of the page. Requires Accessibility permission."))
-            Toggle(tr("Detect fixed edges"),isOn:$model.detectFixedEdges).disabled(model.running || model.image != nil)
-                .help(tr("Use manual edge pixels for changing headers or footers."))
-            if !model.detectFixedEdges {
-                HStack {
-                    Text(tr("Leading edge")).font(.caption)
-                    TextField(tr("Leading edge"),value:$model.leadingInset,format:.number).frame(width:65)
-                    Text(tr("Trailing edge")).font(.caption)
-                    TextField(tr("Trailing edge"),value:$model.trailingInset,format:.number).frame(width:65)
-                }.disabled(model.running || model.image != nil)
-                Text(tr("Top / bottom for vertical scrolling; left / right for horizontal scrolling.")).font(.caption)
+            // They cannot change once a capture has begun; the result needs the room.
+            if !model.running,model.image == nil {
+                VStack(alignment:.leading,spacing:8) {
+                    Toggle(tr("Horizontal scrolling"), isOn: $model.horizontal)
+                    Toggle(tr("Scroll automatically"), isOn: $model.autoScroll)
+                        .help(tr("Thermo scrolls the selected area and stops at the end of the page. Requires Accessibility permission."))
+                    Toggle(tr("Detect fixed edges"),isOn:$model.detectFixedEdges)
+                        .help(tr("Use manual edge pixels for changing headers or footers."))
+                    if !model.detectFixedEdges {
+                        HStack {
+                            Text(tr("Leading edge")).font(.caption)
+                            TextField(tr("Leading edge"),value:$model.leadingInset,format:.number).frame(width:65)
+                            Text(tr("Trailing edge")).font(.caption)
+                            TextField(tr("Trailing edge"),value:$model.trailingInset,format:.number).frame(width:65)
+                        }
+                        Text(tr("Top / bottom for vertical scrolling; left / right for horizontal scrolling.")).font(.caption)
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
             }
             if let image = model.image {
                 Image(nsImage: NSImage(cgImage: image,size: .zero)).resizable().scaledToFit().frame(maxHeight: .infinity)
-                Text("\(image.width) × \(image.height) · \(model.frames)").font(.caption)
-                Text(String(format:tr("Fixed edges: %1$@ / %2$@ px"),String(model.fixedLeading),String(model.fixedTrailing))).font(.caption)
+                Text("\(image.width) × \(image.height)").font(.caption)
+                if model.fixedLeading > 0 || model.fixedTrailing > 0 { Text(String(format:tr("Fixed edges: %1$@ / %2$@ px"),String(model.fixedLeading),String(model.fixedTrailing))).font(.caption) }
             } else { Spacer() }
             if model.running,model.autoScroll {Text(tr("Press Esc to stop and keep the result.")).font(.caption).foregroundStyle(.secondary)}
             if let issue = model.issue { Text(issue).font(.caption).foregroundStyle(.orange) }
             HStack {
-                Button(tr(model.running ? "Stop" : "Start")) { model.running ? model.stop() : model.start() }
-                Button(tr("Edit / pin result")) { if let image = model.image { open(image) } }.disabled(model.running || model.image == nil)
+                if let image = model.image,!model.running {
+                    // The same picture goes on growing.
+                    Button(tr("Continue")) { model.start() }
+                    Button(tr("Edit / pin result")) { open(image) }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                } else {
+                    Button(tr(model.running ? "Stop" : "Start")) { model.running ? model.stop() : model.start() }.buttonStyle(.borderedProminent)
+                }
             }
         }.padding(16).frame(minWidth: 260,minHeight: 320)
     }

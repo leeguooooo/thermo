@@ -78,6 +78,19 @@ import XCTest
         try window("pin-library", 800, 560, CapturePinLibraryView(session: session))
         try window("save-settings", 820, 760, CaptureSaveSettingsView(model: CaptureSaveModel(read: { nil }, write: { _ in })))
         session.closeAll()
+        let region = CaptureRegionSelector.Region(displayID: 1, rect: CGRect(x: 0, y: 0, width: 640, height: 400), scale: 2)
+        let store = CaptureRecordingDraftStore(root: root.appendingPathComponent("drafts"))
+        let recording = CaptureRecordingModel(region: region, store: store)
+        try window("record-quick", 660, 620, CaptureRecordingView(model: recording, hasRegion: true))
+        recording.mode = .normal; recording.recordKeyboard = true
+        try window("record-normal", 660, 620, CaptureRecordingView(model: recording, hasRegion: true))
+        try panel("record-live", CaptureRecordingLive(phase: .recording, seconds: 83.4, dropped: 0, devicePreview: nil, togglePause: {}, stop: {}).frame(width: 600))
+        if #available(macOS 14, *) {
+            let scroll = ScrollCaptureModel(region: region)
+            try window("scroll-setup", 340, 420, ScrollCaptureView(model: scroll, open: { _ in }))
+            scroll.image = try picture(); scroll.frames = 6
+            try window("scroll-done", 340, 420, ScrollCaptureView(model: scroll, open: { _ in }))
+        }
         try editor("editor-text-found") { $0.recognition = "Thermo\nhttps://example.com" }
     }
 }

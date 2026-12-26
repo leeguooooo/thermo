@@ -144,6 +144,8 @@ let zhHans: [String: String] = [
     "Formula": "公式",
     "Image": "图片",
     "Export images…": "导出图片…",
+    "Recording": "正在录制",
+    "Starting…": "正在准备…",
     "Pin options": "贴图选项",
     "Adjust image colors": "调整图像颜色",
     "Pin title": "贴图标题",

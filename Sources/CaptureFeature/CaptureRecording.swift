@@ -424,7 +424,42 @@ private final class RecordingOutput: NSObject, SCStreamOutput, SCStreamDelegate,
     }
 }
 
-private struct CaptureRecordingView: View {
+/// While recording only the clock and what can be done now; the choices made before it cannot change.
+struct CaptureRecordingLive: View {
+    let phase:CaptureRecordingModel.Phase
+    let seconds:Double
+    let dropped:Int
+    let devicePreview:AVCaptureSession?
+    let togglePause:()->Void
+    let stop:()->Void
+    var body:some View {
+        VStack(spacing:14) {
+            HStack(spacing:8) {
+                Circle().fill(phase == .recording ? Color.red : Color.secondary).frame(width:10,height:10).accessibilityHidden(true)
+                Text(title).foregroundStyle(.secondary)
+            }
+            Text(String(format:"%02d:%05.2f",Int(seconds)/60,seconds.truncatingRemainder(dividingBy:60)))
+                .font(.system(size:44,weight:.medium,design:.monospaced))
+            if dropped > 0 { Text(tr("Dropped video frames: %@",String(dropped))).font(.caption).foregroundStyle(.orange) }
+            if let devicePreview { CaptureDevicePreview(session:devicePreview).frame(width:180,height:120) }
+            HStack {
+                Button(tr(phase == .paused ? "Resume" : "Pause"),action:togglePause).disabled(phase != .recording && phase != .paused)
+                Button(tr("Stop recording"),action:stop).buttonStyle(.borderedProminent).disabled(phase == .stopping)
+                if phase == .starting || phase == .stopping { ProgressView().controlSize(.small) }
+            }.controlSize(.large)
+        }.frame(maxWidth:.infinity).padding(.vertical,36)
+    }
+    private var title:String {
+        switch phase {
+        case .recording:return tr("Recording")
+        case .paused:return tr("Paused")
+        case .stopping:return tr("Stopping…")
+        default:return tr("Starting…")
+        }
+    }
+}
+
+struct CaptureRecordingView: View {
     @ObservedObject var model: CaptureRecordingModel
     let hasRegion:Bool
     var body:some View {
@@ -467,52 +502,13 @@ private struct CaptureRecordingView: View {
                     if let draft = model.currentDraft { Button(tr("Discard current draft")) { model.discard(draft) } }
                 }.disabled(model.exporting)
             } else if hasRegion {
-                Picker(tr("Recording mode"),selection:$model.mode) {
-                    Text(tr("Quick recording")).tag(CaptureRecordingDraft.Mode.quick)
-                    Text(tr("Ordinary recording (editable source)")).tag(CaptureRecordingDraft.Mode.normal)
-                }.disabled(model.active)
-                Text(tr(model.mode == .normal ? "Ordinary recording retains image frames and mouse actions for editing after recording." : "Quick recording · MP4 source")).font(.callout)
-                HStack {
-                    Picker(tr("Frame rate"),selection:$model.fps) { ForEach([5,16,24,30,60],id:\.self) { Text("\($0) FPS").tag($0) } }
-                    Picker(tr("Quality"),selection:$model.quality) { ForEach(CaptureRecordingModel.Quality.allCases,id:\.self) { Text(tr(model.mode == .normal && $0 == .high ? "Original (PNG)" : $0.rawValue.capitalized)).tag($0) } }
-                }.disabled(model.active)
-                HStack {
-                    Toggle(tr("System audio"),isOn:$model.systemAudio)
-                    Toggle(tr("Show cursor"),isOn:$model.showsCursor)
-                    Picker(tr("Start delay"),selection:$model.delay) { ForEach([0,3,5],id:\.self) { Text("\($0) s").tag($0) } }.frame(width:150)
-                }.disabled(model.active)
-                if model.mode == .normal {
-                    Toggle(tr("Record keyboard overlay"),isOn:$model.recordKeyboard).disabled(model.active)
-                    if model.recordKeyboard {
-                        Picker(tr("Keys to record"),selection:$model.keyboardMode) {
-                            Text(tr("Shortcuts only")).tag(CaptureKeyMode.shortcuts)
-                            Text(tr("All keys (includes typed characters)")).tag(CaptureKeyMode.all)
-                        }.disabled(model.active)
-                        Text(tr("Input Monitoring is requested when recording starts. Secure Input is excluded.")).font(.caption).foregroundStyle(.secondary)
+                if model.active {
+                    // Rendering shows its own progress above.
+                    if model.phase != .rendering {
+                        CaptureRecordingLive(phase:model.phase,seconds:model.seconds,dropped:model.dropped,devicePreview:model.devicePreview,
+                                             togglePause:{ model.togglePause() },stop:{ Task { await model.stop() } })
                     }
-                    HStack {
-                        Toggle(tr("Camera layer"),isOn:$model.captureCamera).onChange(of:model.captureCamera) { _ in model.refreshCaptureDevices() }
-                        Toggle(tr("Microphone track"),isOn:$model.captureMicrophone).onChange(of:model.captureMicrophone) { _ in model.refreshCaptureDevices() }
-                    }.disabled(model.active)
-                    if model.captureCamera {
-                        Picker(tr("Camera"),selection:$model.cameraID) { Text(tr("System default")).tag("");ForEach(model.cameraDevices) { Text($0.name).tag($0.id) } }.disabled(model.active)
-                    }
-                    if model.captureMicrophone {
-                        Picker(tr("Microphone"),selection:$model.microphoneID) { Text(tr("System default")).tag("");ForEach(model.microphoneDevices) { Text($0.name).tag($0.id) } }.disabled(model.active)
-                    }
-                }
-                if let session=model.devicePreview { CaptureDevicePreview(session:session).frame(width:180,height:120) }
-                Text(tr("Thermo windows are excluded. The recording is saved as a local draft.")).font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                Text(String(format:"%02d:%05.2f",Int(model.seconds)/60,model.seconds.truncatingRemainder(dividingBy:60))).font(.system(size:38,design:.monospaced)).frame(maxWidth:.infinity)
-                if model.phase == .paused { Text(tr("Paused")).frame(maxWidth:.infinity) }
-                if model.dropped > 0 { Text(tr("Dropped video frames: %@",String(model.dropped))).font(.caption).foregroundStyle(.orange) }
-                HStack {
-                    Button(tr("Start recording")) { model.start() }.disabled(model.active)
-                    Button(tr(model.phase == .paused ? "Resume" : "Pause")) { model.togglePause() }.disabled(model.phase != .recording && model.phase != .paused)
-                    Button(tr("Stop recording")) { Task { await model.stop() } }.disabled(!model.active || model.phase == .stopping)
-                    if model.phase == .starting || model.phase == .stopping { ProgressView().controlSize(.small) }
-                }
+                } else { setup }
             }
             if !model.drafts.isEmpty {
                 Divider(); Text(tr("Recording drafts")).font(.headline)
@@ -533,9 +529,57 @@ private struct CaptureRecordingView: View {
             if let issue = model.issue { Text(issue).foregroundStyle(.red).textSelection(.enabled).font(.callout) }
             if model.phase == .failed,let draft=model.currentDraft { Button(tr("Discard current draft")) { model.discard(draft) } }
             if let url = model.savedURL { Text(tr("Saved to %@",url.path)).font(.caption).textSelection(.enabled) }
-            Text(tr("Drafts stay on this Mac until you discard them. Exported files are separate.")).font(.caption).foregroundStyle(.secondary)
-        }.padding(18).frame(minWidth:600,minHeight:400)
+            if !model.drafts.isEmpty || model.player != nil {
+                Text(tr("Drafts stay on this Mac until you discard them. Exported files are separate.")).font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(18).frame(minWidth:600,minHeight:400,alignment:.top)
         }.frame(minWidth:600,minHeight:400)
+    }
+
+    @ViewBuilder private var setup:some View {
+        VStack(alignment:.leading,spacing:4) {
+            Picker(tr("Recording mode"),selection:$model.mode) {
+                Text(tr("Quick recording")).tag(CaptureRecordingDraft.Mode.quick)
+                Text(tr("Ordinary recording (editable source)")).tag(CaptureRecordingDraft.Mode.normal)
+            }.pickerStyle(.segmented).labelsHidden()
+            Text(tr(model.mode == .normal ? "Ordinary recording retains image frames and mouse actions for editing after recording." : "Quick recording · MP4 source")).font(.caption).foregroundStyle(.secondary)
+        }
+        HStack(spacing:16) {
+            Picker(tr("Frame rate"),selection:$model.fps) { ForEach([5,16,24,30,60],id:\.self) { Text("\($0) FPS").tag($0) } }
+            Picker(tr("Quality"),selection:$model.quality) { ForEach(CaptureRecordingModel.Quality.allCases,id:\.self) { Text(tr(model.mode == .normal && $0 == .high ? "Original (PNG)" : $0.rawValue.capitalized)).tag($0) } }
+            Picker(tr("Start delay"),selection:$model.delay) { ForEach([0,3,5],id:\.self) { Text("\($0) s").tag($0) } }
+        }
+        HStack(spacing:16) {
+            Toggle(tr("System audio"),isOn:$model.systemAudio)
+            Toggle(tr("Show cursor"),isOn:$model.showsCursor)
+            if model.mode == .normal {
+                Toggle(tr("Microphone track"),isOn:$model.captureMicrophone).onChange(of:model.captureMicrophone) { _ in model.refreshCaptureDevices() }
+                Toggle(tr("Camera layer"),isOn:$model.captureCamera).onChange(of:model.captureCamera) { _ in model.refreshCaptureDevices() }
+                Toggle(tr("Record keyboard overlay"),isOn:$model.recordKeyboard)
+            }
+        }
+        if model.mode == .normal {
+            if model.captureMicrophone {
+                Picker(tr("Microphone"),selection:$model.microphoneID) { Text(tr("System default")).tag("");ForEach(model.microphoneDevices) { Text($0.name).tag($0.id) } }
+            }
+            if model.captureCamera {
+                Picker(tr("Camera"),selection:$model.cameraID) { Text(tr("System default")).tag("");ForEach(model.cameraDevices) { Text($0.name).tag($0.id) } }
+            }
+            if model.recordKeyboard {
+                Picker(tr("Keys to record"),selection:$model.keyboardMode) {
+                    Text(tr("Shortcuts only")).tag(CaptureKeyMode.shortcuts)
+                    Text(tr("All keys (includes typed characters)")).tag(CaptureKeyMode.all)
+                }
+                Text(tr("Input Monitoring is requested when recording starts. Secure Input is excluded.")).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        if let session=model.devicePreview { CaptureDevicePreview(session:session).frame(width:180,height:120) }
+        HStack {
+            Text(tr("Thermo windows are excluded. The recording is saved as a local draft.")).font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Button { model.start() } label:{ Label(tr("Start recording"),systemImage:"record.circle") }
+                .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+        }.padding(.top,8)
     }
 }
 
