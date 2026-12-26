@@ -984,7 +984,7 @@ struct CaptureCanvas: NSViewRepresentable {
                             self.clearColorProbeImage();self.colorOptionHeld=false;self.colorShiftHeld=false;self.colorProbeWasActive=self.colorProbeActive;return
                         }
                         if note.name == NSWindow.willCloseNotification || self.window?.isVisible != true || self.window?.occlusionState.contains(.visible) != true {
-                            self.renderCache.remove(owner:self.cacheOwner);self.clearColorProbeImage()
+                            self.renderCache.remove(owner:self.cacheOwner);self.dragBase=nil;self.clearColorProbeImage()
                         }
                     }
                 })
@@ -1005,12 +1005,31 @@ struct CaptureCanvas: NSViewRepresentable {
             if preview != nil || !replacements.isEmpty {return try render(model.document,preview,replacements)}
             return try renderCache.image(owner:cacheOwner,source:ObjectIdentifier(model),revision:model.revision) {try render(model.document,nil,[:])}
         }
+        private static func readsPixelsBelow(_ tool:CaptureTool) -> Bool {
+            [CaptureTool.mosaic,.blur,.eraser,.eraserRect,.spotlight,.magnifier,.watermark].contains(tool)
+        }
+        /// Everything below the lowest dragged mark, rendered once per drag.
+        private var dragBase:(revision:Int,first:Int,image:CGImage)?
+        /// Moving or resizing marks: the ones from the lowest dragged mark up are drawn over `dragBase`,
+        /// in order. An effect among them reads the pixels below it, so that still needs a full render.
+        func overlaySelection() throws -> (base:CGImage,marks:[CaptureAnnotation])? {
+            reconcileColorProbe();reconcileConnectedLine()
+            let marks=model.document.annotations
+            guard !colorProbeActive,draft == nil,model.tool == .select,!model.locked,selectionRevision == model.revision,
+                  let first=selectionPreview.keys.min(),marks.indices.contains(first),
+                  !marks[first...].contains(where:{Self.readsPixelsBelow($0.tool)}) else {return nil}
+            if dragBase?.revision != model.revision || dragBase?.first != first {
+                let below=CaptureDocument(image:model.document.image,annotations:Array(marks[..<first]),imageAdjustments:model.document.imageAdjustments)
+                dragBase=(model.revision,first,try render(below,nil,[:]))
+            }
+            guard let base=dragBase?.image else {return nil}
+            return (base,(first..<marks.count).map {selectionPreview[$0] ?? marks[$0]})
+        }
         /// A draft that only paints over the image can be drawn on the cached composite. Effects read
         /// the pixels below them at full size, so they still need a render.
         func overlayDraft() -> CaptureAnnotation? {
             reconcileColorProbe();reconcileConnectedLine()
-            guard !colorProbeActive,selectionPreview.isEmpty,let draft,draft.tool != .crop,
-                  ![CaptureTool.mosaic,.blur,.eraser,.eraserRect,.spotlight,.magnifier,.watermark].contains(draft.tool) else {return nil}
+            guard !colorProbeActive,selectionPreview.isEmpty,let draft,draft.tool != .crop,!Self.readsPixelsBelow(draft.tool) else {return nil}
             return draft
         }
         func bindExportGeometry() {
@@ -1050,6 +1069,10 @@ struct CaptureCanvas: NSViewRepresentable {
                     ctx.draw(try confirmedImage(),in:page)
                     ctx.saveGState();defer{ctx.restoreGState()}
                     ctx.clip(to:page);try CaptureDocument.draw(overlay,in:ctx)
+                } else if let drag=try overlaySelection() {
+                    ctx.draw(drag.base,in:page)
+                    ctx.saveGState();defer{ctx.restoreGState()}
+                    ctx.clip(to:page);for mark in drag.marks {try CaptureDocument.draw(mark,in:ctx)}
                 } else {ctx.draw(try renderedImage(),in:page)}
             } catch {
                 ctx.setFillColor(NSColor.black.cgColor);ctx.fill(CGRect(origin:.zero,size:model.document.size))
@@ -1264,7 +1287,7 @@ struct CaptureCanvas: NSViewRepresentable {
         }
         func cancelSelectionGesture() {
             selectionStart=nil;selectionOriginal=[:];selectionPreview=[:];selectionBounds=nil;selectionRevision=nil
-            selectionMoved=false;resizing=false;endpointIndex=nil;marqueeStart=nil;marqueeRect=nil;marqueeBaseline=[]
+            selectionMoved=false;resizing=false;endpointIndex=nil;marqueeStart=nil;marqueeRect=nil;marqueeBaseline=[];dragBase=nil
         }
         override func scrollWheel(with event: NSEvent) {
             guard !model.locked else { return }

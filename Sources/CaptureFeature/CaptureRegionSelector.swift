@@ -210,7 +210,7 @@ import ThermoL10n
     /// Called once the window is closed and its last frame has finished.
     var onRetired:(()->Void)?
     private let region:CaptureRegionSelector.Region
-    private var escapeMonitors:[Any]=[]
+    private let escape=CaptureScrollEscape()
     init(region:CaptureRegionSelector.Region,captureLoop:(@MainActor () async throws->Void)? = nil,open:@escaping(CGImage)->Void) {
         self.region=region
         model = ScrollCaptureModel(region:region,captureLoop:captureLoop)
@@ -230,24 +230,15 @@ import ThermoL10n
     }
     private var regionFrame:CGRect? {regionScreen.map {region.screenFrame(displayFrame:$0.frame)}}
     /// The pointer sits in the region while Thermo scrolls, so the panel must not be under it.
-    /// Accessibility, already required for scrolling, also lets Esc arrive from the scrolled app.
     private func autoScrollChanged(_ active:Bool) {
-        for monitor in escapeMonitors {NSEvent.removeMonitor(monitor)};escapeMonitors=[]
+        escape.end()
         window?.ignoresMouseEvents=false
         guard active,let window else{return}
         if let screen=regionScreen,let regionFrame {
             let frames=[screen.visibleFrame]+NSScreen.screens.filter{$0 !== screen}.map(\.visibleFrame)
             if let origin=CaptureRegionSelector.Region.panelOrigin(window.frame,avoiding:regionFrame,visibleFrames:frames) {window.setFrameOrigin(origin)}
         }
-        let local=NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
-            guard event.keyCode == 53 else{return event}
-            MainActor.assumeIsolated {self?.model.stop()};return nil
-        }
-        let global=NSEvent.addGlobalMonitorForEvents(matching:.keyDown) { [weak self] event in
-            guard event.keyCode == 53 else{return}
-            MainActor.assumeIsolated {self?.model.stop()}
-        }
-        escapeMonitors=[local,global].compactMap{$0}
+        escape.start { [weak self] in self?.model.stop() }
     }
     func windowWillClose(_ notification: Notification) {
         model.stop();autoScrollChanged(false)

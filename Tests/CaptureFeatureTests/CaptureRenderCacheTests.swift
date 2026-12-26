@@ -114,6 +114,26 @@ import XCTest
         XCTAssertEqual(renders,1)
         canvas.draft=CaptureAnnotation(tool:.mosaic,points:[CGPoint(x:100,y:100),CGPoint(x:600,y:600)]);_=try draw(canvas);XCTAssertEqual(renders,2)
     }
+    func testDraggingAMarkRendersOnceAndKeepsTheOrderOfTheMarks() throws {
+        let model=try model();var renders=0
+        model.document.append(.init(tool:.rectangle,points:[CGPoint(x:200,y:200),CGPoint(x:500,y:400)],width:24))
+        model.document.append(.init(tool:.redact,points:[CGPoint(x:400,y:100),CGPoint(x:900,y:600)]))
+        let canvas=CaptureCanvas.Canvas(model:model,cache:CaptureRenderCache(),render:{doc,draft,replacements in renders+=1;return try doc.rendered(adding:draft,replacements:replacements)})
+        canvas.frame=CGRect(x:0,y:0,width:512,height:384);model.tool = .select;model.selectAnnotation(1)
+        _=try draw(canvas);renders=0;canvas.selectionRevision=model.revision
+        for step in 1...10 {canvas.selectionPreview=[1:model.document.annotations[1].moved(dx:CGFloat(step*10),dy:0)];_=try draw(canvas)}
+        XCTAssertEqual(renders,1,"one render for the whole drag")
+        let dragged=try draw(canvas)
+        var moved=model.document;moved.replaceAnnotations(canvas.selectionPreview)
+        model.document=moved;canvas.cancelSelectionGesture();model.selectAnnotation(1)
+        let committed=try draw(canvas)
+        XCTAssertEqual(dragged.count,committed.count)
+        let difference=zip(dragged,committed).reduce(0){$0+abs(Int($1.0)-Int($1.1))}
+        XCTAssertLessThan(Double(difference)/Double(dragged.count),0.5,"the drag shows what letting go will commit")
+        renders=0;canvas.selectionRevision=model.revision;model.selectAnnotation(0)
+        for step in 1...3 {canvas.selectionPreview=[0:model.document.annotations[0].moved(dx:CGFloat(step*10),dy:0)];_=try draw(canvas)}
+        XCTAssertEqual(renders,3,"an effect reads the pixels below it")
+    }
     func testOneCompositeAboveTheBudgetIsKeptUntilItsCanvasIsHidden() throws {
         let image=try model().document.rendered(),cost=image.bytesPerRow*image.height,source=NSObject(),a=UUID(),b=UUID()
         let cache=CaptureRenderCache(byteLimit:cost-1,keepsOversized:true);var renders=0

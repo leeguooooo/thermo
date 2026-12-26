@@ -56,13 +56,25 @@ enum NativeDiskImage {
         try plist(CommandRunner.run("/usr/bin/hdiutil", arguments: ["info", "-plist"], timeout: 15, captureError: false))
     }
 
+    /// Spotlight or the malware scanner may still be reading a volume that was just used, and hdiutil then
+    /// answers "resource busy" (16). Asks again for a few seconds; the detach is never forced.
+    static func detachWhenIdle(_ device: String, captureError: Bool = false, attempts: Int = 6, pause: TimeInterval = 0.5,
+                               run: ((String) -> CommandRunner.Result)? = nil) -> CommandRunner.Result {
+        let run = run ?? { CommandRunner.run("/usr/bin/hdiutil", arguments: ["detach", $0], timeout: 30, captureError: captureError) }
+        var result = run(device)
+        for _ in 1..<max(1, attempts) {
+            guard result.status == 16, !result.timedOut, !result.cancelled else { break }
+            Thread.sleep(forTimeInterval: pause)
+            result = run(device)
+        }
+        return result
+    }
+
     /// Bind cleanup to a newly attached device and the private mount, not just
     /// an image-path string which can differ when an attachment is reused.
     static func finishAttachment(payload: String, mount: String, mountIdentity: String, previousDevices: Set<String>,
                                  attachedDevices: Set<String>, query: () throws -> [String: Any] = imageInfo,
-                                 detach: (String) -> CommandRunner.Result = { device in
-                                     CommandRunner.run("/usr/bin/hdiutil", arguments: ["detach", device], timeout: 30, captureError: false)
-                                 }, identity: (String) -> String? = FileIdentity.of,
+                                 detach: (String) -> CommandRunner.Result = { detachWhenIdle($0) }, identity: (String) -> String? = FileIdentity.of,
                                  diagnostic: (String) -> Void = { _ in }) -> Bool {
         func refuse(_ reason: String) -> Bool { diagnostic(reason); return false }
         func matches(_ image: [String: Any]) -> Bool {
@@ -115,7 +127,7 @@ enum NativeDiskImage {
                 diagnostic("Owned test image has no recognized root device")
                 return false
             }
-            let detached = CommandRunner.run("/usr/bin/hdiutil", arguments: ["detach", device], timeout: 30, captureError: true)
+            let detached = detachWhenIdle(device, captureError: true)
             if detached.status != 0 || detached.timedOut {
                 diagnostic("Owned test image detach failed (status \(detached.status), timedOut \(detached.timedOut)): \(detached.output.prefix(512))")
                 return false

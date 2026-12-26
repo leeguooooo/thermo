@@ -39,6 +39,19 @@ final class DiskImageAttachmentTests: XCTestCase {
             }, detach: { detached.append($0); return self.detached() }, identity: { _ in "base" })
         XCTAssertTrue(ok); XCTAssertEqual(detached, ["/dev/disk900"])
     }
+    func testABusyVolumeIsAskedAgainButOtherFailuresAreNot() {
+        func attempts(_ statuses: [Int32]) -> (calls: Int, status: Int32) {
+            var calls = 0
+            let result = NativeDiskImage.detachWhenIdle("/dev/disk900", attempts: 4, pause: 0) { _ in
+                defer { calls += 1 }
+                return CommandRunner.Result(status: statuses[min(calls, statuses.count - 1)], output: "", timedOut: false, cancelled: false)
+            }
+            return (calls, result.status)
+        }
+        XCTAssertEqual(attempts([16, 16, 0]).calls, 3); XCTAssertEqual(attempts([16, 16, 0]).status, 0)
+        XCTAssertEqual(attempts([16]).calls, 4); XCTAssertEqual(attempts([16]).status, 16)
+        XCTAssertEqual(attempts([1]).calls, 1)
+    }
     func testAlreadyAttachedDeviceIsNeverAdoptedForCleanup() {
         var detached = false
         XCTAssertFalse(NativeDiskImage.finishAttachment(payload: payload, mount: mount, mountIdentity: "base",
