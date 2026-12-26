@@ -111,10 +111,11 @@ public struct XunleiProvider: CloudDriveProvider {
         let directory = try await api.ensureTempDirectory(credential: account)
         try await checkSpace(file, account, skip: options.skipSpaceCheck)
         let saved = try await transfer(session, file, to: directory, account)
-        let link = try await api.getFileDetail(fileId: saved, credential: account)
-        // Best effort: a failed trash must not fail the download.
-        _ = try? await api.deleteFiles(fileIds: [saved], credential: account)
-        return try resolved(link)
+        let link: Result<XunleiDownloadLink, any Error>
+        do { link = .success(try await api.getFileDetail(fileId: saved, credential: account)) } catch { link = .failure(error) }
+        // Also without a link, or the copy would stay. Best effort: a failed trash must not fail the download.
+        await withoutCancellation { [api] in _ = try? await api.deleteFiles(fileIds: [saved], credential: account) }
+        return try resolved(link.get())
     }
 
     // MARK: Private

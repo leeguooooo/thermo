@@ -39,6 +39,12 @@ public protocol CloudDriveProvider: Sendable {
     func cleanup(directoryId: String, credential: DriveCredential) async
 }
 
+/// Runs work that has to finish even when the caller was cancelled: a request sent from a cancelled
+/// task fails at once, which would leave the temporary copy in the user's drive.
+func withoutCancellation(_ body: @escaping @Sendable () async -> Void) async {
+    await Task { await body() }.value
+}
+
 public extension CloudDriveProvider {
     var credentialRefreshInterval: TimeInterval? { nil }
 

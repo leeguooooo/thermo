@@ -181,7 +181,7 @@ public struct GuangYaProvider: CloudDriveProvider {
             }
             return try resolved(GuangYaDownloadLink(fid: copy.id, filename: file.name, downloadURL: link.downloadURL, size: link.size), cleanupDirectoryId: folderId)
         } catch {
-            try? await api.deleteFiles(accessToken: token, deviceId: deviceId, fileIds: [folderId])
+            await withoutCancellation { [api] in try? await api.deleteFiles(accessToken: token, deviceId: deviceId, fileIds: [folderId]) }
             throw error
         }
     }

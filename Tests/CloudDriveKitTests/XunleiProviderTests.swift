@@ -279,6 +279,19 @@ final class XunleiProviderTests: XCTestCase {
         XCTAssertEqual(try transport.body(2)["parent_id"] as? String, "tmp9")
     }
 
+    func testACopyWithoutALinkIsTrashedToo() async throws {
+        let transport = FakeTransport([("files?parent_id=", json(#"{"files":[{"id":"tmp1","name":"Thermo临时转存","kind":"drive#folder"}]}"#)),
+                                       ("share/restore", json(#"{"file_id":"new1"}"#)),
+                                       ("files/new1?", json(#"{"error_code":5,"error":"denied","error_description":"denied"}"#)),
+                                       ("files:batchTrash", json("{}"))])
+        do {
+            _ = try await xProvider(transport).resolveShareFile(session: xSession, file: xFile, credential: appAccount().driveCredential,
+                                                                options: ShareResolveOptions(skipSpaceCheck: true))
+            XCTFail("expected a failure")
+        } catch { XCTAssertTrue(error is DriveError, "\(error)") }
+        XCTAssertTrue(transport.requests.last?.url.absoluteString.contains("files:batchTrash") == true)
+    }
+
     func testResolveOwnFileAndMissingLink() async throws {
         let transport = FakeTransport([("files/new1?", json(detailBody)), ("files/new2?", json(#"{"id":"new2","name":"a"}"#))])
         let p = xProvider(transport)

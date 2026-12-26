@@ -90,14 +90,20 @@ public struct QuarkProvider: CloudDriveProvider {
     }
 
     /// Saves into a new `tr_*` directory each time. Quark dedupes saves per target directory, and a
-    /// repeat would return an already deleted fid (404, code 21001). The directory must outlive the download.
+    /// repeat would return an already deleted fid (404, code 21001). The directory must outlive the download;
+    /// any failure before there is a link removes it here, as nobody else knows its id.
     private func resolveBySaving(_ session: ShareSession, _ file: DriveFile, _ credential: DriveCredential, skipSpaceCheck: Bool) async throws -> ResolvedLink {
         try await checkSpace(file, credential, skip: skipSpaceCheck)
         let base = try await ensureTempDirectory(credential)
         let name = "\(QuarkConstants.tempSubdirectoryPrefix)\(DispatchTime.now().uptimeNanoseconds)_\(Int.random(in: 0..<1_000_000))"
         let subdirectory = try await api.createFolder(name: name, parentFid: base, cookie: credential.value)
-        let saved = try await transfer(session, file, to: subdirectory, credential)
-        return try resolved(try await api.getDownloadLink(fid: saved, cookie: credential.value), cleanupDirectoryId: subdirectory)
+        do {
+            let saved = try await transfer(session, file, to: subdirectory, credential)
+            return try resolved(try await api.getDownloadLink(fid: saved, cookie: credential.value), cleanupDirectoryId: subdirectory)
+        } catch {
+            await withoutCancellation { await cleanup(directoryId: subdirectory, credential: credential) }
+            throw error
+        }
     }
 
     private func ensureTempDirectory(_ credential: DriveCredential) async throws -> String {
