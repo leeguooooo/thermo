@@ -114,6 +114,15 @@ import XCTest
         XCTAssertEqual(titles("计划"), ["季度计划"]); XCTAssertEqual(titles("docs.example"), ["季度计划"])
         XCTAssertEqual(titles("news morn"), ["Morning news"]); XCTAssertEqual(all.last?.browser, "Safari")
         XCTAssertEqual(titles("orums"), []); XCTAssertEqual(titles("sw"), [])
+        for query in ["jiduji", "jihua", "jdjh", "jdj", "jihua docs"] { XCTAssertEqual(titles(query), ["季度计划"], query) }
+        for query in ["ihua", "djh", "jihuax", "jihua news"] { XCTAssertEqual(titles(query), [], query) }
+    }
+    func testChineseWindowTitlesAreFoundByPinyinAfterTitlesThatSayTheWord() {
+        let windows = [window(1, "Notes", "我们的计划"), window(1, "Notes", "Women in science"), window(2, "Mail", "收件箱")]
+        func titles(_ query: String) -> [String] { OpenWindow.matches(query, in: windows).map(\.title) }
+        XCTAssertEqual(titles("women"), ["Women in science", "我们的计划"])
+        XCTAssertEqual(titles("shoujian"), ["收件箱"]); XCTAssertEqual(titles("mail sjx"), ["收件箱"])
+        XCTAssertNil(SpelledName("plain")); XCTAssertNil(SpelledName("🎉"))
     }
     func testLookingThroughManyBookmarksIsQuick() {
         let many = (0..<10_000).map { BrowserBookmark(title: "Some saved page number \($0) 文章", url: URL(string: "https://site\($0).example.com/path")!, browser: "Chrome", browserID: "c") }

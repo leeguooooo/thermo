@@ -12,12 +12,14 @@ struct BrowserBookmark: Equatable, Sendable {
     let browserID: String
     /// Title and site name ready for matching: thousands of bookmarks are looked through at each key press.
     let key: String
+    let spelled: SpelledName?
 
     init(title: String, url: URL, browser: String, browserID: String) {
         self.title = title; self.url = url; self.browser = browser; self.browserID = browserID
         var host = url.host ?? ""
         if host.hasPrefix("www.") { host.removeFirst(4) }
         key = SearchText.normalized(title + " " + host)
+        spelled = SpelledName(title)
     }
 
     private static let chromium = [
@@ -70,12 +72,17 @@ struct BrowserBookmark: Equatable, Sendable {
     /// Every word typed has to start a word of the title or the site's name.
     static func matches(_ query: String, in bookmarks: [BrowserBookmark], limit: Int = 3) -> [BrowserBookmark] {
         guard let words = OpenWindow.words(query) else { return [] }
-        var found: [BrowserBookmark] = []
-        for bookmark in bookmarks where words.allSatisfy({ OpenWindow.starts($0, in: bookmark.key) }) {
-            found.append(bookmark)
-            if found.count == limit { break }
+        var found: [BrowserBookmark] = [], bySpelling: [BrowserBookmark] = []
+        for bookmark in bookmarks {
+            if words.allSatisfy({ OpenWindow.starts($0, in: bookmark.key) }) {
+                found.append(bookmark)
+                if found.count == limit { break }
+            } else if bySpelling.count < limit, let spelled = bookmark.spelled,
+                      words.allSatisfy({ spelled.starts(with: $0) || OpenWindow.starts($0, in: bookmark.key) }) {
+                bySpelling.append(bookmark)
+            }
         }
-        return found
+        return Array((found + bySpelling).prefix(limit))
     }
 
     func open() throws {

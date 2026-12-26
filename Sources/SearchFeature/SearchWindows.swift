@@ -53,17 +53,20 @@ struct OpenWindow: Equatable, @unchecked Sendable {
     static func matches(_ query: String, in windows: [OpenWindow], limit: Int = 3) -> [OpenWindow] {
         guard let words = words(query) else { return [] }
         let perApp = Dictionary(grouping: windows, by: \.pid).mapValues(\.count)
-        var byTitle: [OpenWindow] = [], byApp: [OpenWindow] = []
+        var byTitle: [OpenWindow] = [], bySpelling: [OpenWindow] = [], byApp: [OpenWindow] = []
         for window in windows {
             let title = SearchText.normalized(window.title), app = SearchText.normalized(window.app)
             let inTitle = words.map { starts($0, in: title) }
-            guard zip(words, inTitle).allSatisfy({ $1 || starts($0, in: app) }) else { continue }
+            guard zip(words, inTitle).allSatisfy({ $1 || starts($0, in: app) }) else {
+                if let spelled = SpelledName(window.title), words.allSatisfy({ starts($0, in: title) || starts($0, in: app) || spelled.starts(with: $0) }) { bySpelling.append(window) }
+                continue
+            }
             // Many titles end with the app's name; that is still only the app being named.
             if words.allSatisfy({ starts($0, in: app) }) {
                 if perApp[window.pid, default: 0] > 1 { byApp.append(window) }
             } else { byTitle.append(window) }
         }
-        return Array((byTitle + byApp).prefix(limit))
+        return Array((byTitle + bySpelling + byApp).prefix(limit))
     }
     /// Nil when too little has been typed to look through names with.
     static func words(_ query: String) -> [String]? {
@@ -81,6 +84,33 @@ struct OpenWindow: Equatable, @unchecked Sendable {
             from = text.index(after: found.lowerBound)
         }
         return false
+    }
+}
+
+/// A name with Chinese in it as it is typed on a Latin keyboard: 季度计划 is found by jidujihua, jihua and jdjh.
+struct SpelledName: Equatable, Sendable {
+    private let letters: [UInt8]
+    /// Where each syllable or word begins in `letters`.
+    private let begins: [Int]
+
+    /// Nil for a name that is already typed as it is written.
+    init?(_ name: String) {
+        guard name.contains(where: { !$0.isASCII }) else { return nil }
+        var letters: [UInt8] = [], begins: [Int] = []
+        for word in SearchText.latin(name).split(whereSeparator: { !$0.isLetter && !$0.isNumber }) where word.utf8.allSatisfy({ $0 < 128 }) {
+            begins.append(letters.count); letters += word.utf8
+        }
+        guard !begins.isEmpty else { return nil }
+        self.letters = letters; self.begins = begins
+    }
+    /// The word starts at a syllable, or is the first letters of the name's syllables from its beginning.
+    func starts(with word: String) -> Bool {
+        let word = Array(word.utf8)
+        guard let first = word.first, first < 128 else { return false }
+        for begin in begins where letters[begin] == first && letters.count - begin >= word.count {
+            if letters[begin..<(begin + word.count)].elementsEqual(word) { return true }
+        }
+        return word.count >= 3 && word.count <= begins.count && zip(word, begins).allSatisfy { $0 == letters[$1] }
     }
 }
 
