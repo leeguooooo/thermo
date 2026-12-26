@@ -54,7 +54,9 @@ final class LocalAITests: XCTestCase {
             .init(name: "docs", path: home + "/p/docs", isDir: true, bytes: 164_000_000),
         ], home: home)
         XCTAssertTrue(q.facts.contains("Folder: ~/p"))
-        XCTAssertTrue(q.facts.contains("- .git (folder, 242 MB"), q.facts)
+        // Which kind of space macOS puts before the unit depends on its version and region.
+        let facts = String(q.facts.map { $0.isWhitespace && !$0.isNewline ? " " : $0 })
+        XCTAssertTrue(facts.contains("- .git (folder, 242 MB"), q.facts)
         XCTAssertTrue(q.facts.contains("locked: git metadata"))
         let raw = #"Sure: {"summary":"Rust project.","items":[{"name":"target","verdict":"delete","reason":"Build output.","how":"cargo clean"},{"name":"docs/","verdict":"keep","reason":"Docs."},{"name":"secret","verdict":"delete","reason":"made up"}]}"#
         let a = LocalAI.parseFolder(raw, question: q, source: "x")
