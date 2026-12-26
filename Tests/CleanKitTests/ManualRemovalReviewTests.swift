@@ -142,4 +142,27 @@ final class ManualRemovalReviewTests: XCTestCase {
         let allowed = ManualRemoval.trash([git], sizes: [:], home: home, openFiles: { .init(holders: []) }, allowGitMetadata: true, move: move)
         XCTAssertEqual(allowed.removed, [git]); XCTAssertFalse(FileManager.default.fileExists(atPath: git))
     }
+
+    func testOnlyTheOwnKeeperIsCheckedAgainRightBeforeEachMove() throws {
+        let k1 = try file("k1"), k2 = try file("k2"), a = try file("a"), b = try file("b"), c = try file("c")
+        let required = [k1: try XCTUnwrap(ManualRemoval.reviewIdentity(k1)), k2: try XCTUnwrap(ManualRemoval.reviewIdentity(k2))]
+        let result = ManualRemoval.trash([a, b, c], sizes: [:], home: home, requiredIdentities: required, keepers: [a: k1, b: k2, c: k1],
+                                         openFiles: { .init(holders: []) }, move: { path in
+            let destination = try self.move(path)
+            if path == a { try Data("unique replacement".utf8).write(to: URL(fileURLWithPath: k1)) }
+            return destination
+        })
+        XCTAssertEqual(result.removed, [a, b], "b was compared with k2, which is intact")
+        XCTAssertNotNil(result.failed[c]); XCTAssertTrue(FileManager.default.fileExists(atPath: c))
+    }
+    func testAKeeperMapCannotHideAnOverlapOrAnUnverifiedKeeper() throws {
+        let k1 = try file("k1"), k2 = try file("k2"), a = try file("a")
+        let id1 = try XCTUnwrap(ManualRemoval.reviewIdentity(k1)), id2 = try XCTUnwrap(ManualRemoval.reviewIdentity(k2))
+        let refuse: (String) throws -> URL = { _ in XCTFail("Must keep comparison reference"); return URL(fileURLWithPath: "/unused") }
+        for (paths, required) in [([a, k2], [k1: id1, k2: id2]), ([a], [k1: "stale"]), ([a], [k2: id2])] {
+            let result = ManualRemoval.trash(paths, sizes: [:], home: home, requiredIdentities: required, keepers: [a: k1],
+                                             openFiles: { .init(holders: []) }, move: refuse)
+            XCTAssertTrue(result.removed.isEmpty); XCTAssertNotNil(result.failed[a])
+        }
+    }
 }
