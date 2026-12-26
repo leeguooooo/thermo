@@ -274,6 +274,7 @@ struct HistoryPage: View {
         case "worktrees": return tr("Worktrees")
         case "archive": return tr("Saved tabs")
         case "pulse": return tr("Stopped programs")
+        case "memory": return tr("Memory")
         case "history": return tr("Undo")
         case "power": return tr("Keep awake")
         case "battery": return tr("Battery charging protection")
@@ -297,6 +298,7 @@ struct HistoryPage: View {
         case "worktrees": return "arrow.triangle.branch"
         case "archive": return "externaldrive.connected.to.line.below"
         case "pulse": return "stop.circle"
+        case "memory": return "memorychip"
         case "history": return "arrow.uturn.backward"
         case "power": return "cup.and.saucer"
         case "battery": return "battery.75percent"
@@ -358,7 +360,7 @@ struct HistoryPage: View {
                 .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.busy).fixedSize()
         } else if let action = services.followUp(for: record) {
             if let symbol = action.symbol {
-                Button(action: action.perform) { Image(systemName: symbol) }
+                Button(action: action.perform) { Image(systemName: symbol).glyphTarget() }
                     .buttonStyle(.plain).foregroundStyle(Theme.textSecondary)
                     .accessibilityLabel(action.title).help(action.title)
             } else {
