@@ -278,6 +278,7 @@ public enum Cleaner {
         if !result.removed.isEmpty || result.partialRemoved?.isEmpty == false || result.partialCommands?.isEmpty == false || (result.bytesIncomplete == true && !(item.commands ?? []).isEmpty) {
             ScanReportCache.invalidate(home: g.home)
             SpaceOverview.invalidate(home: g.home)
+            SpaceLens.noteRemoval(result, home: g.home)
         }
         result.spaceObservation = DiskSpaceObservation(before: before, after: DiskSpaceSnapshot.measure(path: g.home))
         log(result, item: item, home: g.home)

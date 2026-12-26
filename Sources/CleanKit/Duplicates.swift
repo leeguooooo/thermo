@@ -262,21 +262,25 @@ public enum ManualRemoval {
     }
 
     /// Moves each path to the Trash after checking it again: allowed, still there, not held open by a running program.
+    /// `keepers`: the retained copy each duplicate was compared with. Every retained copy is checked before the
+    /// first move; right before its own move a duplicate checks its own again. Without the map, all of them.
     public static func trash(_ paths: [String], sizes: [String: Int64] = [:], home: String = NSHomeDirectory(), incompletePaths: Set<String> = [],
-                             reviewIdentities: [String: String]? = nil, requiredIdentities: [String: String] = [:],
+                             reviewIdentities: [String: String]? = nil, requiredIdentities: [String: String] = [:], keepers: [String: String] = [:],
                              permanent: Bool = false, allowGitMetadata: Bool = false) -> CleanResult {
-        trash(paths, sizes: sizes, home: home, incompletePaths: incompletePaths, reviewIdentities: reviewIdentities, requiredIdentities: requiredIdentities,
+        trash(paths, sizes: sizes, home: home, incompletePaths: incompletePaths, reviewIdentities: reviewIdentities, requiredIdentities: requiredIdentities, keepers: keepers,
               permanent: permanent, allowGitMetadata: allowGitMetadata, move: RemovalOperations.live.trash)
     }
 
     static func trash(_ paths: [String], sizes: [String: Int64], home: String, incompletePaths: Set<String> = [],
-                       reviewIdentities: [String: String]? = nil, requiredIdentities: [String: String] = [:], openFiles: () -> OpenFiles? = { OpenFiles.current() },
+                       reviewIdentities: [String: String]? = nil, requiredIdentities: [String: String] = [:], keepers: [String: String] = [:], openFiles: () -> OpenFiles? = { OpenFiles.current() },
                        permanent: Bool = false, allowGitMetadata: Bool = false,
                        move: (String) throws -> URL, delete: (String) throws -> Void = RemovalOperations.live.remove) -> CleanResult {
         var result = CleanResult(id: "manual", trashed: !permanent)
         let batchID = UUID().uuidString
         let paths = Array(Set(paths)).sorted()
         let reviewed = reviewIdentities ?? paths.reduce(into: [String: String]()) { $0[$1] = reviewIdentity($1) }
+        let selected = Set(paths)
+        let keepersIntact = requiredIdentities.allSatisfy { !SpaceLens.isInside($0.key, selected) && reviewIdentity($0.key) == $0.value }
         for (index, path) in paths.enumerated() {
             let open = openFiles()
             let whitelist: Whitelist
@@ -290,9 +294,8 @@ public enum ManualRemoval {
             guard FileManager.default.fileExists(atPath: path) || (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) != nil else { continue }
             guard let open else { result.failed[path] = tr("could not check whether a program is using it"); continue }
             if let h = open.holder(of: path) { result.failed[path] = tr("%1$@ has files open here", h.name); continue }
-            if requiredIdentities.contains(where: { required in
-                reviewIdentity(required.key) != required.value || paths.contains { required.key == $0 || required.key.hasPrefix($0 + "/") }
-            }) {
+            let own = keepers.isEmpty ? Array(requiredIdentities.keys) : keepers[path].map { [$0] } ?? []
+            guard keepersIntact, own.allSatisfy({ requiredIdentities[$0] != nil && reviewIdentity($0) == requiredIdentities[$0] }) else {
                 for remaining in paths[index...] { result.failed[remaining] = tr("A retained duplicate changed or disappeared; compare the files again") }
                 break
             }

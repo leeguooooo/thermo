@@ -98,4 +98,49 @@ final class SpaceRemovalCacheTests: XCTestCase {
         SpaceLens.save(value, to: redirected)
         XCTAssertEqual(try String(contentsOf: file), "must remain")
     }
+
+    func testRemovalElsewhereSubtractsOnlyWhatTheWalkListed() throws {
+        let root = SpaceFolder(entry: entry("/fixture", bytes: 1000, dir: true), children: [entry("/fixture/gone", bytes: 300, dir: true)], otherBytes: 700, otherCount: 2)
+        let before = tree(root)
+        let known = before.afterRemovalElsewhere(["/fixture/gone", "/fixture/gone/inside", "/other/place"])
+        XCTAssertTrue(known.exact)
+        XCTAssertEqual(known.tree.folder("/fixture")?.entry.bytes, 700); XCTAssertTrue(known.tree.complete)
+        let unlisted = before.afterRemovalElsewhere(["/fixture/small"])
+        XCTAssertFalse(unlisted.exact)
+        XCTAssertEqual(unlisted.tree.folder("/fixture")?.entry.bytes, 1000); XCTAssertTrue(unlisted.tree.complete)
+    }
+    func testAnUnlistedPathCanOnlyBeCountedWhenTheFoldersListIsFull() {
+        func folder(_ count: Int) -> SpaceTree {
+            let kids = (0..<count).map { entry("/fixture/\($0)", bytes: 2) }
+            return tree(SpaceFolder(entry: entry("/fixture", bytes: 1000, dir: true), children: kids, otherBytes: 0, otherCount: 0))
+        }
+        XCTAssertTrue(folder(2).mayCount("/fixture/1"))
+        XCTAssertFalse(folder(2).mayCount("/fixture/gone"))
+        XCTAssertTrue(folder(SpaceLens.maxChildren).mayCount("/fixture/gone"))
+    }
+    func testCleanupAndUninstallDropTheSavedTreeAndSayWhatWent() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath().path
+        let removed = home + "/Library/Caches/fixture", cache = SpaceLens.cacheURL(home: home)
+        try FileManager.default.createDirectory(atPath: removed, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        var heard: [SpaceLens.Removal] = []
+        let token = NotificationCenter.default.addObserver(forName: SpaceLens.itemsRemoved, object: nil, queue: nil) { note in
+            if let removal = note.object as? SpaceLens.Removal { heard.append(removal) }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        SpaceLens.save(SpaceLens.scan(home), to: cache)
+        XCTAssertNotNil(SpaceLens.cached(root: home, from: cache))
+        let item = CleanItem(id: "fixture", category: .system, title: "Fixture", safety: .safe, bytes: 0, paths: [removed])
+        let result = Cleaner.clean(item, mode: .permanent, guard: Guard(home: home), processTable: ProcessTable(entries: []))
+        XCTAssertEqual(result.removed, [removed])
+        XCTAssertNil(SpaceLens.cached(root: home, from: cache))
+        XCTAssertEqual(heard.last?.paths, [removed]); XCTAssertEqual(heard.last?.exact, true)
+
+        SpaceLens.save(SpaceLens.scan(home), to: cache)
+        var uninstall = CleanResult(id: "app", trashed: true)
+        uninstall.removed = [home + "/Applications/Gone.app"]; uninstall.partialRemoved = [home + "/Library"]
+        AppUninstaller.finish(uninstall, title: "Fixture", home: home)
+        XCTAssertNil(SpaceLens.cached(root: home, from: cache))
+        XCTAssertEqual(heard.last?.paths, uninstall.removed); XCTAssertEqual(heard.last?.exact, false)
+    }
 }

@@ -140,6 +140,14 @@ final class DiskModel: ObservableObject {
         return stale
     }
 
+    /// A finished scan covering `category` (nil: the whole chosen scope) is on screen and nothing asks for another.
+    func hasCurrentResults(category: CleanCategory?) -> Bool {
+        guard !scanning, let report, !report.cancelled, report.unfinishedCategories?.isEmpty != false,
+              !resultsNeedRefresh, !languageStale, !scopeNeedsRefresh(category: category) else { return false }
+        let wanted = category.map { [$0] } ?? CleanCategory.allCases.filter { scope == .all || $0.isAI }
+        return Set(wanted).isSubset(of: report.categories ?? [])
+    }
+
     nonisolated static let order = Dictionary(uniqueKeysWithValues: CleanCategory.allCases.enumerated().map { ($1, $0) })
 
     nonisolated static func sorted(_ items: [CleanItem]) -> [CleanItem] {

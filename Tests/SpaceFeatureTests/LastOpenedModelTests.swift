@@ -84,6 +84,24 @@ final class LastOpenedModelTests: XCTestCase {
         XCTAssertEqual(calls.count, 2); XCTAssertEqual(model.lastOpened.count, 2)
     }
 
+
+    @MainActor func testTheReplacedPageDisappearingDoesNotCancelTheNewPagesReader() async throws {
+        let calls = Calls(), began = expectation(description: "reader"), release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let model = SpaceLensModel(services: FixtureSpaceServices(), root: root.path, cache: cache, readLastOpened: { _ in
+            if calls.next() == 1 { began.fulfill(); _ = release.wait(timeout: .now() + 5) }
+            return Date(timeIntervalSince1970: 123)
+        })
+        let browse = UUID(), large = UUID()
+        model.setVisible(true, owner: browse); model.show(.browse)
+        model.setVisible(true, owner: large); model.show(.large)
+        await fulfillment(of: [began], timeout: 2)
+        model.setVisible(false, owner: browse)
+        release.signal(); try await idle(model)
+        XCTAssertEqual(model.lastOpened.count, 2)
+        model.setVisible(false, owner: large)
+        model.show(.browse); XCTAssertFalse(model.loadingLastOpened)
+    }
     @MainActor private func idle(_ model: SpaceLensModel) async throws {
         for _ in 0..<200 where model.loadingLastOpened { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertFalse(model.loadingLastOpened)

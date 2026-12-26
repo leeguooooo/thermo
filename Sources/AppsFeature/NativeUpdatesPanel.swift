@@ -291,6 +291,7 @@ struct NativeUpdatesPanel: View {
     @State private var search = ""
     @State private var confirmingAll = false
     @State private var installing: NativeUpdateCheck?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var visible: [NativeUpdateSource] {
         model.sources.filter { search.isEmpty || ($0.app.name + " " + ($0.app.bundleID ?? "")).localizedCaseInsensitiveContains(search) }
             .sorted { ($0.kind == "sparkle" ? 0 : $0.kind == "appStore" ? 1 : 2, $0.app.name) < ($1.kind == "sparkle" ? 0 : $1.kind == "appStore" ? 1 : 2, $1.app.name) }
@@ -362,7 +363,7 @@ struct NativeUpdatesPanel: View {
         }
         .padding(.horizontal, Theme.Space.m).padding(.vertical, 10)
         .hoverHighlight()
-        .animation(Theme.standard, value: model.results[source.id] != nil)
+        .animation(Theme.standard.unlessReduced(reduceMotion), value: model.results[source.id] != nil)
     }
 
     var body: some View {
