@@ -1,4 +1,5 @@
 import AppKit
+import NativeFeatureAPI
 import SearchCore
 import ThermoL10n
 
@@ -6,7 +7,7 @@ import ThermoL10n
 /// Only actions that can be undone or repeated; nothing here deletes files, quits apps or shuts down.
 /// What a shortcut from the Shortcuts app does is up to the person who made it.
 struct SearchCommand: Identifiable, Equatable {
-    enum Action: Equatable { case settings(String), lockScreen, displaySleep, sleep, screenSaver, toggleAppearance, ejectDisks, window(OpenWindow), shortcut(AppleShortcut), bookmark(BrowserBookmark) }
+    enum Action: Equatable { case settings(String), lockScreen, displaySleep, sleep, screenSaver, toggleAppearance, ejectDisks, window(OpenWindow), shortcut(AppleShortcut), bookmark(BrowserBookmark), page(String) }
     let id: String
     /// English, also the key of the translation.
     let title: String
@@ -16,7 +17,7 @@ struct SearchCommand: Identifiable, Equatable {
     let words: [String]
     var name: String {
         switch action {
-        case .window, .shortcut, .bookmark: return title
+        case .window, .shortcut, .bookmark, .page: return title
         default: return tr(title)
         }
     }
@@ -26,6 +27,7 @@ struct SearchCommand: Identifiable, Equatable {
         case .window(let window): return window.app + " · " + tr("Window")
         case .shortcut: return tr("Shortcut")
         case .bookmark(let bookmark): return bookmark.browser + " · " + tr("Bookmark")
+        case .page: return "Thermo"
         default: return tr("Command")
         }
     }
@@ -113,6 +115,19 @@ struct SearchCommand: Identifiable, Equatable {
         return (Array((exact + begun).prefix(limit)), !exact.isEmpty)
     }
 
+    static func pages(_ query: String, in pages: [FeaturePageItem], limit: Int = 3) -> [SearchCommand] {
+        var exact: [SearchCommand] = [], begun: [SearchCommand] = []
+        for page in pages {
+            let command = SearchCommand(id: "page:" + page.id, title: page.title, symbol: page.symbol, action: .page(page.id), words: page.words)
+            switch command.fit(query) {
+            case .exact?: exact.append(command)
+            case .prefix?: begun.append(command)
+            case nil: break
+            }
+        }
+        return Array((exact + begun).prefix(limit))
+    }
+
     // MARK: Doing it
 
     enum Failure: LocalizedError {
@@ -133,6 +148,7 @@ struct SearchCommand: Identifiable, Equatable {
         case .window(let window): try window.bringForward()
         case .shortcut(let shortcut): try shortcut.run()
         case .bookmark(let bookmark): try bookmark.open()
+        case .page: throw Failure.unavailable // Thermo's own pages are opened by the model.
         case .settings(let pane):
             guard let url = URL(string: "x-apple.systempreferences:" + pane), NSWorkspace.shared.open(url) else { throw Failure.unavailable }
         case .screenSaver:

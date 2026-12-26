@@ -28,6 +28,19 @@ import XCTest
         XCTAssertTrue(FeatureCatalogSearch.matches(performance, terms: [], builtin: true))
     }
 
+    func testOnlyPagesOfSwitchedOnFeaturesAreOfferedToSearch() {
+        withService { service, center, defaults, starts in
+            defaults.set(true, forKey: ModuleCenter.key(BuiltinModuleManifests.disk.id))
+            defaults.set(false, forKey: ModuleCenter.key(BuiltinModuleManifests.displays.id))
+            let pages = service.pages(), ids = Set(pages.map(\.id))
+            XCTAssertTrue(ids.contains(BuiltinModuleManifests.disk.id + ":overview"))
+            XCTAssertTrue(pages.first { $0.id == BuiltinModuleManifests.disk.id + ":overview" }?.words.contains("系统数据") == true)
+            XCTAssertFalse(ids.contains { $0.contains(BuiltinModuleManifests.displays.id) || $0.contains(BuiltinModuleManifests.search.id) || $0.contains(BuiltinModuleManifests.capture.id) })
+            XCTAssertFalse(service.open(page: BuiltinModuleManifests.displays.id + ":home"))
+            XCTAssertEqual(starts(), 0)
+        }
+    }
+
     func testFeatureCenterCanOpenTheMatchedChildPageWithoutAnExtraNavigationStep() {
         let language = L10n.override
         L10n.override = .simplifiedChinese

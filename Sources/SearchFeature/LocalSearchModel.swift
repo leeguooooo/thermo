@@ -45,6 +45,7 @@ import UniformTypeIdentifiers
     private var windowRequest: UUID?
     private var shortcuts: [AppleShortcut] = []
     private var bookmarks: [BrowserBookmark] = []
+    private var featurePages: [FeaturePageItem] = []
     var listBookmarks: @Sendable () -> [BrowserBookmark] = { BrowserBookmark.list() }
     var listShortcuts: @Sendable () -> [AppleShortcut] = { AppleShortcut.list() }
     var listWindows: @Sendable ([(pid: pid_t, name: String, path: String?)]) -> [OpenWindow] = { OpenWindow.list(of: $0) }
@@ -234,7 +235,8 @@ import UniformTypeIdentifiers
         let found = SearchCommand.matches(query), windows = OpenWindow.matches(query, in: openWindows).map(SearchCommand.window) + AppleShortcut.matches(query, in: shortcuts)
             + BrowserBookmark.matches(query, in: bookmarks).map(SearchCommand.bookmark)
         commandsFirst = found.exact
-        commands = found.exact ? found.commands + windows : windows + found.commands
+        // Thermo's own pages come last: "Chrome" means the browser before it means the tab organizer.
+        commands = (found.exact ? found.commands + windows : windows + found.commands) + SearchCommand.pages(query, in: featurePages)
     }
     /// Asked for each time the panel opens, dropped when it closes.
     func refreshWindows() {
@@ -244,6 +246,7 @@ import UniformTypeIdentifiers
             .map { (pid: $0.processIdentifier, name: $0.localizedName ?? "", path: $0.bundleURL?.path) }
         let list = listWindows, listShortcuts = listShortcuts, listBookmarks = listBookmarks, request = UUID()
         windowRequest = request
+        featurePages = discovery.pages(); updateCommands()
         Task { [weak self] in
             let found = await Task.detached(priority: .userInitiated) { listShortcuts() }.value
             guard let self, self.enabled, self.windowRequest == request else { return }
@@ -260,11 +263,15 @@ import UniformTypeIdentifiers
             self.openWindows = found; self.updateCommands()
         }
     }
-    func forgetWindows() { windowRequest = nil; openWindows = []; shortcuts = []; bookmarks = [] }
+    func forgetWindows() { windowRequest = nil; openWindows = []; shortcuts = []; bookmarks = []; featurePages = [] }
     func run(_ command: SearchCommand) {
         guard enabled, commands.contains(command) else { return }
         let epoch = lifecycle, perform = performCommand, action = command.action
         panel?.hide(restoreFocus: false)
+        if case .page(let id) = action {
+            if !discovery.open(page: id) { error = tr("This feature is no longer available."); panel?.show() }
+            return
+        }
         Task { [weak self] in
             do { try await Task.detached(priority: .userInitiated) { try perform(action) }.value }
             catch {

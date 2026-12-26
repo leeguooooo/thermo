@@ -12,12 +12,28 @@ package struct FeatureDiscoveryItem:Identifiable,Equatable,Sendable {
         self.id=id;self.name=name;self.summary=summary;self.symbol=symbol;self.storage=storage;self.permissions=permissions
     }
 }
+/// A page or panel of a feature that is switched on.
+package struct FeaturePageItem:Identifiable,Equatable,Sendable {
+    package let id:String
+    package let title:String
+    package let symbol:String
+    /// Other names people type for it.
+    package let words:[String]
+    package init(id:String,title:String,symbol:String,words:[String]) {self.id=id;self.title=title;self.symbol=symbol;self.words=words}
+}
 @MainActor package protocol FeatureDiscoveryAccess:AnyObject {
+    func pages()->[FeaturePageItem]
+    /// False when the page is no longer available.
+    func open(page id:String)->Bool
     func matches(_ query:String)->[FeatureDiscoveryItem]
     func enable(_ reviewed:FeatureDiscoveryItem)throws
     var recommendationsEnabled:Bool {get set}
     /// A suggestion is claimed once, even across reports and application launches.
     func claimRecommendation(_ id:String)->FeatureDiscoveryItem?
+}
+package extension FeatureDiscoveryAccess {
+    func pages()->[FeaturePageItem]{[]}
+    func open(page id:String)->Bool{false}
 }
 @MainActor package final class UnavailableFeatureDiscovery:FeatureDiscoveryAccess {
     package init(){}

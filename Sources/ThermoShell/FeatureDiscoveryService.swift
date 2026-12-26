@@ -27,6 +27,17 @@ import ThermoL10n
             return item(status.manifest,builtin:status.builtin)
         }
     }
+    func pages()->[FeaturePageItem] {
+        WorkspaceDestination.catalog(center).filter {!$0.isDisabledFeature && $0.moduleID != BuiltinModuleManifests.search.id}.compactMap { place in
+            // A feature without a page of its own only leads to its switch; that is no result.
+            if case .manage = place.target {return nil}
+            return .init(id:place.id,title:place.title,symbol:place.symbol,words:place.everyday)
+        }
+    }
+    func open(page id:String)->Bool {
+        guard let place=WorkspaceDestination.catalog(center).first(where:{$0.id==id && !$0.isDisabledFeature}) else{return false}
+        return MainWindow.visit(place)
+    }
     private func item(_ original:ModuleManifest,builtin:Bool)->FeatureDiscoveryItem {
         let manifest=original.localized(L10n.current.rawValue)
         var permissions=original.capabilities.map { capability in
