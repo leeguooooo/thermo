@@ -49,16 +49,22 @@ public struct CaptureAnnotationOptions:Codable,Sendable,Equatable {
 }
 
 extension CaptureDocument {
+    /// One context for every blur: building it costs more than a small blur itself.
+    private static let effectContext=CIContext(options:[.cacheIntermediates:false])
     static func effect(_ item:CaptureAnnotation,in ctx:CGContext,base:CGImage?) throws {
         guard let a=item.points.first,let b=item.points.last else { return }
         let raw=CGRect(x:min(a.x,b.x),y:min(a.y,b.y),width:abs(a.x-b.x),height:abs(a.y-b.y))
         let transform=ctx.ctm
         guard abs(transform.determinant) > 0.000001 else { throw CaptureFailure.invalidImage }
-        let bitmap=ctx.makeImage()
-        guard let snapshot=bitmap else { throw CaptureFailure.invalidImage }
-        let bounds=CGRect(x:0,y:0,width:snapshot.width,height:snapshot.height)
+        guard ctx.width > 0,ctx.height > 0 else { throw CaptureFailure.invalidImage }
+        let bounds=CGRect(x:0,y:0,width:ctx.width,height:ctx.height)
         let rect=raw.applying(transform).standardized.intersection(bounds).integral
         let scale=max(abs(transform.a),abs(transform.d))
+        // Only for the effects that read the picture: drawing after a snapshot copies the whole bitmap.
+        func snapshot() throws -> CGImage {
+            guard let image=ctx.makeImage() else { throw CaptureFailure.invalidImage }
+            return image
+        }
         ctx.saveGState();defer { ctx.restoreGState() }
         switch item.tool {
         case .eraser,.eraserRect:
@@ -74,22 +80,34 @@ extension CaptureDocument {
             ctx.concatenate(transform.inverted());ctx.clear(bounds);ctx.draw(base,in:bounds)
         case .mosaic:
             guard rect.width > 0,rect.height > 0 else { return }
-            guard let target=CGContext(data:nil,width:snapshot.width,height:snapshot.height,bitsPerComponent:8,bytesPerRow:snapshot.width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),let bytes=target.data?.assumingMemoryBound(to:UInt8.self) else { throw CaptureFailure.invalidImage }
-            target.draw(snapshot,in:bounds)
+            // Work on the covered pixels only; the rest of a long capture is untouched.
+            let width=Int(rect.width),height=Int(rect.height)
+            let covered=CGRect(x:rect.minX,y:bounds.height-rect.maxY,width:rect.width,height:rect.height)
+            guard let source=try snapshot().cropping(to:covered),
+                  let target=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
+                  let bytes=target.data?.assumingMemoryBound(to:UInt8.self) else { throw CaptureFailure.invalidImage }
+            target.draw(source,in:CGRect(x:0,y:0,width:width,height:height))
             let block=max(1,Int((item.options.strength*scale).rounded()))
-            for y in stride(from:Int(rect.minY),to:Int(rect.maxY),by:block) { for x in stride(from:Int(rect.minX),to:Int(rect.maxX),by:block) {
-                let right=min(x+block,Int(rect.maxX)),top=min(y+block,Int(rect.maxY));var sum=[Int](repeating:0,count:4)
-                for py in y..<top { for px in x..<right { let offset=((snapshot.height-1-py)*snapshot.width+px)*4;for channel in 0..<4 { sum[channel] += Int(bytes[offset+channel]) } } }
-                let count=(right-x)*(top-y)
-                for py in y..<top { for px in x..<right { let offset=((snapshot.height-1-py)*snapshot.width+px)*4;for channel in 0..<4 { bytes[offset+channel]=UInt8(sum[channel]/count) } } }
+            for y in stride(from:0,to:height,by:block) { for x in stride(from:0,to:width,by:block) {
+                let right=min(x+block,width),top=min(y+block,height),count=(right-x)*(top-y)
+                var red=0,green=0,blue=0,alpha=0
+                for row in y..<top {
+                    var pixel=bytes+((height-1-row)*width+x)*4
+                    for _ in x..<right { red += Int(pixel[0]);green += Int(pixel[1]);blue += Int(pixel[2]);alpha += Int(pixel[3]);pixel += 4 }
+                }
+                let mean=(UInt8(red/count),UInt8(green/count),UInt8(blue/count),UInt8(alpha/count))
+                for row in y..<top {
+                    var pixel=bytes+((height-1-row)*width+x)*4
+                    for _ in x..<right { pixel[0]=mean.0;pixel[1]=mean.1;pixel[2]=mean.2;pixel[3]=mean.3;pixel += 4 }
+                }
             } }
             guard let output=target.makeImage() else { throw CaptureFailure.invalidImage }
-            ctx.clip(to:raw);ctx.concatenate(transform.inverted());ctx.clear(bounds);ctx.draw(output,in:bounds)
+            ctx.clip(to:raw);ctx.concatenate(transform.inverted());ctx.clear(rect);ctx.draw(output,in:rect)
         case .blur:
             guard rect.width > 0,rect.height > 0 else { return }
-            let input=CIImage(cgImage:snapshot),blurred=input.clampedToExtent().applyingFilter("CIGaussianBlur",parameters:[kCIInputRadiusKey:item.options.strength*scale]).cropped(to:bounds)
-            guard let output=CIContext(options:[.cacheIntermediates:false]).createCGImage(blurred,from:bounds) else { throw CaptureFailure.invalidImage }
-            ctx.clip(to:raw);ctx.concatenate(transform.inverted());ctx.clear(bounds);ctx.draw(output,in:bounds)
+            let input=CIImage(cgImage:try snapshot()),blurred=input.clampedToExtent().applyingFilter("CIGaussianBlur",parameters:[kCIInputRadiusKey:item.options.strength*scale]).cropped(to:bounds)
+            guard let output=effectContext.createCGImage(blurred,from:rect) else { throw CaptureFailure.invalidImage }
+            ctx.clip(to:raw);ctx.concatenate(transform.inverted());ctx.clear(rect);ctx.draw(output,in:rect)
         case .spotlight:
             let canvas=bounds.applying(transform.inverted())
             ctx.beginPath();ctx.addRect(canvas)
@@ -99,7 +117,7 @@ extension CaptureDocument {
             guard rect.width > 1,rect.height > 1 else { return }
             let sample=CGRect(x:rect.midX-rect.width/item.options.zoom/2,y:rect.midY-rect.height/item.options.zoom/2,width:rect.width/item.options.zoom,height:rect.height/item.options.zoom).intersection(bounds)
             let top=CGRect(x:sample.minX,y:bounds.height-sample.maxY,width:sample.width,height:sample.height)
-            guard let image=snapshot.cropping(to:top) else { throw CaptureFailure.invalidImage }
+            guard let image=try snapshot().cropping(to:top) else { throw CaptureFailure.invalidImage }
             if item.options.ellipse { ctx.addEllipse(in:raw);ctx.clip() } else { ctx.clip(to:raw) }
             ctx.concatenate(transform.inverted());ctx.clear(rect);ctx.interpolationQuality = .high;ctx.draw(image,in:rect)
             ctx.setStrokeColor(item.color.cgColor);ctx.setLineWidth(max(1,item.width*scale))
