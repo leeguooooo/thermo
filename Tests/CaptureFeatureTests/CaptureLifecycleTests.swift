@@ -103,4 +103,16 @@ import XCTest
         XCTAssertEqual(checks,0);continuation?.resume(returning:"late")
         let result=await chain.value;XCTAssertFalse(result);XCTAssertFalse(workspace.captureBusy)
     }
+    /// Scrolling capture and recording used to fall back to the live overlay and fail after a region was drawn.
+    @available(macOS 14,*)
+    func testRegionCapturesReportMissingPermissionBeforeSelecting() throws {
+        let root=try root();var reported:[String]=[]
+        let workspace=CaptureWorkspace(pinSession:.init(store:.init(root:root)),screenCaptureAccess:{false})
+        workspace.presentIssue={reported.append($0)}
+        defer {workspace.shutdown();try? FileManager.default.removeItem(at:root)}
+        workspace.captureScrolling();workspace.recordScreen()
+        XCTAssertEqual(reported,Array(repeating:tr(CaptureFailure.captureFailed.localizedDescription),count:2))
+        XCTAssertFalse(NSApplication.shared.windows.contains { $0.title.hasPrefix(tr("Select capture display")) && $0.isVisible })
+        XCTAssertFalse(workspace.captureBusy)
+    }
 }

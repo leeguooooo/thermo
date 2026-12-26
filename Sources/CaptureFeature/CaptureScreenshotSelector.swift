@@ -11,7 +11,7 @@ import ThermoL10n
 /// and finished with one explicit output: copy, pin to the desktop or save.
 @available(macOS 14, *)
 @MainActor final class CaptureScreenshotSelector {
-    enum Outcome { case cancelled, captured(CGImage, after: [CaptureAfterStep], text: String?), region(CaptureRegionSelector.Region) }
+    enum Outcome { case cancelled, captured(CGImage, scale: CGFloat, after: [CaptureAfterStep], text: String?), region(CaptureRegionSelector.Region) }
     /// `.screenshot` crops the frozen frame; `confirm` is what Enter and the primary button run
     /// (nil: copy the image). `.region` only reports where (long screenshots, recording).
     enum Purpose { case screenshot(confirm: [CaptureAfterStep]?), region(confirmTitle: String) }
@@ -19,7 +19,7 @@ import ThermoL10n
     let purpose: Purpose
     /// Saves the marked selection while the selector is hidden; anything but success brings the
     /// same selection and marks back.
-    var saveImage: ((CGImage) -> SaveResult)?
+    var saveImage: ((CGImage, CGFloat) -> SaveResult)?
     private let work:FeatureTasks
     private let captureDisplays: @MainActor () async throws -> [Frozen]
     init(purpose: Purpose = .screenshot(confirm: nil),
@@ -65,14 +65,14 @@ import ThermoL10n
     }
 
     /// The panels sit above the save panel's level, so they step aside while it is open.
-    private func save(_ image: CGImage, from panel: NSWindow?) {
+    private func save(_ image: CGImage, scale: CGFloat, from panel: NSWindow?) {
         guard let saveImage else { NSSound.beep(); return }
         for panel in panels { panel.orderOut(nil) }
-        let result = saveImage(image)
+        let result = saveImage(image, scale)
         // A display change may have cancelled the capture while the save panel was open.
         guard completion != nil else { return }
         switch result {
-        case .saved(let copy): finish(.success(.captured(image, after: CaptureSelectionOutput.saved(copyAfterSave: copy).steps, text: nil)))
+        case .saved(let copy): finish(.success(.captured(image, scale: scale, after: CaptureSelectionOutput.saved(copyAfterSave: copy).steps, text: nil)))
         case .cancelled: reveal(panel)
         case .failed(let error):
             let alert = NSAlert(); alert.alertStyle = .warning
@@ -104,10 +104,13 @@ import ThermoL10n
                   let rect = CGRect(dictionaryRepresentation: dict), rect.width >= 40, rect.height >= 40 else { return nil }
             return rect
         }
-        var result: [Frozen] = []
-        for screen in NSScreen.screens {
+        let targets = NSScreen.screens.compactMap { screen -> (NSScreen, CGDirectDisplayID, SCDisplay)? in
             guard let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value,
-                  let display = content.displays.first(where: { $0.displayID == id }) else { continue }
+                  let display = content.displays.first(where: { $0.displayID == id }) else { return nil }
+            return (screen, id, display)
+        }
+        // Together, so every display shows the same moment and a second screen adds no delay.
+        let result = try await concurrently(targets) { screen, id, display in
             let config = SCStreamConfiguration()
             config.width = Int(CGFloat(display.width) * screen.backingScaleFactor)
             config.height = Int(CGFloat(display.height) * screen.backingScaleFactor)
@@ -115,10 +118,30 @@ import ThermoL10n
             let filter = SCContentFilter(display: display, excludingWindows: [])
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
             let origin = CGDisplayBounds(id).origin
-            result.append(Frozen(screen: screen, displayID: id, image: image, windows: windowBounds.map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }))
+            return Frozen(screen: screen, displayID: id, image: image, windows: windowBounds.map { $0.offsetBy(dx: -origin.x, dy: -origin.y) })
         }
         guard !result.isEmpty else { throw CaptureFailure.captureFailed }
         return result
+    }
+
+    /// Results keep the order of `items`; when several fail, the first item's error is thrown.
+    static func concurrently<Item, Value>(_ items: [Item], _ body: @escaping @MainActor (Item) async throws -> Value) async throws -> [Value] {
+        try await withThrowingTaskGroup(of: (Int, Result<Value, Error>).self) { group in
+            for (index, item) in items.enumerated() {
+                group.addTask { @MainActor in
+                    do { return (index, .success(try await body(item))) } catch { return (index, .failure(error)) }
+                }
+            }
+            var results = [Result<Value, Error>?](repeating: nil, count: items.count)
+            for try await (index, result) in group { results[index] = result }
+            return try results.compactMap { try $0?.get() }
+        }
+    }
+
+    /// The pointer entering a display moves the keyboard there only while no other display holds a
+    /// selection, a text field or recognised text; those keep their keys until clicked away.
+    static func takesKeyboard(entering index: Int, holding: [Bool]) -> Bool {
+        !holding.enumerated().contains { $0.offset != index && $0.element }
     }
 
     /// Pins float above normal windows (non-zero layer) but are still windows a user would pick.
@@ -136,7 +159,11 @@ import ThermoL10n
             panel.title = tr("Select a screenshot region")
             let view = SelectorView(frame: NSRect(origin: .zero, size: item.screen.frame.size), frozen:item,purpose:purpose,work:work)
             view.onFinish = { [weak self] outcome in self?.finish(.success(outcome)) }
-            view.onSave = { [weak self, weak panel] image in self?.save(image, from: panel) }
+            view.onSave = { [weak self, weak panel] image, scale in self?.save(image, scale: scale, from: panel) }
+            view.mayTakeKeyboard = { [weak self, weak view] in
+                guard let self, let index = self.views.firstIndex(where: { $0 === view }) else { return false }
+                return Self.takesKeyboard(entering: index, holding: self.views.map(\.holdsKeyboard))
+            }
             view.onBeginSelection = { [weak self, weak view] in
                 for other in self?.views ?? [] where other !== view { other.clearSelection() }
             }
@@ -267,14 +294,16 @@ private final class RecognitionCard: NSView {
 }
 
 @available(macOS 14, *)
-private final class SelectorView: NSView, NSTextFieldDelegate {
+final class SelectorView: NSView, NSTextFieldDelegate {
     private typealias G = CaptureSelectionGeometry
     private enum Drag { case none, drawing(start: CGPoint), moving(grab: CGPoint, original: CGRect), resizing(CaptureSelectionHandle, original: CGRect) }
 
     let frozen: CaptureScreenshotSelector.Frozen
     let purpose: CaptureScreenshotSelector.Purpose
     var onFinish: ((CaptureScreenshotSelector.Outcome) -> Void)?
-    var onSave: ((CGImage) -> Void)?
+    var onSave: ((CGImage, CGFloat) -> Void)?
+    var mayTakeKeyboard: (() -> Bool)?
+    var holdsKeyboard: Bool { selection != nil || textEntry != nil || recognition != nil }
     var onBeginSelection: (() -> Void)?
 
     private let scale: CGFloat
@@ -399,9 +428,29 @@ private final class SelectorView: NSView, NSTextFieldDelegate {
     }
 
     private func updateHover(_ point: CGPoint) {
-        pointer = point
-        if selection == nil { hovered = G.window(at: point, in: frozen.windows, bounds: bounds) ?? bounds }
-        needsDisplay = true
+        repaintingChanges {
+            pointer = point
+            if selection == nil { hovered = G.window(at: point, in: frozen.windows, bounds: bounds) ?? bounds }
+        }
+    }
+
+    /// Invalidates only where the highlight or magnifier was and now is; most mouse moves change
+    /// neither the dimming nor the frozen frame.
+    private func repaintingChanges(_ change: () -> Void) {
+        let highlight = highlightArea, magnifier = magnifierArea
+        change()
+        for rect in G.damage(highlight: (highlight, highlightArea), magnifier: (magnifier, magnifierArea)) { setNeedsDisplay(rect) }
+    }
+    /// The highlight with its border, handles (8 points across) and size label.
+    var highlightArea: CGRect? {
+        target.map { rect in
+            let area = rect.insetBy(dx: -6, dy: -6)
+            return sizeLabel(for: rect).map { area.union($0.box.insetBy(dx: -1, dy: -1)) } ?? area
+        }
+    }
+    var magnifierArea: CGRect? {
+        guard let pointer, showsMagnifier else { return nil }
+        return magnifierFrame(at: pointer).insetBy(dx: -3, dy: -3)
     }
 
     private var target: CGRect? { selection ?? hovered }
@@ -441,18 +490,21 @@ private final class SelectorView: NSView, NSTextFieldDelegate {
 
     override func mouseEntered(with event: NSEvent) {
         guard recognition == nil, textEntry == nil else { return }
-        window?.makeKeyAndOrderFront(nil); window?.makeFirstResponder(self)
+        if mayTakeKeyboard?() ?? true { window?.makeKeyAndOrderFront(nil); window?.makeFirstResponder(self) }
         updateHover(convert(event.locationInWindow, from: nil))
     }
-    override func mouseExited(with event: NSEvent) { pointer = nil; if selection == nil { hovered = nil }; needsDisplay = true }
+    override func mouseExited(with event: NSEvent) { repaintingChanges { pointer = nil; if selection == nil { hovered = nil } } }
     override func mouseMoved(with event: NSEvent) { updateHover(convert(event.locationInWindow, from: nil)); updateCursor() }
     override func cursorUpdate(with event: NSEvent) { updateCursor() }
 
     override func mouseDown(with event: NSEvent) {
         guard recognition == nil else { return }
         let point = convert(event.locationInWindow, from: nil)
+        // Entering this display may have left the keyboard with another one; a click claims it.
+        if window?.isKeyWindow == false || window?.firstResponder === window { window?.makeKeyAndOrderFront(nil); window?.makeFirstResponder(self) }
         endTextEntry(commit: true)
-        pointer = point; mouseDownPoint = point
+        repaintingChanges { pointer = point }
+        mouseDownPoint = point
         if let tool, let selection {
             // With a tool picked, clicks and drags inside the selection mark it; the selection stays put.
             guard selection.contains(point) else { return }
@@ -474,27 +526,29 @@ private final class SelectorView: NSView, NSTextFieldDelegate {
     override func mouseDragged(with event: NSEvent) {
         guard recognition == nil else { return }
         let point = convert(event.locationInWindow, from: nil)
-        pointer = point
         if var mark = draft, let selection {
+            pointer = point
             let clamped = CGPoint(x: min(max(point.x, selection.minX), selection.maxX), y: min(max(point.y, selection.minY), selection.maxY))
             mark.points = [mark.points[0], clamped]
-            draft = mark; needsDisplay = true; return
+            draft = mark; setNeedsDisplay(selection); return   // marks are clipped to the selection
         }
-        switch drag {
-        case .drawing(let start):
-            if !drawing {
-                guard hypot(point.x - start.x, point.y - start.y) >= G.clickSlop else { return }
-                drawing = true; onBeginSelection?()
+        repaintingChanges {
+            pointer = point
+            switch drag {
+            case .drawing(let start):
+                if !drawing {
+                    guard hypot(point.x - start.x, point.y - start.y) >= G.clickSlop else { return }
+                    drawing = true; onBeginSelection?()
+                }
+                selection = G.rect(from: start, to: point, in: bounds); hovered = nil
+            case .moving(let grab, let original):
+                selection = G.move(original, by: point.x - grab.x, point.y - grab.y, in: bounds)
+            case .resizing(let handle, let original):
+                selection = G.resize(original, handle: handle, to: point, in: bounds)
+            case .none: break
             }
-            selection = G.rect(from: start, to: point, in: bounds); hovered = nil
-        case .moving(let grab, let original):
-            selection = G.move(original, by: point.x - grab.x, point.y - grab.y, in: bounds)
-        case .resizing(let handle, let original):
-            selection = G.resize(original, handle: handle, to: point, in: bounds)
-        case .none: break
+            toolbar.isHidden = true
         }
-        toolbar.isHidden = true
-        needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -603,13 +657,13 @@ private final class SelectorView: NSView, NSTextFieldDelegate {
     @objc private func saveSelection() {
         endTextEntry(commit: true)
         guard let image = renderedSelection() else { NSSound.beep(); return }
-        onSave?(image)
+        onSave?(image, scale)
     }
 
     private func output(_ choice: CaptureSelectionOutput) {
         endTextEntry(commit: true)
         guard let image = renderedSelection() else { NSSound.beep(); return }
-        onFinish?(.captured(image, after: choice.steps, text: nil))
+        onFinish?(.captured(image, scale: scale, after: choice.steps, text: nil))
     }
 
     private func pixels(of rect: CGRect) -> CGRect? {
@@ -631,7 +685,7 @@ private final class SelectorView: NSView, NSTextFieldDelegate {
         let card = RecognitionCard()
         card.onBack = { [weak self] in self?.closeRecognition() }
         card.onRetry = { [weak self] in self?.recognize(image) }
-        card.onCopy = { [weak self] text in self?.onFinish?(.captured(image, after: CaptureSelectionOutput.copyText.steps, text: text)) }
+        card.onCopy = { [weak self, scale] text in self?.onFinish?(.captured(image, scale: scale, after: CaptureSelectionOutput.copyText.steps, text: text)) }
         recognition = card; toolbar.isHidden = true
         addSubview(card)
         recognize(image)
@@ -734,28 +788,35 @@ private final class SelectorView: NSView, NSTextFieldDelegate {
         }
     }
 
-    private func drawSizeLabel(for rect: CGRect) {
-        guard let crop = pixels(of: rect) else { return }
+    private func sizeLabel(for rect: CGRect) -> (text: NSString, box: CGRect, attributes: [NSAttributedString.Key: Any])? {
+        guard let crop = pixels(of: rect) else { return nil }
         let text = "\(Int(crop.width)) × \(Int(crop.height))" as NSString
         let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.white]
         let textSize = text.size(withAttributes: attributes)
         var box = CGRect(x: rect.minX, y: rect.minY - textSize.height - 10, width: textSize.width + 12, height: textSize.height + 6)
         if box.minY < bounds.minY + 2 { box.origin.y = rect.minY + 4; box.origin.x = rect.minX + 4 }
         box.origin.x = min(box.minX, bounds.maxX - box.width - 2)
-        NSColor.black.withAlphaComponent(0.75).setFill(); NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4).fill()
-        text.draw(at: CGPoint(x: box.minX + 6, y: box.minY + 3), withAttributes: attributes)
+        return (text, box, attributes)
+    }
+    private func drawSizeLabel(for rect: CGRect) {
+        guard let label = sizeLabel(for: rect) else { return }
+        NSColor.black.withAlphaComponent(0.75).setFill(); NSBezierPath(roundedRect: label.box, xRadius: 4, yRadius: 4).fill()
+        label.text.draw(at: CGPoint(x: label.box.minX + 6, y: label.box.minY + 3), withAttributes: label.attributes)
+    }
+
+    private static let magnifierCells = 15
+    private static let magnifierCell: CGFloat = 8
+    private func magnifierFrame(at point: CGPoint) -> CGRect {
+        G.magnifierFrame(at: point, side: CGFloat(Self.magnifierCells) * Self.magnifierCell, infoHeight: 36, bounds: bounds)
     }
 
     /// 15×15 image pixels around the pointer, enlarged without smoothing, with coordinates and colour.
     private func drawMagnifier(at point: CGPoint, in context: CGContext) {
-        let cells = 15, cell: CGFloat = 8
+        let cells = Self.magnifierCells, cell = Self.magnifierCell
         let side = CGFloat(cells) * cell
         let center = CGPoint(x: (point.x * scale).rounded(.down), y: (point.y * scale).rounded(.down))
         let source = CGRect(x: center.x - CGFloat(cells / 2), y: center.y - CGFloat(cells / 2), width: CGFloat(cells), height: CGFloat(cells))
-        let infoHeight: CGFloat = 36
-        var frame = CGRect(x: point.x + 20, y: point.y + 20, width: side, height: side + infoHeight)
-        if frame.maxX > bounds.maxX - 4 { frame.origin.x = point.x - 20 - side }
-        if frame.maxY > bounds.maxY - 4 { frame.origin.y = point.y - 20 - frame.height }
+        let frame = magnifierFrame(at: point)
         let lens = CGRect(x: frame.minX, y: frame.minY, width: side, height: side)
 
         NSColor.black.withAlphaComponent(0.8).setFill(); NSBezierPath(roundedRect: frame.insetBy(dx: -2, dy: -2), xRadius: 6, yRadius: 6).fill()

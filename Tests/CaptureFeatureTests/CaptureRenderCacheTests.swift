@@ -102,4 +102,25 @@ import XCTest
         XCTAssertEqual(outside.redComponent,1,accuracy:0.001);XCTAssertEqual(outside.greenComponent,0,accuracy:0.001);XCTAssertEqual(outside.blueComponent,1,accuracy:0.001)
         XCTAssertNotEqual(rep.colorAt(x:250,y:250)?.usingColorSpace(.deviceRGB),outside)
     }
+    func testDrawingToolsReuseTheCompositeWhileEffectsRenderAgain() throws {
+        let model=try model(),cache=CaptureRenderCache();var renders=0
+        let canvas=CaptureCanvas.Canvas(model:model,cache:cache,render:{doc,draft,replacements in renders+=1;return try doc.rendered(adding:draft,replacements:replacements)})
+        canvas.frame=CGRect(x:0,y:0,width:512,height:384)
+        let plain=try draw(canvas);XCTAssertEqual(renders,1)
+        for x in stride(from:200,to:900,by:100) {
+            canvas.draft=CaptureAnnotation(tool:.rectangle,points:[CGPoint(x:100,y:100),CGPoint(x:x,y:600)],width:12)
+            XCTAssertFalse(try draw(canvas).elementsEqual(plain))
+        }
+        XCTAssertEqual(renders,1)
+        canvas.draft=CaptureAnnotation(tool:.mosaic,points:[CGPoint(x:100,y:100),CGPoint(x:600,y:600)]);_=try draw(canvas);XCTAssertEqual(renders,2)
+    }
+    func testOneCompositeAboveTheBudgetIsKeptUntilItsCanvasIsHidden() throws {
+        let image=try model().document.rendered(),cost=image.bytesPerRow*image.height,source=NSObject(),a=UUID(),b=UUID()
+        let cache=CaptureRenderCache(byteLimit:cost-1,keepsOversized:true);var renders=0
+        func get(_ owner:UUID,_ revision:Int=0) {_=cache.image(owner:owner,source:ObjectIdentifier(source),revision:revision){renders+=1;return image}}
+        get(a);get(a);XCTAssertEqual(renders,1);XCTAssertEqual(cache.cachedBytes,cost)
+        get(a,1);XCTAssertEqual(renders,2)
+        get(b);XCTAssertEqual(cache.count,1,"only one image above the budget");get(a,1);XCTAssertEqual(renders,4)
+        cache.remove(owner:a);XCTAssertEqual(cache.cachedBytes,0)
+    }
 }

@@ -61,5 +61,13 @@ final class CapturePinClipboardTests:XCTestCase {
         XCTAssertEqual(try session.store.snapshot(for:session.library.pins[0]).content,.text(.init(plain:"Saved")))
         model.revertUnsavedPinText();try session.flush();session.closeAll()
     }
-
+    @MainActor func testCopiedRetinaImageKeepsItsPixelsWhenPinnedFromTheClipboard() throws {
+        _=NSApplication.shared
+        let board=NSPasteboard.withUniqueName();defer{board.releaseGlobally()}
+        let ctx=try XCTUnwrap(CGContext(data:nil,width:200,height:120,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+        let model=CaptureEditorModel(image:try XCTUnwrap(ctx.makeImage()));model.document=CaptureDocument(image:model.document.image,captureScale:2);model.copyPasteboard=board;model.copy()
+        XCTAssertEqual(NSImage(pasteboard:board)?.size,CGSize(width:100,height:60))
+        guard case .image(let image)=try CapturePinClipboard.read(board) else {return XCTFail("Expected an image")}
+        XCTAssertEqual(image.width,200);XCTAssertEqual(image.height,120)
+    }
 }

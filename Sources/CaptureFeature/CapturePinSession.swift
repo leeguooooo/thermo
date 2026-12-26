@@ -13,6 +13,11 @@ import ThermoL10n
     private(set) var windows:[UUID:CaptureEditor]=[:]
     let store:CapturePinLibraryStore
     private var dirty:Set<UUID>=[]
+    /// The base image of each open pin as its saved snapshot has it. Annotation edits leave it alone,
+    /// so the next snapshot can reuse the file.
+    private var savedImages:[UUID:CGImage]=[:]
+    /// PNG data prepared off the main actor for exactly this image.
+    private var encodedImages:[UUID:(image:CGImage,data:Data)]=[:]
     private var saving:Task<Void,Never>?
     private var removing:Set<UUID>=[]
     private var loadFailed=false
@@ -38,7 +43,7 @@ import ThermoL10n
             editor.window?.delegate=nil
             editor.close()
         }
-        windows.removeAll()
+        windows.removeAll();savedImages.removeAll();encodedImages.removeAll()
     }
     private func checkLoaded() throws { if loadFailed { throw CapturePinFailure.invalidLibrary } }
     func retryLoad() {guard enabled() else{return};
@@ -48,7 +53,7 @@ import ThermoL10n
             let pins=saved.pins.filter { $0.groupID == saved.currentGroupID && $0.closedAt == nil }
             let documents=try pins.map { ($0,try store.snapshot(for:$0)) }
             for editor in Array(windows.values) { editor.close() }
-            windows.removeAll();dirty.removeAll();library=saved;loadFailed=false;issue=nil
+            windows.removeAll();dirty.removeAll();savedImages.removeAll();encodedImages.removeAll();library=saved;loadFailed=false;issue=nil
             for (pin,document) in documents { makeEditor(pin,document:document.document,content:document.content) };displayCurrent()
         } catch { loadFailed=true;issue=captureFailureMessage(error) }
     }
@@ -56,7 +61,12 @@ import ThermoL10n
         try requireCurrent();try persist(next,documents:documents,contents:contents)
     }
     private func persist(_ next:CapturePinLibrary,documents:[UUID:CaptureDocument]=[:],contents:[UUID:CapturePinContent]=[:])throws{
-        try checkLoaded();let saved=try store.save(next,documents:documents,contents:contents);library=saved;onCountChange?(count)
+        try checkLoaded()
+        let unchanged=Set(documents.filter { savedImages[$0.key] === $0.value.image }.keys)
+        let encoded=encodedImages.filter { documents[$0.key]?.image === $0.value.image }.mapValues(\.data)
+        let saved=try store.save(next,documents:documents,contents:contents,unchangedImages:unchanged,encodedImages:encoded)
+        for (id,document) in documents { savedImages[id]=document.image;encodedImages[id]=nil }
+        library=saved;onCountChange?(count)
     }
     func flush() throws {
         saving?.cancel();saving=nil
@@ -83,25 +93,34 @@ import ThermoL10n
         do { try flush() }
         catch CapturePinFailure.invalidLibrary where dirty.isEmpty { issue=captureFailureMessage(CapturePinFailure.invalidLibrary) }
     }
+    /// Only prepares data; the commit stays in `flush`, which encodes by itself when quitting cannot wait.
+    private func encodeChangedImages() async {
+        for id in dirty {
+            guard !Task.isCancelled else { return }
+            guard let image=windows[id]?.model.document.image,savedImages[id] !== image,encodedImages[id]?.image !== image else { continue }
+            let data=await Task.detached(priority:.userInitiated) { CapturePinLibraryStore.encodedImage(image) }.value
+            if let data,windows[id]?.model.document.image === image,savedImages[id] !== image { encodedImages[id]=(image,data) }
+        }
+    }
     private func changed(_ id:UUID,document:Bool) {
         guard enabled() else{return}
         if document { dirty.insert(id) }
         saving?.cancel()
         saving=Task { [weak self] in
-            do { try await Task.sleep(nanoseconds:350_000_000);try Task.checkCancellation();try self?.flush() }
+            do { try await Task.sleep(nanoseconds:350_000_000);await self?.encodeChangedImages();try Task.checkCancellation();try self?.flush() }
             catch is CancellationError {} catch { self?.issue=captureFailureMessage(error) }
         }
     }
-    @discardableResult func open(_ image:CGImage,content:CapturePinContent? = nil) throws -> UUID {try requireCurrent();
+    @discardableResult func open(_ image:CGImage,scale:CGFloat=1,content:CapturePinContent? = nil) throws -> UUID {try requireCurrent();
         try flush()
         var next=library
         for index in next.pins.indices where next.pins[index].groupID == next.currentGroupID { next.pins[index].hidden=false }
         var pin=CaptureSavedPin(groupID:next.currentGroupID);pin.contentKind=content?.kind;next.pins.append(pin)
-        let doc=CaptureDocument(image:image);try commit(next,documents:[pin.id:doc],contents:content.map { [pin.id:$0] } ?? [:]);makeEditor(pin,document:doc,content:content);displayCurrent();NSApp.activate(ignoringOtherApps:true);windows[pin.id]?.window?.makeKeyAndOrderFront(nil);return pin.id
+        let doc=CaptureDocument(image:image,captureScale:scale);try commit(next,documents:[pin.id:doc],contents:content.map { [pin.id:$0] } ?? [:]);makeEditor(pin,document:doc,content:content);displayCurrent();NSApp.activate(ignoringOtherApps:true);windows[pin.id]?.window?.makeKeyAndOrderFront(nil);return pin.id
     }
     @discardableResult func open(_ content:CapturePinContent) throws -> UUID {try requireCurrent();return try open(content.previewImage(),content:content)}
     private func makeEditor(_ pin:CaptureSavedPin,document:CaptureDocument,content:CapturePinContent? = nil) {
-        let editor=CaptureEditor(image:document.image,onClose:{ [weak self] in self?.windows.removeValue(forKey:pin.id) },shouldClose:{ [weak self] in self?.willClose(pin.id) ?? true })
+        let editor=CaptureEditor(image:document.image,onClose:{ [weak self] in self?.windows.removeValue(forKey:pin.id);self?.savedImages[pin.id]=nil;self?.encodedImages[pin.id]=nil },shouldClose:{ [weak self] in self?.willClose(pin.id) ?? true })
         let model=editor.model;model.document=document;model.pinContent=content;model.opacity=pin.opacity;model.zoom=pin.zoom;model.pan=pin.pan;model.pinned=pin.pinned;model.locked=pin.locked;model.shadow=pin.shadow;model.pinTitle=pin.title
         model.makeImageCopy={ [weak self] image in do { try self?.open(image) } catch { self?.issue=captureFailureMessage(error);self?.showLibrary() } }
         model.showPinLibrary={ [weak self] in self?.showLibrary() }
@@ -114,7 +133,7 @@ import ThermoL10n
             ensureVisible(window);model.changeWindow?()
         }
         configureEditor?(model)
-        windows[pin.id]=editor
+        windows[pin.id]=editor;savedImages[pin.id]=document.image
     }
     private func prepareWindows(for group:UUID,in value:CapturePinLibrary? = nil) throws {
         // Decode all missing documents first; a damaged member cannot cause a partial switch.
@@ -245,7 +264,7 @@ import ThermoL10n
                 let annotations=model.document.annotations.map {item -> CaptureAnnotation in
                     var frozen=item;frozen.color=item.color.usingColorSpace(.deviceRGB) ?? .red;return frozen
                 }
-                source = .document(CaptureDocument(image:model.document.image,annotations:annotations,imageAdjustments:model.document.imageAdjustments))
+                source = .document(CaptureDocument(image:model.document.image,annotations:annotations,imageAdjustments:model.document.imageAdjustments,captureScale:model.document.captureScale))
             } else {
                 guard pin.contentKind==nil else{return nil};source = .saved(root:store.root,pin:pin)
             }

@@ -74,7 +74,7 @@ func captureFailureMessage(_ error:Error) -> String {
     var scriptWorker:URL?
     var scriptPasteboard:NSPasteboard?
     private var regionSelector: CaptureRegionSelector?
-    private var scrollWindow: NSWindowController?
+    private(set) var scrollWindow: NSWindowController?
     private var recordingWindow: CaptureRecordingWindow?
     func activate() {
         guard featureEnabled() else { return }
@@ -179,7 +179,7 @@ func captureFailureMessage(_ error:Error) -> String {
                 // Escape produces no file; leave clipboard and existing pins alone.
                 guard FileManager.default.fileExists(atPath: output.path) else { self.finishCapture(.success(false));return }
                 guard task.terminationStatus == 0 else { self.failCapture(CaptureFailure.captureFailed);return }
-                do { self.runCaptured(try CaptureDocument.load(output),options:pipelineOptions,id:id) } catch {self.failCapture(error)}
+                do { self.runCaptured(try CaptureDocument.load(output),scale:CaptureDocument.captureScale(of:output),options:pipelineOptions,id:id) } catch {self.failCapture(error)}
             }
         }
         do { process = task; try task.run() }
@@ -188,7 +188,7 @@ func captureFailureMessage(_ error:Error) -> String {
     @available(macOS 14, *)
     private func selectScreenshot(id:UUID,options:CaptureSaveSettings,confirm:[CaptureAfterStep]?) {
         let selector=CaptureScreenshotSelector(purpose:.screenshot(confirm:confirm),work:captureReads);screenshotSelector=selector
-        selector.saveImage={ [weak self] image in self?.saveSelection(image,options:options) ?? .cancelled }
+        selector.saveImage={ [weak self] image,scale in self?.saveSelection(image,scale:scale,options:options) ?? .cancelled }
         selector.start { [weak self] result in
             guard let self else{return}
             if self.screenshotSelector === selector {self.screenshotSelector=nil}
@@ -197,16 +197,16 @@ func captureFailureMessage(_ error:Error) -> String {
             switch result {
             case .failure(let error): self.failCapture(error)
             case .success(.cancelled),.success(.region): self.finishCapture(.success(false))
-            case .success(.captured(let image,let after,let text)):
+            case .success(.captured(let image,let scale,let after,let text)):
                 var stepOptions=options;stepOptions.after=after
-                self.runCaptured(image,options:stepOptions,recognizedText:text,id:id)
+                self.runCaptured(image,scale:scale,options:stepOptions,recognizedText:text,id:id)
             }
         }
     }
     /// The selector's Save: the save location from basic settings when one is set, otherwise a save panel.
     @available(macOS 14, *)
-    private func saveSelection(_ image:CGImage,options:CaptureSaveSettings) -> CaptureScreenshotSelector.SaveResult {
-        let document=CaptureDocument(image:image)
+    private func saveSelection(_ image:CGImage,scale:CGFloat,options:CaptureSaveSettings) -> CaptureScreenshotSelector.SaveResult {
+        let document=CaptureDocument(image:image,captureScale:scale)
         do {
             if !options.quick.directory.isEmpty {_=try saving.quickSave(document,settings:options);return .saved(copyAfterSave:false)}
             let panel=NSSavePanel(),manual=CaptureManualImageSave()
@@ -217,10 +217,10 @@ func captureFailureMessage(_ error:Error) -> String {
         } catch {return .failed(error)}
     }
     /// Runs the configured after-capture steps for a freshly selected image.
-    private func runCaptured(_ image:CGImage,options:CaptureSaveSettings,recognizedText:String?=nil,id:UUID) {
+    private func runCaptured(_ image:CGImage,scale:CGFloat,options:CaptureSaveSettings,recognizedText:String?=nil,id:UUID) {
         afterTask=Task { @MainActor [weak self] in
             guard let self else{return};defer{if self.captureID == nil || self.captureID == id{self.afterTask=nil}}
-            let success=await self.processCaptured(image,options:options,recognizedText:recognizedText)
+            let success=await self.processCaptured(image,scale:scale,options:options,recognizedText:recognizedText)
             guard self.captureID == id else{return}
             let scripted=self.captureCompletion != nil
             if Task.isCancelled {self.finishCapture(.failure(CaptureScriptFailure.cancelled))}
@@ -253,8 +253,8 @@ func captureFailureMessage(_ error:Error) -> String {
         cancelScreenshotSelector()
     }
     /// `recognizedText` is OCR text the user already reviewed in the selector; it is copied as is.
-    @discardableResult func processCaptured(_ image:CGImage,options:CaptureSaveSettings,recognizedText:String?=nil,pasteboard:NSPasteboard = .general) async -> Bool {
-        await saving.run(image,settings:options,pin:{ [weak self] in guard let self else {throw CaptureFailure.captureFailed};try self.pinSession.open($0) },copyImage:{ data in
+    @discardableResult func processCaptured(_ image:CGImage,scale:CGFloat=1,options:CaptureSaveSettings,recognizedText:String?=nil,pasteboard:NSPasteboard = .general) async -> Bool {
+        await saving.run(image,scale:scale,settings:options,pin:{ [weak self] in guard let self else {throw CaptureFailure.captureFailed};try self.pinSession.open($0,scale:scale) },copyImage:{ data in
             pasteboard.clearContents();guard pasteboard.setData(data,forType:.png) else {throw CaptureFailure.exportFailed}
         },copyText:{ text in
             pasteboard.clearContents();guard pasteboard.setString(text,forType:.string) else {throw CaptureFailure.exportFailed}
@@ -276,9 +276,20 @@ func captureFailureMessage(_ error:Error) -> String {
             selectRegion(confirmTitle: tr("Start scrolling capture")) { [weak self] region in
                 guard let self,self.enabled,let region else{return}
                 if let scrolling=self.scrollWindow as? ScrollCaptureWindow,scrolling.captureRunning || scrolling.window?.isVisible == true{scrolling.showWindow(nil);return}
-                let window = ScrollCaptureWindow(region:region,open:{[weak self] in self?.open($0)}); self.scrollWindow = window; window.showWindow(nil)
+                self.showScrollCapture(ScrollCaptureWindow(region:region,open:{[weak self] in self?.open($0,scale:region.scale)}))
             }
         } else { issue = tr("Scrolling capture requires macOS 14 or later."); showIssue() }
+    }
+    /// The window holds the stitched image; let go of it once it is closed and its last frame is done.
+    @available(macOS 14, *)
+    func showScrollCapture(_ window:ScrollCaptureWindow) {
+        scrollWindow=window
+        window.onRetired={ [weak self,weak window] in
+            // Reopened while the last frame was finishing: closing it again releases it.
+            guard let self,let window,self.scrollWindow === window,window.window?.isVisible != true,!window.captureRunning else{return}
+            self.scrollWindow=nil
+        }
+        window.showWindow(nil)
     }
     func recordScreen(draftsOnly: Bool = false) {
         guard allowUse() else { return }
@@ -299,7 +310,8 @@ func captureFailureMessage(_ error:Error) -> String {
     /// the older live overlay before that.
     private func selectRegion(confirmTitle:String,completion:@escaping(CaptureRegionSelector.Region?)->Void) {
         guard regionSelector == nil, screenshotSelector == nil else { return }
-        if #available(macOS 14, *), screenCaptureAccess() {
+        if #available(macOS 14, *) {
+            guard screenCaptureAccess() else {report(CaptureFailure.captureFailed);completion(nil);return}
             let selector=CaptureScreenshotSelector(purpose:.region(confirmTitle:confirmTitle),work:captureReads);screenshotSelector=selector
             selector.start { [weak self] result in
                 guard let self else{return}
@@ -346,9 +358,9 @@ func captureFailureMessage(_ error:Error) -> String {
             case .content(let content):try pinSession.open(content)
         } } catch { report(error) }
     }
-    func open(_ image: CGImage) {
+    func open(_ image: CGImage,scale:CGFloat=1) {
         guard allowUse() else { return }
-        do { try pinSession.open(image) } catch { report(error) }
+        do { try pinSession.open(image,scale:scale) } catch { report(error) }
     }
     func showPinLibrary() { guard allowUse() else { return };pinSession.showLibrary() }
     func restoreLastPin() { guard allowUse() else { return };do { try pinSession.restore() } catch { report(error) } }
@@ -416,9 +428,10 @@ func captureFailureMessage(_ error:Error) -> String {
         }
     }
     func report(_ error: Error) { issue = captureFailureMessage(error); showIssue() }
-    private func showIssue() {
-        let alert = NSAlert(); alert.messageText = tr("Screenshots and pins"); alert.informativeText = issue ?? ""; alert.runModal()
+    var presentIssue:(String)->Void={ text in
+        let alert = NSAlert(); alert.messageText = tr("Screenshots and pins"); alert.informativeText = text; alert.runModal()
     }
+    private func showIssue() { presentIssue(issue ?? "") }
 }
 
 @MainActor final class CaptureEditorModel: ObservableObject {
@@ -435,6 +448,7 @@ func captureFailureMessage(_ error:Error) -> String {
         set {selectAnnotations(newValue.map{[$0]} ?? [])}
     }
     func selectAnnotations(_ indices:Set<Int>) {
+        lastStyleEdit=nil
         selectedAnnotations=indices.filter{document.annotations.indices.contains($0)}
         if let index=selectedAnnotation {
             let item=document.annotations[index];color=Color(nsColor:item.color);lineWidth=item.width;text=item.text;annotationOptions=item.options
@@ -506,13 +520,37 @@ func captureFailureMessage(_ error:Error) -> String {
         if index != nil {selectingOCRText=false}
         selectedAnnotation=index
     }
+    /// Sliders, the colour panel and typing report every tick. Ticks of one control on one annotation
+    /// that follow closely, with no other edit between them, share one undo step.
+    private enum StyleField {case color,width,text,strength,zoom,opacity,angle,arrowComment}
+    private var lastStyleEdit:(index:Int,field:StyleField,revision:Int,time:TimeInterval)?
+    var styleClock:()->TimeInterval={ProcessInfo.processInfo.systemUptime}
+    static let styleGesturePause:TimeInterval=0.75
+    /// The one continuous control that differs; nil for menus, toggles and several changes at once.
+    private static func continuousField(_ old:CaptureAnnotation,_ new:CaptureAnnotation) -> StyleField? {
+        var fields:[StyleField]=[]
+        // The first tick also turns a system colour into its RGB equivalent; that is not a colour edit.
+        if old.color.usingColorSpace(.deviceRGB) != new.color.usingColorSpace(.deviceRGB) {fields.append(.color)}
+        if old.width != new.width {fields.append(.width)}
+        if old.text != new.text {fields.append(.text)}
+        var options=old.options
+        if options.strength != new.options.strength {options.strength=new.options.strength;fields.append(.strength)}
+        if options.zoom != new.options.zoom {options.zoom=new.options.zoom;fields.append(.zoom)}
+        if options.opacity != new.options.opacity {options.opacity=new.options.opacity;fields.append(.opacity)}
+        if options.angle != new.options.angle {options.angle=new.options.angle;fields.append(.angle)}
+        if options.arrowComment != new.options.arrowComment {options.arrowComment=new.options.arrowComment;fields.append(.arrowComment)}
+        return fields.count == 1 && options == new.options ? fields[0] : nil
+    }
     func applySelectedStyle() {
         guard !locked,let index=selectedAnnotation,document.annotations.indices.contains(index) else { return }
         var item=document.annotations[index]
         let nextColor=NSColor(color)
         guard item.color != nextColor || item.width != lineWidth || item.text != text || item.options != annotationOptions else { return }
         item.color=nextColor;item.width=lineWidth;item.text=text;item.options=annotationOptions
-        document.replaceAnnotation(at:index,with:item)
+        let field=Self.continuousField(document.annotations[index],item),now=styleClock()
+        let continuing=lastStyleEdit.map{$0.index == index && $0.field == field && $0.revision == revision && now-$0.time < Self.styleGesturePause} ?? false
+        document.replaceAnnotation(at:index,with:item,continuing:continuing)
+        lastStyleEdit=field.map{(index,$0,revision,now)}
     }
     var featureEnabled:()->Bool = {true}
     var work=FeatureTasks()
@@ -967,6 +1005,14 @@ struct CaptureCanvas: NSViewRepresentable {
             if preview != nil || !replacements.isEmpty {return try render(model.document,preview,replacements)}
             return try renderCache.image(owner:cacheOwner,source:ObjectIdentifier(model),revision:model.revision) {try render(model.document,nil,[:])}
         }
+        /// A draft that only paints over the image can be drawn on the cached composite. Effects read
+        /// the pixels below them at full size, so they still need a render.
+        func overlayDraft() -> CaptureAnnotation? {
+            reconcileColorProbe();reconcileConnectedLine()
+            guard !colorProbeActive,selectionPreview.isEmpty,let draft,draft.tool != .crop,
+                  ![CaptureTool.mosaic,.blur,.eraser,.eraserRect,.spotlight,.magnifier,.watermark].contains(draft.tool) else {return nil}
+            return draft
+        }
         func bindExportGeometry() {
             model.revealAnnotation = { [weak self, weak source = model] rect in
                 guard let self, let source, model === source, scale.isFinite, scale > 0, !bounds.isEmpty else { return }
@@ -999,8 +1045,12 @@ struct CaptureCanvas: NSViewRepresentable {
             ctx.saveGState();ctx.clip(to:bounds)
             ctx.translateBy(x: imageRect.minX, y: imageRect.minY); ctx.scaleBy(x: scale, y: scale)
             do {
-                let image=try renderedImage()
-                ctx.draw(image,in:CGRect(origin:.zero,size:model.document.size))
+                let page=CGRect(origin:.zero,size:model.document.size)
+                if let overlay=overlayDraft() {
+                    ctx.draw(try confirmedImage(),in:page)
+                    ctx.saveGState();defer{ctx.restoreGState()}
+                    ctx.clip(to:page);try CaptureDocument.draw(overlay,in:ctx)
+                } else {ctx.draw(try renderedImage(),in:page)}
             } catch {
                 ctx.setFillColor(NSColor.black.cgColor);ctx.fill(CGRect(origin:.zero,size:model.document.size))
                 let message=tr(error.localizedDescription)

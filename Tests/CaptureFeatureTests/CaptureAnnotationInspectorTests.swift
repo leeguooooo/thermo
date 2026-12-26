@@ -64,5 +64,26 @@ final class CaptureAnnotationInspectorTests:XCTestCase {
         model.locateAnnotation(at: 0, revision: model.revision)
         XCTAssertEqual(model.pan, CGPoint(x: 4, y: 3), "A visible mark must not jump")
     }
-
+    @MainActor func testOneSliderGestureIsOneUndoStepAndKeepsOlderHistory() throws {
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let model = CaptureEditorModel(image: try XCTUnwrap(ctx.makeImage()))
+        var now: TimeInterval = 0
+        model.styleClock = { now }
+        model.document.append(.init(tool: .rectangle, points: [.zero, CGPoint(x: 20, y: 20)], width: 4))
+        model.document.append(.init(tool: .rectangle, points: [.zero, CGPoint(x: 30, y: 30)], width: 4))
+        func drag(to end: Double) {
+            for step in 1...150 { now += 0.02; model.lineWidth = 1 + (end - 1) * Double(step) / 150; model.applySelectedStyle() }
+        }
+        model.selectAnnotation(0); drag(to: 9)
+        now += 5; drag(to: 6)                                                        // a second gesture
+        now += 0.1; model.annotationOptions.ellipse = true; model.applySelectedStyle()    // a toggle is always its own step
+        model.selectAnnotation(1); drag(to: 7)
+        model.undoAnnotation(); XCTAssertEqual(model.document.annotations[1].width, 4)
+        model.undoAnnotation(); XCTAssertFalse(model.document.annotations[0].options.ellipse); XCTAssertEqual(model.document.annotations[0].width, 6)
+        model.undoAnnotation(); XCTAssertEqual(model.document.annotations[0].width, 9)
+        model.undoAnnotation(); XCTAssertEqual(model.document.annotations[0].width, 4)
+        model.undoAnnotation(); XCTAssertEqual(model.document.annotations.count, 1)
+        model.undoAnnotation(); XCTAssertTrue(model.document.annotations.isEmpty); XCTAssertFalse(model.document.canUndo)
+    }
 }

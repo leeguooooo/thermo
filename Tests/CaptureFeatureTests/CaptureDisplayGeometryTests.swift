@@ -69,4 +69,18 @@ import XCTest
         for _ in 0..<100 where model.phase == .starting {try await Task.sleep(nanoseconds:1_000_000)}
         XCTAssertEqual(checks,2);XCTAssertEqual(model.phase,.failed);XCTAssertNil(model.currentDraft);XCTAssertTrue(try model.store.list().isEmpty)
     }
+    func testScrollPanelMovesBesideTheRegionOrReportsThereIsNoRoom() throws {
+        typealias R=CaptureRegionSelector.Region
+        let screen=CGRect(x:0,y:0,width:1440,height:875),panel=CGRect(x:550,y:200,width:340,height:480)
+        let region=R(displayID:1,rect:CGRect(x:300,y:100,width:700,height:600),scale:2).screenFrame(displayFrame:CGRect(x:0,y:0,width:1440,height:900))
+        XCTAssertEqual(region,CGRect(x:300,y:200,width:700,height:600))
+        let beside=try XCTUnwrap(R.panelOrigin(panel,avoiding:region,visibleFrames:[screen]))
+        XCTAssertEqual(beside,CGPoint(x:1012,y:260))
+        XCTAssertEqual(R.panelOrigin(panel,avoiding:CGRect(x:800,y:0,width:600,height:800),visibleFrames:[screen]),CGPoint(x:448,y:160))
+        let clear=CGRect(x:0,y:0,width:100,height:100);XCTAssertEqual(R.panelOrigin(panel,avoiding:clear,visibleFrames:[screen]),panel.origin)
+        XCTAssertNil(R.panelOrigin(panel,avoiding:screen,visibleFrames:[screen]))
+        let second=CGRect(x:1440,y:0,width:1920,height:1080)
+        let other=try XCTUnwrap(R.panelOrigin(panel,avoiding:screen,visibleFrames:[screen,second]))
+        XCTAssertTrue(second.contains(CGRect(origin:other,size:panel.size)))
+    }
 }
