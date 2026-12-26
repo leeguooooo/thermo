@@ -22,8 +22,9 @@ final class SystemPulse: ObservableObject {
     var actionReviewInFlight: Bool { !pendingActionReviews.isEmpty }
     private let queue: DispatchQueue
     private var timer: DispatchSourceTimer?
-    /// Confined to `queue`. Kept across start/stop so reopening shows fresh numbers in one cheap pass.
-    private let sampler = PulseSampler()
+    /// Confined to `queue`. Kept across start/stop so reopening soon shows fresh numbers in one cheap pass;
+    /// after a longer pause it measures a new short window instead of averaging over the pause.
+    private let sampler = PulseSampler(longestWindow: 15)
     private let lifetime = FeatureSamplingLifetime()
     private let readSample: (@Sendable () -> MachinePulse)?
     private let samplingAllowed: @MainActor () -> Bool
@@ -140,6 +141,14 @@ final class SystemPulse: ObservableObject {
         }
     }
 
+    /// What an action is compared with. The live list holds only the busiest programs and some pages
+    /// do not sample it at all, so the row that was acted on and a reading taken now stand in.
+    nonisolated static func reviewBaseline(_ hog: Hog, current: MachinePulse?, now: Date = Date(),
+                                           measure: (Hog) -> MachinePulse = { MachinePulse.measure(hogs: [$0]) }) -> (target: Hog, before: MachinePulse) {
+        guard let current, (0...10).contains(now.timeIntervalSince(current.sampled)) else { return (hog, measure(hog)) }
+        return (current.hogs.first { $0.id == hog.id } ?? hog, current)
+    }
+
     /// Recheck the entire process inventory; an idle reopened app can fall out of the busiest list.
     @MainActor func review(_ hog: Hog, before: MachinePulse, action: PulseActionReview.Action) {
         let id = UUID(); reviewID = id
@@ -185,8 +194,7 @@ final class SystemPulse: ObservableObject {
         guard samplingAllowed(), actionsAllowed() else { return }
         quitProblem = nil
         guard hog.quittable, !quitting.contains(hog.id) else { return }
-        let before = current
-        let baseline = current?.hogs.first { $0.id == hog.id }
+        let baseline = Self.reviewBaseline(hog, current: current)
         var requested=false
         if let path=hog.app {
             guard let app=NSWorkspace.shared.runningApplications.first(where:{$0.bundleURL?.standardizedFileURL.path==path}),
@@ -207,8 +215,7 @@ final class SystemPulse: ObservableObject {
             if skipped {quitProblem=tr("%1$@ changed or exited since the reading. Check again before stopping it.",hog.name)}
         }
         guard requested else{return}
-        if let before, let baseline { review(baseline, before: before, action: .quit) }
-        else { actionFeedback = tr("The follow-up readings cannot be compared. Check again.") }
+        review(baseline.target, before: baseline.before, action: .quit)
         quitting.insert(hog.id)
         queue.asyncAfter(deadline: .now() + 1) { [weak self] in self?.sample() }
         let identities = hog.app == nil ? hog.processIdentities ?? [] : hog.applicationIdentity.map { [$0] } ?? []
@@ -526,8 +533,7 @@ final class SystemPulse: ObservableObject {
             restartProblem = tr("%1$@ changed or exited since the reading. Check again before stopping it.", hog.name)
             return
         }
-        let before = current
-        let baseline = current?.hogs.first { $0.id == hog.id }
+        let baseline = Self.reviewBaseline(hog, current: current)
         restarting = hog.name
         restartProblem = nil
         actionFeedback = nil
@@ -570,10 +576,7 @@ final class SystemPulse: ObservableObject {
                 }
                 let completed = opened.wait(timeout: .now() + 30) == .success
                 if completed && outcome.succeeded {
-                    DispatchQueue.main.async {
-                        if let before, let baseline { self?.review(baseline, before: before, action: .restart) }
-                        else { self?.actionFeedback = tr("The follow-up readings cannot be compared. Check again.") }
-                    }
+                    DispatchQueue.main.async { self?.review(baseline.target, before: baseline.before, action: .restart) }
                 }
                 if !completed || !outcome.succeeded {
                     DispatchQueue.main.async {

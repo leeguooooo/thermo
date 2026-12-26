@@ -98,7 +98,8 @@ struct MemoryPage: View {
         }
         .samplingWhileVisible { owner, active in
             model.setVisible(active, owner: owner)
-            if active { pulse.hold(); tools.refresh() } else { pulse.release() }
+            // The live pulse is not held: nothing here shows it, and an action takes its own reading.
+            if active { tools.refresh() }
         }
         .sheet(item: $confirming) { h in
             ConfirmSheet(title: h.app != nil ? tr("Quit %1$@?", h.name) : tr("End %1$@?", h.name),

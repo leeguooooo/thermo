@@ -8,15 +8,25 @@ import Foundation
 public final class PulseSampler {
     private var last: (at: UInt64, cpu: [pid_t: (started: Date, nanos: UInt64)], counters: PulseCounters)?
 
-    public init() {}
+    private let longestWindow: TimeInterval?
+
+    /// A live view passes `longestWindow`: when the previous pass is older, CPU is measured over a new
+    /// short window. Without it any age is compared; the background history samples minutes apart.
+    public init(longestWindow: TimeInterval? = nil) { self.longestWindow = longestWindow }
+
+    static func needsShortWindow(last: UInt64?, now: UInt64, longestWindow: TimeInterval?) -> Bool {
+        guard let last else { return true }
+        guard let longestWindow else { return false }
+        return now < last || Double(now - last) / 1e9 > longestWindow
+    }
 
     public func sample() -> MachinePulse {
         // Everyone's processes, so the parent chain can pass root-owned `login` on its way to the
         // terminal; only this user's processes become candidates.
         var usage = ProcessTable.usage(uid: nil)
         var now = DispatchTime.now().uptimeNanoseconds
-        if last == nil {
-            // The first pass has nothing to compare with: measure over a short window.
+        if Self.needsShortWindow(last: last?.at, now: now, longestWindow: longestWindow) {
+            // Nothing recent to compare with: measure over a short window.
             remember(usage, at: now)
             usleep(400_000)
             usage = ProcessTable.usage(uid: nil)

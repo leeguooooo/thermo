@@ -292,7 +292,7 @@ public struct MachinePulse: Codable, Sendable, Equatable {
     }
 
     /// Load, memory, swap and thermal state around a list of programs.
-    static func measure(hogs: [Hog]) -> MachinePulse {
+    package static func measure(hogs: [Hog]) -> MachinePulse {
         var avg = [Double](repeating: 0, count: 3)
         getloadavg(&avg, 3)
         let memory = memoryLevel()
