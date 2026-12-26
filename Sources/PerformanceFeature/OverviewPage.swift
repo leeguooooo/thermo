@@ -23,13 +23,18 @@ struct OverviewPage: View {
     var body: some View {
         WindowPage(title: tr("Overview"), subtitle: Sampler.machineName) {
             VStack(alignment: .leading, spacing: Theme.Space.m) {
-                hero(now: Date())
+                hero
                 // One answer: when the diagnosis names culprits, its card replaces the older one-line verdict.
                 if pulse.current?.prioritizesLiveSummary == true {
                     headline
                 } else {
                     if recorder.diagnosis?.culprits.isEmpty ?? true { headline }
                     SlowdownCulpritsCard()
+                }
+                // The answer comes before the evidence: the chart sits under the verdict, not above it.
+                InspectorPanel {
+                    HeatTimeline(history: monitor.history, events: events.events, now: Date())
+                        .padding(Theme.Space.l)
                 }
                 vitals
             }
@@ -44,9 +49,9 @@ struct OverviewPage: View {
 
     // MARK: Hero
 
-    /// What Thermo is about, first: how hot the Mac is now, and the last 15 minutes behind it.
-    func hero(now: Date) -> some View {
-        let s = monitor.snapshot
+    /// What Thermo is about, first: how hot the Mac is now.
+    var hero: some View {
+        let now = Date(), s = monitor.snapshot
         let hot = s?.maximumKnownTemperature
         return InspectorPanel {
             HStack(alignment: .center, spacing: Theme.Space.l) {
@@ -73,9 +78,6 @@ struct OverviewPage: View {
                 .accessibilityIdentifier("performance.timeline.open-sensors")
             }
             .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
-            InspectorDivider(inset: 0)
-            HeatTimeline(history: monitor.history, events: events.events, now: now)
-                .padding(Theme.Space.l)
         }
     }
 
