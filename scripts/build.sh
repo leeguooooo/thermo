@@ -13,6 +13,9 @@
 #   ARCHS="arm64 x86_64" scripts/build.sh  universal binaries
 #   THERMO_BUILD_CONFIGURATION=debug …    local review using existing debug outputs
 #   THERMO_BUILD_JOBS=1 …                 bound compiler concurrency on constrained hosts
+#   THERMO_BUILD_STAGE=compile …          stop before signing; compile and assemble on a machine without the keys
+#   THERMO_BUILD_STAGE=sign …             sign and package that output (copied into dist.noindex/) without compiling
+#                                          (same commit, version and APPCAST_URL, or it refuses)
 #   THERMO_PROBE_MODULE=1 …               also pack the test-only probe module (never for a release)
 set -eu
 
@@ -27,6 +30,10 @@ SPARKLE_ED_KEY_FILE="${SPARKLE_ED_KEY_FILE:-}"
 ARCHS="${ARCHS:-}"
 CONFIGURATION="${THERMO_BUILD_CONFIGURATION:-release}"
 case "$CONFIGURATION" in release|debug) ;; *) echo "invalid build configuration: $CONFIGURATION" >&2; exit 2 ;; esac
+STAGE_MODE="${THERMO_BUILD_STAGE:-all}"
+case "$STAGE_MODE" in all|compile|sign) ;; *) echo "invalid build stage: $STAGE_MODE" >&2; exit 2 ;; esac
+[ "$STAGE_MODE" != compile ] || [ -z "$NOTARY_PROFILE" ] || { echo "the compile stage does not notarize" >&2; exit 2; }
+[ "$STAGE_MODE" = all ] || [ "$CONFIGURATION" = release ] || { echo "build stages are for release builds" >&2; exit 2; }
 BUILD_JOB_COUNT="${THERMO_BUILD_JOBS:-}"
 if [ -n "$BUILD_JOB_COUNT" ]; then
     case "$BUILD_JOB_COUNT" in *[!0-9]*) echo "THERMO_BUILD_JOBS must be a positive decimal integer" >&2; exit 2 ;; esac
@@ -44,6 +51,27 @@ DIST="${THERMO_DIST_DIR:-dist.noindex}"
 RELEASES=releases
 SPARKLE_BIN=.build/artifacts/sparkle/Sparkle/bin
 
+# Everything the sign stage takes over from the compile stage, with where it came from.
+UNSIGNED_STAMP="$DIST/unsigned.txt"
+UNSIGNED_SOURCE="$SOURCE_INFO $VERSION ${ARCHS:-native} ${APPCAST_URL:-none}"
+unsigned_files() {
+    (cd "$DIST" && { find Thermo.app thermo thermo-helper ModuleCheck ThirdPartyNotices -type f -exec shasum -a 256 {} +
+        find Thermo.app -type l -exec sh -c 'for l; do printf "%s -> %s\n" "$l" "$(readlink "$l")"; done' sh {} +; } | LC_ALL=C sort)
+}
+
+if [ "$STAGE_MODE" = sign ]; then
+    case "$SOURCE_INFO" in *" clean "*) ;; *) echo "the sign stage needs a clean checkout" >&2; exit 1 ;; esac
+    [ -f "$UNSIGNED_STAMP" ] || { echo "no output of the compile stage in $DIST" >&2; exit 1; }
+    [ "$(head -1 "$UNSIGNED_STAMP")" = "$UNSIGNED_SOURCE" ] || {
+        echo "compiled from: $(head -1 "$UNSIGNED_STAMP")" >&2; echo "this checkout: $UNSIGNED_SOURCE" >&2; exit 1; }
+    [ "$(tail -n +2 "$UNSIGNED_STAMP")" = "$(unsigned_files)" ] || { echo "the compiled products changed after the compile stage" >&2; exit 1; }
+    # Used once: signing changes the products, so a second run needs a fresh copy.
+    rm "$UNSIGNED_STAMP"
+    rm -f "$DIST/Thermo-$VERSION.zip" "$DIST/Thermo-$VERSION.dmg" "$DIST/thermo-cli-$VERSION.zip"
+    rm -f "$DIST/thermo-cli-macos-universal.tar.gz" "$DIST/thermo-cli-macos-universal.tar.gz.sha256" \
+        "$DIST/Thermo-$VERSION-SHA256SUMS.txt"
+    APP="$DIST/Thermo.app"; C="$APP/Contents"; MODULE_CHECK="$DIST/ModuleCheck"
+else
 swift scripts/check-build-output.swift "$DIST"
 # Source targets keep trusted native features separate without changing process placement.
 NATIVE_PACKAGE_GRAPH="$(swift package dump-package)"
@@ -75,7 +103,7 @@ WASM_BIN="$(swift build -c "$CONFIGURATION" $arch_flags "$@" --package-path Runt
 mkdir -p "$DIST"
 # Replace only our generated products; preserve unrelated files in a custom output directory.
 rm -rf "$DIST/Thermo.app"
-rm -f "$DIST/thermo" "$DIST/thermo-helper"
+rm -f "$DIST/thermo" "$DIST/thermo-helper" "$DIST/ModuleCheck" "$UNSIGNED_STAMP"
 rm -f "$DIST/Thermo-$VERSION.zip" "$DIST/Thermo-$VERSION.dmg" "$DIST/thermo-cli-$VERSION.zip"
 rm -f "$DIST/thermo-cli-macos-universal.tar.gz" "$DIST/thermo-cli-macos-universal.tar.gz.sha256" \
     "$DIST/Thermo-$VERSION-SHA256SUMS.txt"
@@ -133,7 +161,8 @@ if [ -n "$MODULES" ]; then
 $MODULES
 EOF
 fi
-"$BIN/ModuleCheck" "$APP" "$MODULE_COUNT"
+MODULE_CHECK="$BIN/ModuleCheck"
+"$MODULE_CHECK" "$APP" "$MODULE_COUNT"
 
 # Release products ship without symbol tables (a third of their size; the DMG has to stay under
 # the 25 MiB Pages limit). The symbols stay in $DIST/symbols as dSYMs for crash reports.
@@ -173,6 +202,14 @@ fi
 # Read-only source files (e.g. 0444 license texts) arrive read-only; make the copies writable first.
 chmod -R u+w "$APP"
 xattr -cr "$APP"
+if [ "$STAGE_MODE" = compile ]; then
+    cp "$MODULE_CHECK" "$DIST/ModuleCheck"
+    { echo "$UNSIGNED_SOURCE"; unsigned_files; } > "$UNSIGNED_STAMP.tmp"
+    mv "$UNSIGNED_STAMP.tmp" "$UNSIGNED_STAMP"
+    echo "compiled $VERSION ($BUILD), not signed; copy $DIST/ and run the sign stage"
+    exit 0
+fi
+fi
 if [ "$SIGN_ID" = "-" ]; then TS="--timestamp=none"; else TS="--timestamp"; fi
 sign() { codesign --force --options runtime $TS -s "$SIGN_ID" "$@"; }
 SP="$C/Frameworks/Sparkle.framework/Versions/B"
@@ -191,13 +228,13 @@ for module in "$C"/Extensions/*.appex; do
     [ -d "$module" ] || continue
     # The sandbox comes from the module's own manifest: sandboxed, read-only where it declared reads.
     module_entitlements="$(mktemp)"
-    "$BIN/ModuleCheck" --entitlements "$module/Contents/Resources/module.json" > "$module_entitlements"
+    "$MODULE_CHECK" --entitlements "$module/Contents/Resources/module.json" > "$module_entitlements"
     sign -i "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$module/Contents/Info.plist")" \
         --entitlements "$module_entitlements" "$module"
     rm -f "$module_entitlements"
 done
 sign -i dev.thermo.app --entitlements Resources/Thermo.entitlements "$APP"
-"$BIN/ModuleCheck" --signed "$APP"
+"$MODULE_CHECK" --signed "$APP"
 scripts/verify-artifacts.sh "$DIST" "$ARCHS"
 
 notarize() {
