@@ -93,8 +93,8 @@ package struct AskAIPanel: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer()
                         Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(how, forType: .string) } label: {
-                            Image(systemName: "doc.on.doc")
-                        }.buttonStyle(.borderless).help(tr("Copy"))
+                            Image(systemName: "doc.on.doc").glyphTarget()
+                        }.buttonStyle(.borderless).help(tr("Copy")).accessibilityLabel(tr("Copy"))
                     }
                 }
                 if let blocked = question.blocked {

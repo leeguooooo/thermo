@@ -526,7 +526,7 @@ struct ClaudeCleanupPage: View {
                     .help(batch.id)
             }
             Spacer(minLength: Theme.Space.s)
-            Button { revealRecovery(batch) } label: { Image(systemName: "folder").font(.system(size: 12)) }
+            Button { revealRecovery(batch) } label: { Image(systemName: "folder").font(.system(size: 12)).glyphTarget() }
                 .buttonStyle(.plain).foregroundStyle(Theme.textSecondary)
                 .accessibilityLabel(tr("Reveal in Finder")).help(tr("Reveal in Finder"))
             Button(tr("Restore…")) { restoring = batch }
@@ -603,7 +603,7 @@ struct ClaudeResetConfirmation: View {
                 Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 22)).foregroundStyle(.orange)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(tr("Reset selected Claude data?")).font(.system(size: 17, weight: .bold))
+                    Text(tr("Reset selected Claude data?")).font(Theme.heading)
                     Text(tr("%1$@ selected · %2$@", String(items.count), ByteFormat.string(items.reduce(0) { $0 + $1.bytes })))
                         .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
                 }
@@ -668,7 +668,7 @@ struct ClaudeRestoreConfirmation: View {
                 Image(systemName: "clock.arrow.circlepath").font(.system(size: 22)).foregroundStyle(.white.opacity(0.8))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(tr("Restore Claude data?")).font(.system(size: 17, weight: .bold))
+                    Text(tr("Restore Claude data?")).font(Theme.heading)
                     Text(batch.created.text(date: .abbreviated, time: .shortened)).font(.system(size: 12)).foregroundStyle(.secondary)
                 }
             }

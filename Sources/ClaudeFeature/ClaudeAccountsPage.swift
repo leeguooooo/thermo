@@ -84,7 +84,7 @@ struct ClaudeAccountsPage: View {
     var body: some View {
         WindowPage(title: tr("Claude accounts"), subtitle: tr("Each account keeps its own sign-in and history. Choose which one a new terminal runs."), trailing: {
             HStack(spacing: Theme.Space.s) {
-                Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                Button { model.refresh() } label: { Image(systemName: "arrow.clockwise").glyphTarget() }
                     .buttonStyle(.borderless).disabled(model.refreshing)
                     .help(tr("Refresh")).accessibilityLabel(tr("Refresh"))
                 Button { creating = true } label: { Label(tr("New account"), systemImage: "plus") }
@@ -156,7 +156,7 @@ private struct ClaudeAccountCard: View {
                 Text(String(format: tr("%@ running"), String(profile.liveSessions)))
                     .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary).fixedSize()
             }
-            Button(action: copy) { Image(systemName: "doc.on.doc") }
+            Button(action: copy) { Image(systemName: "doc.on.doc").glyphTarget() }
                 .buttonStyle(.plain).foregroundStyle(Theme.textSecondary)
                 .help(tr("Copy command")).accessibilityLabel(tr("Copy command"))
             Button(signedOut ? tr("Sign in") : tr("Open in Terminal"), action: open)

@@ -183,7 +183,7 @@ struct CheckupPage: View {
                     VStack(alignment:.leading,spacing:Theme.Space.s){
                         HStack {Label(item.name,systemImage:item.symbol).font(Theme.sectionTitle);Spacer()
                             Button(tr("Enable…")){model.reviewFeature(item)}.buttonStyle(PillButtonStyle())
-                            Button{model.dismissSuggestion(item.id)}label:{Image(systemName:"xmark")}.buttonStyle(.plain).accessibilityLabel(tr("Dismiss feature suggestion"))}
+                            Button{model.dismissSuggestion(item.id)}label:{Image(systemName:"xmark").glyphTarget()}.buttonStyle(.plain).help(tr("Dismiss")).accessibilityLabel(tr("Dismiss feature suggestion"))}
                         Text(item.summary).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
                         Text(item.storage).font(Theme.caption).foregroundStyle(Theme.textTertiary)
                     }.padding(Theme.Space.m).glass()
@@ -340,8 +340,8 @@ struct CheckupPage: View {
                         Text(how).font(Theme.mono).foregroundStyle(Theme.textPrimary).textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                         Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(how, forType: .string) } label: {
-                            Image(systemName: "doc.on.doc")
-                        }.buttonStyle(.borderless).help(tr("Copy"))
+                            Image(systemName: "doc.on.doc").glyphTarget()
+                        }.buttonStyle(.borderless).help(tr("Copy")).accessibilityLabel(tr("Copy"))
                         Spacer(minLength: 0)
                     }
                 }

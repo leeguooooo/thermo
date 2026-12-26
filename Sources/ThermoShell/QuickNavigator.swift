@@ -53,8 +53,8 @@ private struct NavigatorSheet: View {
                 NavigatorInput(query: Binding(get: { query }, set: { selection = nil; query = $0 }), move: { offset in move(offset, in: results, current: current) },
                                choose: { if let current { open(current) } }, close: { dismiss() })
                     .frame(height: 29)
-                Button { dismiss() } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).accessibilityLabel(tr("Close"))
+                Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").glyphTarget() }
+                    .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr("Close")).accessibilityLabel(tr("Close"))
             }
             .padding(.horizontal, 18).padding(.vertical, 12)
             Divider()

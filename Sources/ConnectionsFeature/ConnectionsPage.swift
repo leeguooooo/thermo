@@ -8,6 +8,7 @@ import ThermoL10n
 struct ConnectionsPage: View {
     @ObservedObject var model: ConnectionsModel
     @State private var showAllDevices = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showAllNetworks = false
     @State private var networkSearch = ""
     @State private var deviceSearch = ""
@@ -274,7 +275,7 @@ struct ConnectionsPage: View {
                     }
                     if query.isEmpty && r.devices.count > r.defaultDevices.count {
                         Button(showAllDevices ? tr("Show fewer") : tr("Show all %1$@ paired devices", String(r.devices.count))) {
-                            withAnimation(Theme.standard) { showAllDevices.toggle() }
+                            withAnimation(Theme.standard.unlessReduced(reduceMotion)) { showAllDevices.toggle() }
                         }
                         .buttonStyle(.plain).font(Theme.secondary).foregroundStyle(Theme.accent).padding(.horizontal, 2)
                     }

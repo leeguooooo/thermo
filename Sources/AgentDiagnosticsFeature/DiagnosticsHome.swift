@@ -583,7 +583,7 @@ private struct MoreMenu: View {
             .frame(width: 26, height: 22)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.075)))
             .disabled(disabled)
-            .accessibilityLabel(tr("More actions"))
+            .help(tr("More actions")).accessibilityLabel(tr("More actions"))
     }
 }
 

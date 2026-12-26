@@ -387,7 +387,7 @@ private struct MonitorErrorBanner: View {
                 if monitor.snapshot == nil {
                     Button(tr("Retry")) { monitor.sampleNow() }.buttonStyle(.bordered)
                 }
-                Button { monitor.lastError = nil } label: { Image(systemName: "xmark") }
+                Button { monitor.lastError = nil } label: { Image(systemName: "xmark").glyphTarget() }
                     .buttonStyle(.plain).help(tr("Dismiss")).accessibilityLabel(tr("Dismiss"))
             }
             .padding(14).glass(radius: 12).padding(.horizontal, 32).padding(.top, 40)
@@ -406,9 +406,8 @@ struct MainSidebar: View {
     @Namespace private var selectionSpace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @ViewBuilder func moduleRows(_ section: NativeSidebarLocation, titled: Bool = false) -> some View {
+    @ViewBuilder func moduleRows(_ section: NativeSidebarLocation) -> some View {
         ForEach(nativeGroups.filter{$0.location==section}) {group in
-            if titled {header(tr(group.manifest.name))}
             group.content {item in
                 AnyView(row(.native(item.route),tr(item.entry.title),item.entry.symbol ?? item.manifest.symbol,item.tint,trailing:item.trailing,trailingColor:item.trailingColor,badge:item.badge,indent:item.entry.parent != nil,selected:item.selected,activate:item.open)
                     .padding(.leading,CGFloat(max(0,item.manifest.depth(of:item.entry.id)-1))*14))
@@ -472,11 +471,11 @@ struct MainSidebar: View {
                     header(tr("Resources"))
                     moduleRows(.resources)
 
-                    if !nativeGroups.contains(where:{$0.location == .storage}) {
+                    // One heading for both: naming each storage feature put apps and downloads under "Space Lens".
+                    if nativeGroups.contains(where:{$0.location == .storage || $0.location == .software}) {
                         header(tr("Storage & apps"))
                     }
-                    moduleRows(.storage, titled: true)
-
+                    moduleRows(.storage)
                     moduleRows(.software)
                     // Pages of the modules that are on; a module that is off has no row.
                     ForEach(modules.pageGroups) { group in

@@ -50,7 +50,7 @@ struct WebExportShelf: View {
                     ProgressView(progress).labelsHidden().frame(width: 64).controlSize(.small)
                 }
                 if case .saved = headline.state {
-                    Button { reveal(headline.url) } label: { Image(systemName: "magnifyingglass") }
+                    Button { reveal(headline.url) } label: { Image(systemName: "magnifyingglass").glyphTarget() }
                         .buttonStyle(.borderless).help(tr("Show in Finder")).accessibilityLabel(tr("Show in Finder"))
                 }
                 Button { showing.toggle() } label: {

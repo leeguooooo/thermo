@@ -58,7 +58,7 @@ public struct MarkdownPreviewPane:View {
                 if !state.query.isEmpty {
                     Button{state.find(backwards:true)}label:{Image(systemName:"chevron.up")}.help(tr("Previous match")).accessibilityLabel(tr("Previous match"))
                     Button{state.find()}label:{Image(systemName:"chevron.down")}.help(tr("Next match")).accessibilityLabel(tr("Next match")).keyboardShortcut("g",modifiers:.command)
-                    Button{state.query=""}label:{Image(systemName:"xmark.circle.fill")}.accessibilityLabel(tr("Clear search"))
+                    Button{state.query=""}label:{Image(systemName:"xmark.circle.fill")}.help(tr("Clear search")).accessibilityLabel(tr("Clear search"))
                 }
                 Button(tr("Find")){finding=true}.keyboardShortcut("f",modifiers:.command).hidden().frame(width:0,height:0)
             }.buttonStyle(.plain)

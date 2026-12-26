@@ -71,17 +71,17 @@ struct PopoverView: View {
                 ForEach(ShellNativeCatalog.catalog.menuEntries.filter{modules.isOn($0.ref.module)}) {entry in
                     if entry.hasContent {
                         Menu{NativeFeatureMenuView(ref:entry.ref,placement:.popover)} label:{Image(systemName:entry.symbol).frame(width:22)}
-                            .menuStyle(.borderlessButton).fixedSize().help(tr(entry.title))
+                            .menuStyle(.borderlessButton).fixedSize().help(tr(entry.title)).accessibilityLabel(tr(entry.title))
                     } else {
-                        Button{ShellState.shared.nativeFeatures.activate(entry.ref)} label:{Image(systemName:entry.symbol).frame(width:22)}
-                            .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr(entry.title))
+                        Button{ShellState.shared.nativeFeatures.activate(entry.ref)} label:{Image(systemName:entry.symbol).glyphTarget()}
+                            .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr(entry.title)).accessibilityLabel(tr(entry.title))
                     }
                 }
                 // An icon like its neighbours, not a text button: the row stays short enough for one line by default.
                 shortcut("slider.horizontal.3", tr("Customize menu bar…"), .settings)
                 if ShellState.shared.updates.enabled {
-                    Button { ShellState.shared.updates.checkForUpdates() } label: { Image(systemName: "arrow.triangle.2.circlepath").frame(width: 22) }
-                        .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr("Check for Updates…"))
+                    Button { ShellState.shared.updates.checkForUpdates() } label: { Image(systemName: "arrow.triangle.2.circlepath").glyphTarget() }
+                        .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr("Check for Updates…")).accessibilityLabel(tr("Check for Updates…"))
                 }
                 Menu {
                     if modules.isOn(BuiltinModuleManifests.agents.id) {
@@ -108,7 +108,7 @@ struct PopoverView: View {
     }
 
     func shortcut(_ symbol: String, _ title: String, _ page: MainPage) -> some View {
-        Button { MainWindow.show(page) } label: { Image(systemName: symbol).frame(width: 22) }
+        Button { MainWindow.show(page) } label: { Image(systemName: symbol).glyphTarget() }
             .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(title).accessibilityLabel(title)
     }
 }
@@ -174,7 +174,7 @@ struct SettingsView: View {
             row(tr("Language")) {
                 Picker("", selection: $language) {
                     Text(tr("System")).tag("system")
-                    ForEach(Language.allCases) { Text($0.displayName).tag($0.rawValue) }
+                    ForEach(Language.allCases) { Text($0 == .japanese ? tr("%1$@ (partial)", $0.displayName) : $0.displayName).tag($0.rawValue) }
                 }
                 .onChange(of: language) { L10n.apply(preference: $0) }
             }

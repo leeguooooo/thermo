@@ -211,7 +211,7 @@ struct PluginsPage: View {
                 Button(tr("Installed plugin diagnostics")) { openDiagnostics() }
                     .buttonStyle(PillButtonStyle()).controlSize(.small).fixedSize()
                 if !model.records.isEmpty {
-                    Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                    Button { model.refresh() } label: { Image(systemName: "arrow.clockwise").glyphTarget() }
                         .buttonStyle(.borderless).help(tr("Refresh")).accessibilityLabel(tr("Refresh"))
                         .disabled(model.loading || model.working != nil)
                 }
@@ -329,7 +329,7 @@ struct PluginsPage: View {
     @ViewBuilder func actions(_ record: PluginRecord) -> some View {
         HStack(spacing: 6) {
             if let homepage = record.plugin.homepage {
-                Button { NSWorkspace.shared.open(homepage) } label: { Image(systemName: "safari") }
+                Button { NSWorkspace.shared.open(homepage) } label: { Image(systemName: "safari").glyphTarget() }
                     .buttonStyle(.borderless).help(tr("Open homepage")).accessibilityLabel(tr("Open homepage"))
             }
             if case .updateAvailable = record.state, model.canUpdate(record) {

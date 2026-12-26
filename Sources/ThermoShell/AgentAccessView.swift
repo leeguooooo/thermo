@@ -279,7 +279,7 @@ struct AgentAccessSheet: View {
                         Text(copy).font(Theme.mono).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                         Button {
                             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(copy, forType: .string)
-                        } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.borderless).help(tr("Copy"))
+                        } label: { Image(systemName: "doc.on.doc").glyphTarget() }.buttonStyle(.borderless).help(tr("Copy")).accessibilityLabel(tr("Copy"))
                     }
                 }
             }
