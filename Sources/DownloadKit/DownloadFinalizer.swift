@@ -38,7 +38,7 @@ enum DownloadFinalizer {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            throw DownloadError.io(error.localizedDescription)
+            throw DownloadError.file(error)
         }
     }
 
@@ -84,7 +84,7 @@ enum DownloadFinalizer {
                 let staged = tempURL(beside: destination)
                 defer { try? FileManager.default.removeItem(at: staged) }
                 guard copyfile(source.path, staged.path, nil, copyfile_flags_t(COPYFILE_ALL | COPYFILE_EXCL)) == 0 else {
-                    throw DownloadError.io(String(cString: strerror(errno)))
+                    throw DownloadError.posix(errno)
                 }
                 let published = try publish(staged, to: destination)
                 unlink(source.path)
@@ -96,9 +96,9 @@ enum DownloadFinalizer {
                     return candidate
                 }
                 if errno == EEXIST { continue }
-                throw DownloadError.io(String(cString: strerror(errno)))
+                throw DownloadError.posix(errno)
             default:
-                throw DownloadError.io(String(cString: strerror(errno)))
+                throw DownloadError.posix(errno)
             }
         }
         throw DownloadError.io("no free name for \(destination.lastPathComponent)")

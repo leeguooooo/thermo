@@ -94,7 +94,7 @@ public struct DownloadStore: Sendable {
                 try manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: attributes)
                 try manager.setAttributes(attributes, ofItemAtPath: directory.path)
             } catch {
-                throw DownloadError.io(error.localizedDescription)
+                throw DownloadError.file(error)
             }
         }
     }
@@ -116,11 +116,11 @@ public struct DownloadStore: Sendable {
             try handle.write(contentsOf: data)
             try handle.synchronize()
             guard rename(temp.path, target.path) == 0 else {
-                throw DownloadError.io(String(cString: strerror(errno)))
+                throw DownloadError.posix(errno)
             }
         } catch {
             try? FileManager.default.removeItem(at: temp)
-            throw error as? DownloadError ?? DownloadError.io(error.localizedDescription)
+            throw DownloadError.file(error)
         }
     }
 

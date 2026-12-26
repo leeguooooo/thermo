@@ -355,6 +355,10 @@ struct YunXFileRow: View {
         if selected { model.selected.remove(file.id) } else { model.selected.insert(file.id) }
     }
 
+    private func activate() {
+        if file.isDirectory { Task { await model.enter(file) } } else { toggle() }
+    }
+
     var body: some View {
         HStack(spacing: Theme.Space.s) {
             SelectToggle(selected: selected, label: file.name, toggle: toggle)
@@ -362,6 +366,10 @@ struct YunXFileRow: View {
                 .foregroundStyle(file.isDirectory ? Theme.accent : Theme.textTertiary).frame(width: 18).accessibilityHidden(true)
             Text(file.name).font(Theme.body).foregroundStyle(Theme.textPrimary).lineLimit(1).truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Opening a folder is a tap on the row and the buttons need a pointer; VoiceOver gets both here.
+                .accessibilityAddTraits(file.isDirectory ? .isButton : [])
+                .accessibilityAction { activate() }
+                .accessibilityAction(named: tr("Download")) { model.downloadSelected(only: file) }
             Text(file.isDirectory ? "" : ByteFormat.string(file.size)).font(Theme.figure(.row, weight: .regular)).foregroundStyle(Theme.textSecondary)
                 .frame(width: Columns.size, alignment: .trailing)
             HStack(spacing: 0) {
@@ -378,7 +386,7 @@ struct YunXFileRow: View {
         .padding(.leading, Theme.Space.s).padding(.trailing, Theme.Space.m).frame(height: 36)
         .background(selected ? Theme.accent.opacity(0.13) : hover ? Theme.surface : .clear)
         .contentShape(Rectangle())
-        .onTapGesture { if file.isDirectory { Task { await model.enter(file) } } else { toggle() } }
+        .onTapGesture { activate() }
         .onHover { hover = $0 }
     }
 }
@@ -576,7 +584,7 @@ struct YunXJobRow: View {
             }
             if job.state == .running || job.state == .queued || job.state == .paused { progress }
             if let failure {
-                let message = Self.explain(failure, held: job.received)
+                let message = Self.explain(failure, held: job.heldBytes)
                 DisclosureGroup(isExpanded: $errorExpanded) {
                     Text(message).font(Theme.secondary).foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -595,7 +603,7 @@ struct YunXJobRow: View {
             let cancelling = target.state.isActive
             return Alert(title: Text(cancelling ? tr("Cancel this download?") : tr("Remove this download?")),
                          message: Text([target.relativeName.isEmpty ? target.name : target.relativeName,
-                                        !cancelling && target.received > 0 ? tr("Remove and free %1$@", ByteFormat.string(target.received)) : nil]
+                                        !cancelling && target.heldBytes > 0 ? tr("Remove and free %1$@", ByteFormat.string(target.heldBytes)) : nil]
                             .compactMap { $0 }.joined(separator: "\n")),
                          primaryButton: .destructive(Text(cancelling ? tr("Cancel download") : tr("Remove"))) {
                              if cancelling { model.cancel(target) } else { model.discard(target) }
@@ -665,7 +673,8 @@ struct YunXJobRow: View {
     /// The disk-full error in plain words, with what the unfinished parts still occupy.
     static func explain(_ failure: String, held: Int64) -> String {
         let lower = failure.lowercased()
-        guard lower.contains("enough space") || lower.contains("no space left") else { return failure }
+        guard lower.contains("enough space") || lower.contains("no space left")
+                || failure == tr("The disk is full, so it could not be saved.") else { return failure }
         return held > 0 ? tr("The disk is full, so it could not be saved. The downloaded parts still take %1$@; remove them to get the space back.", ByteFormat.string(held))
                         : tr("The disk is full, so it could not be saved.")
     }
@@ -685,7 +694,7 @@ struct YunXJobRow: View {
         if job.state.isActive {
             YunXRowIcon(symbol: "xmark", label: tr("Cancel download")) { removal = job }
         } else if YunXQueueFilter(job.state) != .finished {
-            YunXRowIcon(symbol: "trash", label: job.received > 0 ? tr("Remove and free %1$@", ByteFormat.string(job.received)) : tr("Remove")) { removal = job }
+            YunXRowIcon(symbol: "trash", label: job.heldBytes > 0 ? tr("Remove and free %1$@", ByteFormat.string(job.heldBytes)) : tr("Remove")) { removal = job }
         }
     }
 }
@@ -707,6 +716,14 @@ struct YunXSavePickerSheet: View {
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
+                        if picker.loading {
+                            SkeletonBar(width: 180).padding(.vertical, 4).accessibilityLabel(tr("Loading"))
+                        } else if picker.listingFailed {
+                            Text(tr("Could not load the folders. You can still save here.")).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                            Button(tr("Retry")) { Task { await model.pickerUp(to: picker.trail.count - 1) } }.buttonStyle(PillButtonStyle()).controlSize(.small)
+                        } else if picker.folders.isEmpty {
+                            Text(tr("No folders here.")).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+                        }
                         ForEach(picker.folders, id: \.id) { folder in
                             Button(folder.name) { Task { await model.pickerEnter(folder) } }.buttonStyle(.link).lineLimit(1)
                         }

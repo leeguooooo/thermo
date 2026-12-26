@@ -150,7 +150,27 @@ public enum DownloadError: Error, Sendable, Equatable, LocalizedError {
     case stateNotFound(UUID)
     case stateCorrupt(String)
     case io(String)
+    /// The volume has no room left. The parts already written stay, so it can be tried again.
+    case diskFull
     case cancelled
+
+    /// A failed read or write, keeping "the disk is full" apart so it can be explained in any language.
+    static func file(_ error: any Error) -> DownloadError {
+        if let error = error as? DownloadError { return error }
+        return isDiskFull(error) ? .diskFull : .io(error.localizedDescription)
+    }
+
+    static func posix(_ code: Int32) -> DownloadError {
+        code == ENOSPC || code == EDQUOT ? .diskFull : .io(String(cString: strerror(code)))
+    }
+
+    public static func isDiskFull(_ error: any Error) -> Bool {
+        if let error = error as? DownloadError { return error == .diskFull }
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain, error.code == NSFileWriteOutOfSpaceError { return true }
+        if error.domain == NSPOSIXErrorDomain, error.code == Int(ENOSPC) || error.code == Int(EDQUOT) { return true }
+        return (error.userInfo[NSUnderlyingErrorKey] as? NSError).map { isDiskFull($0) } ?? false
+    }
 
     public var errorDescription: String? {
         switch self {
@@ -170,6 +190,7 @@ public enum DownloadError: Error, Sendable, Equatable, LocalizedError {
         case .stateNotFound(let id): return "no saved download \(id.uuidString)"
         case .stateCorrupt(let why): return "saved download is corrupt: \(why)"
         case .io(let why): return "file error: \(why)"
+        case .diskFull: return "the disk is full"
         case .cancelled: return "download cancelled"
         }
     }

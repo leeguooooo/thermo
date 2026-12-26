@@ -121,7 +121,7 @@ public struct HlsDownloader: Sendable {
             let wrote = try await fetch(target, origin: origin, headers: headers, output: output, total: &total, onBytes: onBytes)
             if wrote <= 0 { throw HlsError.emptySegment }
         }
-        try output.synchronize()
+        do { try output.synchronize() } catch { throw DownloadError.file(error) }
         return try DownloadFinalizer.publish(temp, to: destination)
     }
 
@@ -175,7 +175,7 @@ public struct HlsDownloader: Sendable {
             if written > maxSegmentSize { throw HlsError.limitExceeded("segment size") }
             total += Int64(chunk.count)
             if total > maxTotalSize { throw HlsError.limitExceeded("total size") }
-            try output.write(contentsOf: chunk)
+            do { try output.write(contentsOf: chunk) } catch { throw DownloadError.file(error) }
             await onBytes(Int64(chunk.count))
         }
         try Task.checkCancellation()

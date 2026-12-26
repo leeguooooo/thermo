@@ -169,7 +169,7 @@ public struct Pan115Provider: CloudDriveProvider {
                                               size: link.size > 0 ? link.size : saved.size, guestCookie: link.guestCookie)
             return try await resolved(adjusted, login: credential.value, cleanupDirectoryId: directory)
         } catch {
-            await cleanup(directoryId: directory, credential: credential)
+            await withoutCancellation { await cleanup(directoryId: directory, credential: credential) }
             throw error
         }
     }

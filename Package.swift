@@ -153,7 +153,7 @@ let package = Package(
         .testTarget(name: "CheckupFeatureTests", dependencies: ["CheckupFeature", "LocalAIUI", "NativeFeatureAPI", "ModuleKit", "CleanKit", "ThermoKit"]),
         .testTarget(name: "PluginsFeatureTests", dependencies: ["PluginsFeature", "NativeFeatureAPI", "ModuleKit", "AgentCore"]),
         .testTarget(name: "ConnectionsFeatureTests", dependencies: ["ConnectionsFeature", "NativeFeatureAPI", "ModuleKit"]),
-        .testTarget(name: "WebAppsFeatureTests", dependencies: ["WebAppsFeature"]),
+        .testTarget(name: "WebAppsFeatureTests", dependencies: ["WebAppsFeature", "ThermoL10n"]),
         .testTarget(name: "ToolsFeatureTests", dependencies: ["ToolsFeature", "ToolsControlAPI", "ThermoL10n", "NativeFeatureAPI", "ModuleKit", "AgentCore", "ThermoKit", "CleanKit", "HotkeyCore", "SystemServicesAPI"]),
         .testTarget(name: "ThermoCLITests", dependencies: ["thermo", "ModuleKit", .product(name: "MCP", package: "swift-sdk")]),
         .testTarget(name: "ThermoCompositionTests", dependencies: ["ModuleDevKit", "SearchControlAPI", "CaptureControlAPI", "ThermoKernel", "SystemServicesAPI", "MenuBarFeature", "CaptureControlAdapter", "CaptureFeature", "SearchFeature", "DocumentPreviewHost", "DocumentPreviewAPI", "HotkeyCore", "DiskFeature", "AgentDiagnosticsFeature", "SpaceFeature", "AppsFeature", "HistoryFeature", "ModuleKernelCore", "LocalAIUI", "NativeFeatureAPI", "ThermoUI", "PreviewCore", "PreviewUI", "ThermoComposition", "ThermoShell", "ToolsFeature", "WebAppsFeature", "ToolsControlAPI", "ModuleKit", "ModuleHost", "ThermoKit", "CleanKit", "AgentCore", "AgentDoctor", "SearchCore", "MenuBarCore", "CloudDriveKit", "DownloadKit", "MediaToolsKit", "VideoKit"]),

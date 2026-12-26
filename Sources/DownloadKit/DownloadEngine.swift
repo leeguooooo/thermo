@@ -161,7 +161,7 @@ public actor DownloadTask {
     private var active = Set<Int>()
     private var runTask: Task<Void, Never>?
     private var intent = Intent.none
-    private var outcome: Result<URL, DownloadError>?
+    private var outcome: Result<URL, any Error>?
     private var waiters: [CheckedContinuation<URL, Error>] = []
     private var phase = DownloadPhase.probing
     private var samples: [(time: TimeInterval, bytes: Int64)] = []
@@ -221,7 +221,7 @@ public actor DownloadTask {
         if outcome == nil {
             engine.store.remove(id: id)
             phase = .cancelled
-            conclude(.failure(.cancelled))
+            conclude(.failure(DownloadError.cancelled))
         }
     }
 
@@ -277,7 +277,8 @@ public actor DownloadTask {
             break // cancel() deletes everything once this run has stopped
         case .none:
             try? engine.store.save(state)
-            let failure = error as? DownloadError ?? .io(error.localizedDescription)
+            // A refresher's own error, such as "sign in first", reaches the caller as it is.
+            let failure: any Error = error is CancellationError ? DownloadError.file(error) : error
             phase = .failed(failure.localizedDescription)
             conclude(.failure(failure))
         }
@@ -297,7 +298,7 @@ public actor DownloadTask {
         }.value
     }
 
-    private func conclude(_ result: Result<URL, DownloadError>) {
+    private func conclude(_ result: Result<URL, any Error>) {
         outcome = result
         continuation.yield(snapshot())
         continuation.finish()
@@ -507,7 +508,7 @@ public actor DownloadTask {
             defer { try? handle.close() }
             try handle.truncate(atOffset: UInt64(length))
         } catch {
-            throw DownloadError.io(error.localizedDescription)
+            throw DownloadError.file(error)
         }
     }
 
@@ -580,7 +581,7 @@ public actor DownloadTask {
             handle = try FileHandle(forWritingTo: part)
             try handle.seek(toOffset: UInt64(initial.written))
         } catch {
-            throw DownloadError.io(error.localizedDescription)
+            throw DownloadError.file(error)
         }
         defer { try? handle.close() }
         let output = PartOutput(handle: handle)
@@ -614,7 +615,7 @@ public actor DownloadTask {
                         try handle.truncate(atOffset: 0)
                         try handle.seek(toOffset: 0)
                     } catch {
-                        throw DownloadError.io(error.localizedDescription)
+                        throw DownloadError.file(error)
                     }
                     await record(initial.id, written: 0)
                 }
@@ -647,7 +648,7 @@ public actor DownloadTask {
             try handle.synchronize()
             await recordHash(id, try PartHash.hash(of: part, length: length))
         } catch {
-            throw DownloadError.io(error.localizedDescription)
+            throw DownloadError.file(error)
         }
     }
 
@@ -698,7 +699,7 @@ public actor DownloadTask {
             do {
                 try output.handle.write(contentsOf: data)
             } catch {
-                throw DownloadError.io(error.localizedDescription)
+                throw DownloadError.file(error)
             }
             offset += Int64(data.count)
             await record(segmentID, written: offset, generation: link.generation)
@@ -878,7 +879,8 @@ public actor DownloadTask {
         samples.append((now, received))
         samples.removeAll { now - $0.time > engine.configuration.speedWindow }
         var speed = 0.0
-        if let first = samples.first, now > first.time {
+        // Merging, pausing and finishing move no bytes, whatever the last seconds measured.
+        if phase == .downloading, let first = samples.first, now > first.time {
             speed = Double(max(0, received - first.bytes)) / (now - first.time)
         }
         return DownloadProgress(

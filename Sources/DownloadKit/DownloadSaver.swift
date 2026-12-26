@@ -89,7 +89,7 @@ public enum DownloadSaver {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
-            throw DownloadError.io(error.localizedDescription)
+            throw DownloadError.file(error)
         }
         return file
     }
