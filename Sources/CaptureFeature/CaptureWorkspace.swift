@@ -448,6 +448,7 @@ func captureFailureMessage(_ error:Error) -> String {
     @Published var nextSequenceNumber=1
     func chooseTool(_ tool:CaptureTool) {
         pickingImageColor=false;pickedImagePixel=nil;selectingOCRText=false;selectAnnotations([])
+        lastStyleEdit=nil
         if tool == .number,self.tool != .number {
             annotationOptions.numberLeader=true
             nextSequenceNumber=max(nextSequenceNumber,(document.annotations.filter{$0.tool == .number}.compactMap{$0.options.numberValue ?? Int($0.text)}.filter{(1...3999).contains($0)}.max() ?? 0)+1)
@@ -512,13 +513,37 @@ func captureFailureMessage(_ error:Error) -> String {
         let nextColor=NSColor(color)
         guard item.color != nextColor || item.width != lineWidth || item.text != text || item.options != annotationOptions else { return }
         item.color=nextColor;item.width=lineWidth;item.text=text;item.options=annotationOptions
-        document.replaceAnnotation(at:index,with:item)
+        let field=Self.continuousField(document.annotations[index],item),now=styleClock()
+        let continuing=lastStyleEdit.map{$0.index == index && $0.field == field && $0.revision == revision && now-$0.time < Self.styleGesturePause} ?? false
+        document.replaceAnnotation(at:index,with:item,continuing:continuing)
+        lastStyleEdit=field.map{(index,$0,revision,now)}
     }
     var featureEnabled:()->Bool = {true}
     var work=FeatureTasks()
     var recognizeImage:@Sendable (CGImage,Bool)throws->CaptureRecognition = {try CaptureRecognition.recognize($0,includeGeometry:$1)}
     func performUserAction(_ action:()throws->Void){
         guard featureEnabled(),let ticket=work.beginOperation() else{return}
+    /// Sliders, the colour panel and typing report every tick. Ticks of one control on one annotation
+    /// that follow closely, with no other edit between them, share one undo step.
+    private enum StyleField {case color,width,text,strength,zoom,opacity,angle,arrowComment}
+    private var lastStyleEdit:(index:Int,field:StyleField,revision:Int,time:TimeInterval)?
+    var styleClock:()->TimeInterval={ProcessInfo.processInfo.systemUptime}
+    static let styleGesturePause:TimeInterval=0.75
+    /// The one continuous control that differs; nil for menus, toggles and several changes at once.
+    private static func continuousField(_ old:CaptureAnnotation,_ new:CaptureAnnotation) -> StyleField? {
+        var fields:[StyleField]=[]
+        // The first tick also turns a system colour into its RGB equivalent; that is not a colour edit.
+        if old.color.usingColorSpace(.deviceRGB) != new.color.usingColorSpace(.deviceRGB) {fields.append(.color)}
+        if old.width != new.width {fields.append(.width)}
+        if old.text != new.text {fields.append(.text)}
+        var options=old.options
+        if options.strength != new.options.strength {options.strength=new.options.strength;fields.append(.strength)}
+        if options.zoom != new.options.zoom {options.zoom=new.options.zoom;fields.append(.zoom)}
+        if options.opacity != new.options.opacity {options.opacity=new.options.opacity;fields.append(.opacity)}
+        if options.angle != new.options.angle {options.angle=new.options.angle;fields.append(.angle)}
+        if options.arrowComment != new.options.arrowComment {options.arrowComment=new.options.arrowComment;fields.append(.arrowComment)}
+        return fields.count == 1 && options == new.options ? fields[0] : nil
+    }
         defer{work.endOperation(ticket)}
         do{try action();error=nil}catch{if featureEnabled(){self.error=captureFailureMessage(error)}}
     }
@@ -980,6 +1005,14 @@ struct CaptureCanvas: NSViewRepresentable {
             }
             model.imageDisplayScale={ [weak self,weak source=model] in
                 guard let self,let source,self.model === source,self.scale.isFinite,self.scale>0 else{return nil}
+        /// A draft that only paints over the image can be drawn on the cached composite. Effects read
+        /// the pixels below them at full size, so they still need a render.
+        func overlayDraft() -> CaptureAnnotation? {
+            reconcileColorProbe();reconcileConnectedLine()
+            guard !colorProbeActive,selectionPreview.isEmpty,let draft,draft.tool != .crop,
+                  ![CaptureTool.mosaic,.blur,.eraser,.eraserRect,.spotlight,.magnifier,.watermark].contains(draft.tool) else {return nil}
+            return draft
+        }
                 return self.scale
             }
         }
@@ -999,8 +1032,12 @@ struct CaptureCanvas: NSViewRepresentable {
             ctx.saveGState();ctx.clip(to:bounds)
             ctx.translateBy(x: imageRect.minX, y: imageRect.minY); ctx.scaleBy(x: scale, y: scale)
             do {
-                let image=try renderedImage()
-                ctx.draw(image,in:CGRect(origin:.zero,size:model.document.size))
+                let page=CGRect(origin:.zero,size:model.document.size)
+                if let overlay=overlayDraft() {
+                    ctx.draw(try confirmedImage(),in:page)
+                    ctx.saveGState();defer{ctx.restoreGState()}
+                    ctx.clip(to:page);try CaptureDocument.draw(overlay,in:ctx)
+                } else {ctx.draw(try renderedImage(),in:page)}
             } catch {
                 ctx.setFillColor(NSColor.black.cgColor);ctx.fill(CGRect(origin:.zero,size:model.document.size))
                 let message=tr(error.localizedDescription)
