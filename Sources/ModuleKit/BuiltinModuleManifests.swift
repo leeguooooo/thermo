@@ -111,6 +111,11 @@ public enum BuiltinModuleManifests {
         id:"dev.thermo.displays",name:"Displays & sound",summary:"Monitor brightness, contrast and volume, sound devices, and the volume of each app.",
         symbol:"display",version:"1.0.0",launch:.onDemand,enabledByDefault:true,
         entries:[.init(id:"home",kind:.page,title:"Displays & sound",symbol:"display",scene:"displays")])
+    public static let network=ModuleManifest(
+        id:"dev.thermo.network",name:"Network activity",summary:"Traffic of each program while the page is open, and the ports your programs hold open.",
+        symbol:"arrow.up.arrow.down",version:"1.0.0",launch:.onDemand,enabledByDefault:true,
+        entries:[.init(id:"home",kind:.page,title:"Network activity",symbol:"arrow.up.arrow.down",scene:"network"),
+                 .init(id:"ports",kind:.page,title:"Open ports",symbol:"powerplug",scene:"network:ports",parent:"home")])
     public static let history=ModuleManifest(
         id:"dev.thermo.history",name:"History",summary:"Review recorded operations and restore verified Trash batches; the kernel keeps the recovery journal.",
         symbol:"clock.arrow.circlepath",version:"1.0.0",launch:.onDemand,enabledByDefault:true,
@@ -170,7 +175,7 @@ public enum BuiltinModuleManifests {
     public static let photoStudio=webApp("dev.thermo.photo-studio","Photo Studio","Layered image editing on this Mac; nothing is uploaded.","paintbrush","webapp:photo-studio")
     public static let timeTracking=webApp("dev.thermo.time-tracking","Time Tracking","Timesheets by client, project and task, stored on this Mac.","clock.badge.checkmark","webapp:time-tracking")
     public static let webApps=[pdf, photoStudio, timeTracking]
-    public static let all = [disk, search, capture, menuBar, performance, apps, space, browser, connections, displays, history, agents, checkup, plugins, claude, download, windowLayouts] + tools + webApps
+    public static let all = [disk, search, capture, menuBar, performance, apps, space, browser, connections, displays, network, history, agents, checkup, plugins, claude, download, windowLayouts] + tools + webApps
 }
 
 public enum ModulePreferences {

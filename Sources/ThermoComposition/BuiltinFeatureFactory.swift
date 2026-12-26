@@ -15,6 +15,7 @@ import CheckupFeature
 import PluginsFeature
 import ConnectionsFeature
 import DisplaysFeature
+import NetworkFeature
 import BrowserFeature
 import ToolsFeature
 import WebAppsFeature
@@ -34,7 +35,7 @@ struct BuiltinFeatureFactory:ShellFeatureFactory {
         let definitions=tools+[DiskFeature.registration(services:{DiskHostServices(environment:environment())}),search.definition,capture.definition,menuBar,performance,
             AgentDiagnosticsFeature.registration,SpaceFeature.registration(services:{SpaceHostServices(environment:environment())}),AppsFeature.registration,BrowserFeature.registration,
             DownloadFeature.registration(presentation:{DownloadHostPresentation(environment:environment())}),HistoryFeature.registration(services:{HistoryHostServices(environment:environment())}),
-            ConnectionsFeature.registration(),DisplaysFeature.registration(),ClaudeFeature.registration(),CheckupFeature.registration(discovery:{environment().discovery},reading:{environment().telemetry.latest.snapshot},navigate:{route in _=environment().open(.init(route:route))}),
+            ConnectionsFeature.registration(),DisplaysFeature.registration(),NetworkFeature.registration(),ClaudeFeature.registration(),CheckupFeature.registration(discovery:{environment().discovery},reading:{environment().telemetry.latest.snapshot},navigate:{route in _=environment().open(.init(route:route))}),
             PluginsFeature.registration(navigate:{route in _=environment().open(.init(route:route))}),
             WindowLayoutsFeature.registration()]+WebAppsFeature.registrations()
         return .init(definitions:definitions,makeSearchAccess:search.makeAccess,makeCaptureControl:capture.makeControl,makeTools:ToolsFeature.makeAccess)

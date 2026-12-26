@@ -108,6 +108,7 @@ let package = Package(
         .target(name: "ConnectionsFeature", dependencies: ["NativeFeatureAPI", "ThermoUI", "ThermoL10n", "ModuleKit", "AgentCore"], linkerSettings: [.linkedFramework("CoreWLAN"), .linkedFramework("IOBluetooth"), .linkedFramework("CoreAudio"), .linkedFramework("AudioToolbox"), .linkedFramework("CoreLocation")]),
         // Arranges the front window through Accessibility; runs as the user.
         .target(name: "WindowLayoutsFeature", dependencies: ["NativeFeatureAPI", "HotkeyCore", "ThermoUI", "ThermoL10n", "ModuleKit"]),
+        .target(name: "NetworkFeature", dependencies: ["NativeFeatureAPI", "ThermoUI", "ThermoL10n", "ModuleKit", "AgentCore", "AgentDoctor", "CleanKit"]),
         .target(name: "ThermoUI", dependencies: ["ThermoL10n"]),
         // Bundled offline web apps (PDF, Photo Studio, Time Tracking) hosted in sandboxed web views.
         .target(name: "WebAppsFeature", dependencies: ["NativeFeatureAPI", "ThermoUI", "ThermoL10n", "ModuleKit"], linkerSettings: [.linkedFramework("WebKit")]),
@@ -138,7 +139,7 @@ let package = Package(
         .target(name:"ThermoShell",dependencies:["WasmHost","ModuleDevKit","SearchControlAPI","CaptureControlAPI","ToolsControlAPI","CaptureControlAdapter","ThermoKernel","SystemServicesAPI","NativeFeatureAPI","ThermoUI","ThermoL10n","ModuleKit","ModuleHost","ModuleKernelCore","ThermoKit","CleanKit","AgentCore","DocumentPreviewAPI","DocumentPreviewHost","HotkeyCore",.product(name:"Sparkle",package:"Sparkle")],
             linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("SwiftUI"), .linkedFramework("Charts"), .linkedFramework("AVKit"), .linkedFramework("WebKit"), .linkedFramework("Quartz"), .linkedFramework("CoreAudio"), .linkedFramework("AudioToolbox")]
         ),
-        .target(name:"ThermoComposition",dependencies:["ThermoShell","ModuleDevTesting","SearchControlAPI","CaptureControlAPI","SystemServicesAPI","NativeFeatureAPI","ModuleKit","CleanKit","ThermoL10n","PerformanceFeature","MenuBarFeature","CaptureFeature","SearchFeature","DiskFeature","AgentDiagnosticsFeature","SpaceFeature","AppsFeature","BrowserFeature","DownloadFeature","HistoryFeature","ConnectionsFeature","DisplaysFeature","ClaudeFeature","CheckupFeature","PluginsFeature","ToolsFeature","WebAppsFeature","WindowLayoutsFeature"]),
+        .target(name:"ThermoComposition",dependencies:["ThermoShell","ModuleDevTesting","SearchControlAPI","CaptureControlAPI","SystemServicesAPI","NativeFeatureAPI","ModuleKit","CleanKit","ThermoL10n","PerformanceFeature","MenuBarFeature","CaptureFeature","SearchFeature","DiskFeature","AgentDiagnosticsFeature","SpaceFeature","AppsFeature","BrowserFeature","DownloadFeature","HistoryFeature","ConnectionsFeature","DisplaysFeature","NetworkFeature","ClaudeFeature","CheckupFeature","PluginsFeature","ToolsFeature","WebAppsFeature","WindowLayoutsFeature"]),
         .executableTarget(name:"ThermoApp",dependencies:["ThermoComposition"]),
         .testTarget(name:"CaptureFeatureTests",dependencies:["CaptureControlAPI","CaptureFeature","NativeFeatureAPI","CaptureCore","CaptureScriptCore","HotkeyCore","ThermoUI","ThermoL10n","ModuleKit","AgentCore"]),
         .testTarget(name:"ThermoUITests",dependencies:["ThermoUI"]),
@@ -158,6 +159,7 @@ let package = Package(
         .testTarget(name: "DisplaysFeatureTests", dependencies: ["DisplaysFeature", "NativeFeatureAPI", "ModuleKit", "ThermoL10n"]),
         .testTarget(name: "ConnectionsFeatureTests", dependencies: ["ConnectionsFeature", "NativeFeatureAPI", "ModuleKit"]),
         .testTarget(name: "WindowLayoutsFeatureTests", dependencies: ["WindowLayoutsFeature", "NativeFeatureAPI", "HotkeyCore", "ModuleKit", "ThermoL10n"]),
+        .testTarget(name: "NetworkFeatureTests", dependencies: ["NetworkFeature", "NativeFeatureAPI", "ModuleKit", "AgentCore", "AgentDoctor", "CleanKit", "ThermoL10n"]),
         .testTarget(name: "WebAppsFeatureTests", dependencies: ["WebAppsFeature", "ThermoL10n"]),
         .testTarget(name: "ToolsFeatureTests", dependencies: ["ToolsFeature", "ToolsControlAPI", "ThermoL10n", "NativeFeatureAPI", "ModuleKit", "AgentCore", "ThermoKit", "CleanKit", "HotkeyCore", "SystemServicesAPI"]),
         .testTarget(name: "ThermoCLITests", dependencies: ["thermo", "ModuleKit", .product(name: "MCP", package: "swift-sdk")]),

@@ -90,6 +90,8 @@ public struct ProcessListeners: Codable, Sendable, Equatable {
             let kind: Endpoint.AddressKind = parsed.s_addr == 0 ? .wildcardAddress : UInt32(bigEndian:parsed.s_addr) >> 24 == 127 ? .loopback : .specifiedAddress
             return .init(address:address,port:port,family:family,addressKind:kind)
         }
+        // An IPv6 socket bound to an IPv4 address (Java does this) is listed as "127.0.0.1:8080"; it answers over IPv4.
+        if !value.hasPrefix("["), !address.contains(":") { return endpoint(value,family:"IPv4") }
         let parts=address.split(separator:"%",omittingEmptySubsequences:false)
         guard parts.count <= 2, let host=parts.first,
               parts.count == 1 || (!parts[1].isEmpty && parts[1].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_.-".contains($0)) })) else { return nil }
