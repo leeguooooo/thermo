@@ -35,6 +35,11 @@ enum FanControlPresentation {
         !fans.isEmpty && fans.allSatisfy { $0.rpm == 0 && stopped.contains($0.id) }
     }
     static func errorText(_ error:String)->String{FanPolicyText.error(error)}
+    static func curveErrorText(_ error: Error) -> String {
+        guard case let FanControlError.badCurve(point) = error else { return errorText("\(error)") }
+        let format = tr("Enter TEMP:RPM points from cool to hot, such as 50:min,70:3000,85:max.")
+        return point.isEmpty ? format : tr("Could not use “%1$@”.", point) + " " + format
+    }
     static func observation(_ state: FanControlState?, fan: Int) -> String {
         guard let state else { return tr("Hardware verification unavailable") }
         if let failure = state.failure { return tr("Control error: %1$@", errorText(failure)) }

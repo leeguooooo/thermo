@@ -1106,6 +1106,8 @@ let zhHans: [String: String] = [
     "Active policy unavailable": "无法读取当前风扇策略",
     "Waiting for helper: %1$@": "等待辅助服务：%1$@",
     "Custom fan curve": "自定义风扇曲线",
+    "Could not use “%1$@”.": "“%1$@”无法使用。",
+    "Enter TEMP:RPM points from cool to hot, such as 50:min,70:3000,85:max.": "请按“温度:转速”填写，温度从低到高，例如 50:min,70:3000,85:max。",
     "Curve temperatures use °C. RPM is limited to this fan’s range.": "曲线温度使用摄氏度，转速限制在这个风扇的范围内。",
     "Review the commands before applying these fixes.": "应用修复前，请检查将要执行的命令。",
     "load per core": "每核负载",
@@ -3110,7 +3112,7 @@ let zhHans: [String: String] = [
     "Updating Thermo's helper first; it turns on when the helper is ready.": "正在先更新 Thermo 辅助程序，就绪后自动开启。",
     "Turn off when the Mac gets hot": "过热时自动关闭",
     "macOS still slows down and shuts down on its own at critical temperatures, and the fan failsafe stays on.": "关闭后 macOS 仍会在温度过高时自动降频，到危险温度会强制关机；风扇超温保护也保持开启。",
-    "Turns itself off only at 20%% battery on battery power; macOS still protects itself from heat.": "仅在使用电池且电量降到 20%% 时自动关闭；过热时 macOS 仍会自行保护。",
+    "Turns itself off only at 20% battery on battery power; macOS still protects itself from heat.": "仅在使用电池且电量降到 20% 时自动关闭；过热时 macOS 仍会自行保护。",
     // Menu bar panel
     "%1$@ h %2$@ min": "%1$@ 小时 %2$@ 分钟",
     "%1$@ left": "剩余 %1$@",

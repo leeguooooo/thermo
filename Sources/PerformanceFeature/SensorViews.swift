@@ -619,7 +619,7 @@ struct FanControlCard: View {
                 c.sensor = sensor
                 apply(.curve(c))
             } catch {
-                curveError = "\(error)"
+                curveError = FanControlPresentation.curveErrorText(error)
             }
         }
     }
@@ -636,7 +636,7 @@ struct FanChart: View {
                     .foregroundStyle(LinearGradient(colors: [Theme.accent.opacity(0.22), Theme.accent.opacity(0)], startPoint: .top, endPoint: .bottom))
                     .interpolationMethod(.monotone)
                 LineMark(x: .value("Time", p.time), y: .value("RPM", p.rpm), series: .value("Segment", "\(p.fan):\(p.segment)"))
-                    .foregroundStyle(by: .value("Fan", "Fan \(p.fan + 1)"))
+                    .foregroundStyle(by: .value("Fan", tr("Fan %1$@", String(p.fan + 1))))
                     .interpolationMethod(.monotone)
             }
         }
