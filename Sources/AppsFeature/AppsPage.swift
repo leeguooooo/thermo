@@ -69,6 +69,8 @@ final class AppsModel: ObservableObject {
     private var orphanInFlight = false
     private var restartOrphans = false
     private(set) var measurementComplete = false
+    private let readRunning: @Sendable ([InstalledApp]) -> Set<String>
+    private var readingRunning = false, rereadRunning = false
 
     init(inventory: @escaping @Sendable (ScanCancellation) -> [InstalledApp] = { AppUninstaller.installed(cancellation:$0) }, reviewPlan: @escaping @Sendable (InstalledApp, [InstalledApp], Bool, ScanCancellation) -> UninstallPlan = { app, all, removeApp, token in
         AppUninstaller.plan(app, installed: all, removeApp: removeApp, cancellation: token)
@@ -76,11 +78,13 @@ final class AppsModel: ObservableObject {
        readOrphans: (@Sendable (ScanCancellation) -> [OrphanData])? = nil,
        readOrphanReport: @escaping @Sendable (ScanCancellation) -> OrphanScanReport = { AppUninstaller.orphanReport(minimumBytes: 1 << 20, cancellation: $0) },
        prepareOrphanData: @escaping @Sendable ([OrphanData], ScanCancellation) -> [OrphanData] = { AppUninstaller.reviewOrphans($0, cancellation: $1) },
-       removeOrphanData: @escaping @Sendable ([OrphanData]) -> [CleanResult] = { AppUninstaller.removeOrphans($0) }) {
+       removeOrphanData: @escaping @Sendable ([OrphanData]) -> [CleanResult] = { AppUninstaller.removeOrphans($0) },
+       readRunning: @escaping @Sendable ([InstalledApp]) -> Set<String> = { AppsModel.runningPaths($0) }) {
         self.inventory = inventory; self.reviewPlan = reviewPlan; self.remove = remove
         self.readOrphans = { token in readOrphans.map { OrphanScanReport(items: $0(token)) } ?? readOrphanReport(token) }
         self.removeOrphanData = removeOrphanData
         self.prepareOrphanData = prepareOrphanData
+        self.readRunning = readRunning
     }
 
     var measuring: Bool { loading }
@@ -89,7 +93,7 @@ final class AppsModel: ObservableObject {
 
     func show(_ tab: AppsTab) {
         switch tab {
-        case .installed: load(ifEmpty: true)
+        case .installed: load(ifEmpty: true); refreshRunning()
         case .leftovers:
             if orphans == nil && (!scanningOrphans || orphanCancellation?.isCancelled == true) { scanOrphans() }
         default: break
@@ -111,12 +115,11 @@ final class AppsModel: ObservableObject {
         work.run(priority: .userInitiated) {
             let found = inventory(token)
             guard !token.isCancelled else { return }
-            let busy = Self.runningPaths(found)
             let indices = Dictionary(found.indices.map { (found[$0].path, $0) }, uniquingKeysWith: { first, _ in first })
             await MainActor.run {
                 guard self.cancellation === token else { return }
                 self.apps = found
-                self.running = busy
+                self.refreshRunning()
             }
             var dates: [String: Date] = [:]
             for app in found {
@@ -176,6 +179,7 @@ final class AppsModel: ObservableObject {
     func stopFeature() { work.stop(); retire() }
     func finishFeatureStop() async {
         await work.finish()
+        readingRunning=false;rereadRunning=false
         apps=[];running=[];lastOpened=[:];orphans=nil;orphanIssues=[];selectedOrphans=[];orphanFailures=[:]
         measured=0;sizeNotice=nil;measurementComplete=false;orphanScanComplete=false
         planning=nil;reviewingOrphans=false;scanningOrphans=false;outcome=nil
@@ -206,8 +210,27 @@ final class AppsModel: ObservableObject {
 
     nonisolated static func runningPaths(_ apps: [InstalledApp]) -> Set<String> {
         guard !apps.isEmpty else { return [] }
-        let table = ProcessTable.current(.init(cpu: false))
-        return Set(apps.filter { AppUninstaller.runningProcess(in: [$0.path], processes: table) != nil }.map(\.path))
+        return AppUninstaller.runningPaths(apps.map(\.path), processes: ProcessTable.current(.init(cpu: false)))
+    }
+
+    /// Which listed apps run right now, read off the main thread by one reader at a time. Only the list's
+    /// tags and buttons follow it; the review and the removal check the live processes themselves.
+    /// `settle`: a quitting app's helpers outlive it for a moment, and one wait covers a burst of notices.
+    func refreshRunning(settle: Bool = false) {
+        guard work.acceptsWork, !apps.isEmpty else { return }
+        guard !readingRunning else { rereadRunning = true; return }
+        readingRunning = true
+        rereadRunning = false
+        let listed = apps, read = readRunning
+        work.run(priority: .userInitiated, onSkipped: { self.readingRunning = false }) {
+            if settle { try? await Task.sleep(nanoseconds: 700_000_000) }
+            let busy = read(listed)
+            await MainActor.run {
+                self.readingRunning = false
+                self.running = busy
+                if self.rereadRunning { self.refreshRunning(settle: settle) }
+            }
+        }
     }
 
     /// Looks the app's files up again and opens the confirmation.
@@ -399,6 +422,7 @@ struct AppsPage: View {
     @State private var residualFilter: SoftwareResultFilter = .all
     @AppStorage("apps.sort") private var sort = AppSort.size
     @State private var open: Set<String> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -431,6 +455,8 @@ struct AppsPage: View {
             footer
         }
         .onAppear { model.show(tab) }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in runningAppsChanged() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in runningAppsChanged() }
         .onChange(of: tab) { t in
             if t != .installed { model.cancelAppReview() }
             if t != .leftovers { model.cancelOrphanReview() }
@@ -465,6 +491,8 @@ struct AppsPage: View {
                          confirm: { model.removeOrphans(picked) }, cancel: { model.orphanReview = nil })
         }
     }
+
+    private func runningAppsChanged() { if tab == .installed { model.refreshRunning(settle: true) } }
 
     struct PlanBox: Identifiable { let plan: UninstallPlan; var id: String { plan.app.path } }
 
@@ -658,7 +686,7 @@ struct AppsPage: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .hoverHighlight()
-        .animation(Theme.standard, value: expanded)
+        .animation(Theme.standard.unlessReduced(reduceMotion), value: expanded)
         .contextMenu {
             Button(tr("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: a.path)]) }
             if let id = a.bundleID {
@@ -808,8 +836,8 @@ struct AppsPage: View {
         .padding(.horizontal, 14).padding(.vertical, 10)
         .background(ticked ? Theme.accent.opacity(0.07) : .clear)
         .hoverHighlight()
-        .animation(Theme.standard, value: expanded)
-        .animation(Theme.quick, value: ticked)
+        .animation(Theme.standard.unlessReduced(reduceMotion), value: expanded)
+        .animation(Theme.quick.unlessReduced(reduceMotion), value: ticked)
     }
 
     var footer: some View {

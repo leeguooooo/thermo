@@ -279,4 +279,43 @@ final class AppsModelTests: XCTestCase {
         XCTAssertEqual(after.map(\.bundleID), ["com.gone.two"])
         XCTAssertEqual(after.first?.items.map(\.path), ["/l/3"])
     }
+
+    private final class RunningApps: @unchecked Sendable {
+        let lock = NSLock()
+        private var paths: Set<String>
+        private var reads = 0
+        init(_ paths: Set<String>) { self.paths = paths }
+        func set(_ value: Set<String>) { lock.lock(); paths = value; lock.unlock() }
+        func read() -> Set<String> { lock.lock(); defer { lock.unlock() }; reads += 1; return paths }
+        var count: Int { lock.lock(); defer { lock.unlock() }; return reads }
+    }
+
+    @MainActor func testQuittingAnAppMakesItRemovableWithoutAnotherInventory() async {
+        let listed = app("A"), inventories = OrphanCalls(), live = RunningApps([listed.path])
+        let model = AppsModel(inventory: { _ in _ = inventories.next(); return [listed] }, readRunning: { _ in live.read() })
+        model.show(.installed); await model.work.finish()
+        XCTAssertEqual(model.running, [listed.path])
+        live.set([])
+        model.show(.installed); await model.work.finish()
+        XCTAssertTrue(model.running.isEmpty, "coming back to the page rereads what runs")
+        live.set([listed.path])
+        let before = live.count
+        for _ in 0..<20 { model.refreshRunning(settle: true) }
+        await model.work.finish()
+        XCTAssertEqual(model.running, [listed.path])
+        XCTAssertLessThanOrEqual(live.count - before, 2, "a burst of launch and quit notices shares one reader")
+        XCTAssertEqual(inventories.count, 1)
+    }
+
+    @MainActor func testTheListAppearsBeforeTheRunningCheckReturns() async throws {
+        let listed = app("A"), release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let model = AppsModel(inventory: { _ in [listed] }, readRunning: { _ in _ = release.wait(timeout: .now() + 5); return [listed.path] })
+        model.show(.installed)
+        for _ in 0..<200 where model.apps.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(model.apps.map(\.path), [listed.path])
+        XCTAssertTrue(model.running.isEmpty)
+        release.signal(); await model.work.finish()
+        XCTAssertEqual(model.running, [listed.path])
+    }
 }

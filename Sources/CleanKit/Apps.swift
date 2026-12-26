@@ -502,6 +502,25 @@ public enum AppUninstaller {
         }
     }
 
+    /// Which of `paths` a running process was started from. Each executable is resolved once and looked
+    /// up by the folders above it, so a long app list does not repeat that work for every app.
+    public static func runningPaths(_ paths: [String], processes: ProcessTable) -> Set<String> {
+        var owners: [String: [String]] = [:]
+        for path in paths { owners[Guard.deletionLocation(path), default: []].append(path) }
+        var running = Set<String>()
+        for exe in Set(processes.entries.compactMap(\.executable)) {
+            let real = URL(fileURLWithPath: exe).resolvingSymlinksInPath().path
+            for start in [real, (exe as NSString).deletingLastPathComponent] {
+                var place = start
+                while place.count > 1 {
+                    if let found = owners[place] { running.formUnion(found) }
+                    place = (place as NSString).deletingLastPathComponent
+                }
+            }
+        }
+        return running
+    }
+
     // MARK: - Uninstalling
 
     /// Apps whose own folders hold what people would not want to lose with the app: browser

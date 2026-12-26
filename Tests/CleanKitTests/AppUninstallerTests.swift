@@ -452,4 +452,24 @@ final class AppUninstallerTests: XCTestCase {
         XCTAssertEqual(why, "Locked belongs to the administrator account, so Thermo cannot move it. Drag it to the Trash in Finder, which asks for your password.")
         XCTAssertTrue(FileManager.default.fileExists(atPath: path))
     }
+
+    func testRunningPathsMatchesTheSingleAppCheckThroughLinks() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath().path
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        for name in ["A", "AB", "Real", "Idle"] {
+            try FileManager.default.createDirectory(atPath: root + "/\(name).app/Contents/MacOS", withIntermediateDirectories: true)
+            try Data().write(to: URL(fileURLWithPath: root + "/\(name).app/Contents/MacOS/run"))
+        }
+        try FileManager.default.createSymbolicLink(atPath: root + "/launcher", withDestinationPath: root + "/Real.app/Contents/MacOS/run")
+        let table = ProcessTable(entries: [
+            AgentProcess(pid: 10, name: "a", executable: root + "/A.app/Contents/MacOS/run"),
+            AgentProcess(pid: 11, name: "a2", executable: root + "/A.app/Contents/MacOS/run"),
+            AgentProcess(pid: 12, name: "linked", executable: root + "/launcher"),
+            AgentProcess(pid: 13, name: "unknown"),
+        ])
+        let apps = ["A", "AB", "Real", "Idle"].map { root + "/\($0).app" }
+        let running = AppUninstaller.runningPaths(apps, processes: table)
+        XCTAssertEqual(running, [apps[0], apps[2]])
+        XCTAssertEqual(running, Set(apps.filter { AppUninstaller.runningProcess(in: [$0], processes: table) != nil }))
+    }
 }
