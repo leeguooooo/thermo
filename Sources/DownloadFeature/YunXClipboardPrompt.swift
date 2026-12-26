@@ -138,7 +138,7 @@ struct YunXClipboardPromptView: View {
             // Appears under the pointer, as on a notification.
             Button(action: ignore) {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
-                    .frame(width: 18, height: 18).background(.regularMaterial, in: Circle())
+                    .frame(width: 22, height: 22).background(.regularMaterial, in: Circle())
                     .overlay(Circle().strokeBorder(.primary.opacity(0.12)))
             }
             .buttonStyle(.plain).opacity(hover ? 1 : 0).offset(x: -4, y: -4)

@@ -107,7 +107,7 @@ struct YunXAccountTile: View {
     private func row(_ account: YunXAccount) -> some View {
         let name = account.nickname.isEmpty ? tr("Unnamed account") : account.nickname
         return HStack(spacing: 6) {
-            Text(String(name.prefix(1))).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
+            Text(String(name.prefix(1))).font(Theme.label.weight(.semibold)).foregroundStyle(.white)
                 .frame(width: 20, height: 20)
                 .background(Circle().fill(account.isPrimary ? Theme.accent : Theme.textTertiary))
                 .accessibilityHidden(true)

@@ -350,7 +350,7 @@ final class YunXDownloadModel: ObservableObject {
     func reloadAccounts() {
         guard work.acceptsWork else{return}
         do { accounts = try vault.accounts() } catch {
-            if !YunXKeychainSession.shared.authorizationRequired { self.error = error.localizedDescription }
+            if !YunXKeychainSession.shared.authorizationRequired { self.error = YunXErrorText.text(error) }
         }
         updateKeychainAuthorization()
     }
@@ -376,7 +376,7 @@ final class YunXDownloadModel: ObservableObject {
                 switch result {
                 case let .success(list): self.accounts = list
                 case let .failure(error):
-                    if !YunXKeychainSession.shared.authorizationRequired { self.error = error.localizedDescription }
+                    if !YunXKeychainSession.shared.authorizationRequired { self.error = YunXErrorText.text(error) }
                 }
                 self.restoreJobs()
                 self.updateKeychainAuthorization()
@@ -416,7 +416,7 @@ final class YunXDownloadModel: ObservableObject {
         edit { try vault.setPrimary(id: account.id) } }
 
     private func edit(_ change: () throws -> Void) {
-        do { try change() } catch { self.error = error.localizedDescription }
+        do { try change() } catch { self.error = YunXErrorText.text(error) }
         reloadAccounts()
     }
 
@@ -710,7 +710,7 @@ final class YunXDownloadModel: ObservableObject {
     private func settingsChanged(from old: YunXSettings) {
         guard work.acceptsWork,settings != old else { return }
         limit.value = settings.speedLimitBytes
-        do { try settingsStore.save(settings, previous: old) } catch { self.error = error.localizedDescription }
+        do { try settingsStore.save(settings, previous: old) } catch { self.error = YunXErrorText.text(error) }
         guard settings.gopeed != old.gopeed || settings.p2pMaxRunning != old.p2pMaxRunning, let gopeed else { return }
         let current = settings
         work.runOnMain { _ = try? await gopeed.applyRuntimeConfig(maxRunning: current.p2pMaxRunning, settings: current.gopeed) }
@@ -726,7 +726,7 @@ final class YunXDownloadModel: ObservableObject {
         do {
             let content = try await AuthBackupManager(store: YunXBackupStore(vault: vault)).export(password: password)
             try AuthBackupManager.save(content, to: url)
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = YunXErrorText.text(error) }
     }
 
     func importBackup(_ url: URL, password: String) async {
@@ -735,7 +735,7 @@ final class YunXDownloadModel: ObservableObject {
         do {
             let content = try String(contentsOf: url, encoding: .utf8)
             _ = try await AuthBackupManager(store: YunXBackupStore(vault: vault)).import(content, password: password.isEmpty ? nil : password)
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = YunXErrorText.text(error) }
         reloadAccounts()
     }
 
@@ -753,9 +753,7 @@ final class YunXDownloadModel: ObservableObject {
             foregroundOperations -= 1
             busy = foregroundOperations > 0
         }
-        do { try await body() } catch is CancellationError {} catch let failure as VideoParseException {
-            error = failure.userMessage
-        } catch { self.error = error.localizedDescription }
+        do { try await body() } catch is CancellationError {} catch { self.error = YunXErrorText.text(error) }
     }
 
     func open() async {
@@ -922,7 +920,7 @@ final class YunXDownloadModel: ObservableObject {
                 self?.cancelled(id)
             } catch {
                 // The record stays, so the partial file can be picked up after a restart.
-                let message = error.localizedDescription
+                let message = YunXErrorText.text(error)
                 self?.jobStore.update(id) { $0.failure = message }
                 let saved = self?.jobStore.load().contains { $0.id == id } ?? false
                 self?.update(id) { $0.state = .failed(message); $0.canRetry = saved }
@@ -1159,7 +1157,7 @@ final class YunXDownloadModel: ObservableObject {
         do {
             _ = try await FfmpegProvisioner(root: try toolsRoot()).provision()
             download(media)
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = YunXErrorText.text(error) }
     }
 
     /// Declined: the built-in muxer handles fragmented MP4 for the rest of this run.
@@ -1376,7 +1374,7 @@ final class YunXDownloadModel: ObservableObject {
                 else if let task = tasks[job.id] { await task.pause() }
                 else { return }
                 update(job.id) { if $0.state == .running { $0.state = .paused } }
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = YunXErrorText.text(error) }
         }
     }
 
@@ -1398,7 +1396,7 @@ final class YunXDownloadModel: ObservableObject {
                 else if let task = tasks[job.id] { await task.start() }
                 else { return }
                 update(job.id) { if $0.state == .paused { $0.state = .running } }
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = YunXErrorText.text(error) }
         }
     }
 
@@ -1479,7 +1477,7 @@ final class YunXDownloadModel: ObservableObject {
             let engine = try p2pEngine()
             guard await engine.isInstalled else { pendingP2P = url; return }
             await prepareP2P(url, engine: engine)
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = YunXErrorText.text(error) }
     }
 
     /// Fetches the Gopeed kernel, only after the page has asked.
@@ -1494,7 +1492,7 @@ final class YunXDownloadModel: ObservableObject {
             let engine = try p2pEngine()
             _ = try await GopeedKernelProvisioner(root: try toolsRoot()).provision(engine: engine)
             await prepareP2P(url, engine: engine)
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = YunXErrorText.text(error) }
     }
 
     /// A kernel from an older pin is replaced here, before anything can launch it.
@@ -1519,7 +1517,7 @@ final class YunXDownloadModel: ObservableObject {
                 return
             }
             startP2P(url, engine: engine, select: [])
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = YunXErrorText.text(error) }
     }
 
     /// Gopeed was started only to list the torrent, so with no job on it, it stops again.

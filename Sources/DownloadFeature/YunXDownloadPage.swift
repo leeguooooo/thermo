@@ -528,7 +528,7 @@ struct YunXJobList: View {
     private func groupRow(_ group: YunXJobGroup) -> some View {
         let shut = collapsed.contains(group.id)
         return Button {
-            withAnimation(Theme.quick) { if shut { collapsed.remove(group.id) } else { collapsed.insert(group.id) } }
+            withAnimation(Theme.quick.unlessReduced(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { if shut { collapsed.remove(group.id) } else { collapsed.insert(group.id) } }
         } label: {
             HStack(spacing: Theme.Space.s) {
                 DisclosureChevron(expanded: !shut)
@@ -863,7 +863,7 @@ struct YunXLoginSheet: View {
         message = nil
         Task {
             defer { saving = false }
-            do { challenge = try await model.sendSms(platform, phone: account) } catch { message = error.localizedDescription }
+            do { challenge = try await model.sendSms(platform, phone: account) } catch { message = YunXErrorText.text(error) }
         }
     }
 
@@ -886,7 +886,7 @@ struct YunXLoginSheet: View {
                     try await model.formLogin(platform, account: account, password: password)
                 }
                 dismiss()
-            } catch { message = error.localizedDescription }
+            } catch { message = YunXErrorText.text(error) }
         }
     }
 }
