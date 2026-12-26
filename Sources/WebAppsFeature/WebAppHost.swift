@@ -246,9 +246,14 @@ extension WebAppHost: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         let alert = NSAlert(); alert.messageText = message; alert.runModal(); completionHandler()
     }
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
+        completionHandler(Self.confirmation(message).runModal() == .alertFirstButtonReturn)
+    }
+    static func confirmation(_ message: String) -> NSAlert {
         let alert = NSAlert(); alert.messageText = message
-        alert.addButton(withTitle: "OK"); alert.addButton(withTitle: "Cancel")
-        completionHandler(alert.runModal() == .alertFirstButtonReturn)
+        alert.addButton(withTitle: tr("Continue")); alert.addButton(withTitle: tr("Cancel"))
+        // AppKit gives Escape only to a button titled "Cancel" in English.
+        alert.buttons[1].keyEquivalent = "\u{1b}"
+        return alert
     }
     /// `window.open` (e.g. a print preview) stays inside the same view instead of a new window.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
