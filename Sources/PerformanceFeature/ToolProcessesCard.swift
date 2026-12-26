@@ -187,14 +187,14 @@ struct ToolRescueRow: View {
             if model.rescueProcesses > 0 && strained {
                 HStack(alignment: .top, spacing: 6) {
                     Text(tr("AI agents left %1$@ tool processes behind (%2$@).", String(model.rescueProcesses), MemoryFormat.string(kibibytes: model.rescueKB)))
-                        .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                        .font(Theme.caption).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     Button(model.working ? tr("Stopping…") : tr("End them…")) { confirming = true }
                         .controlSize(.small).modifier(ActionButtonStyle(prominent: true)).disabled(model.working)
                 }
             }
             if let feedback = model.feedback {
-                Text(feedback).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(feedback).font(Theme.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.leading, indent)

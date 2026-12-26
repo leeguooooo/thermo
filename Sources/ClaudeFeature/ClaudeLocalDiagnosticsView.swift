@@ -47,7 +47,7 @@ struct ClaudeLocalDiagnosticsView: View {
                     if let report {
                         Text(tr("Some results remain unknown. This report cannot predict account suspension or establish what Claude sends."))
                             .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
-                        Text(report.generatedAt).font(.caption.monospaced()).foregroundStyle(Theme.textTertiary)
+                        Text(report.generatedAt).font(Theme.mono).foregroundStyle(Theme.textTertiary)
                         HStack {
                             Button(tr("Save redacted report…")) { save(report) }.buttonStyle(PillButtonStyle())
                             Link(tr("Open IP Check"), destination: URL(string: "https://ip-check.leeguoo.com/#local-diagnostics")!)
@@ -56,9 +56,9 @@ struct ClaudeLocalDiagnosticsView: View {
                             VStack(alignment: .leading, spacing: Theme.Space.m) {
                                 ForEach(report.checks) { check in
                                     VStack(alignment: .leading, spacing: 3) {
-                                        Text(tr(check.title)).font(.headline)
+                                        Text(tr(check.title)).font(Theme.heading)
                                         Text(tr(check.status.displayName) + " · " + tr(check.value)).font(Theme.secondary)
-                                        Text(check.source).font(.caption.monospaced()).foregroundStyle(Theme.textTertiary)
+                                        Text(check.source).font(Theme.mono).foregroundStyle(Theme.textTertiary)
                                         if !check.note.isEmpty { Text(tr(check.note)).font(Theme.secondary).foregroundStyle(Theme.textSecondary) }
                                     }.frame(maxWidth: .infinity, alignment: .leading)
                                 }

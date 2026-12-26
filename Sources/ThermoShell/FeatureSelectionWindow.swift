@@ -1,6 +1,7 @@
 import AppKit
 import ModuleKit
 import SwiftUI
+import ThermoUI
 import ThermoL10n
 
 /// Stages choices without enabling features. Continue saves them before startup can prewarm anything.
@@ -47,7 +48,7 @@ private struct FeatureSelectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(tr("Choose your Thermo features")).font(.title2.bold())
+            Text(tr("Choose your Thermo features")).font(Theme.heading)
             Text(tr("Start with capture, menu bar, performance and search. Add anything else you need. You can change every choice in Settings → Features."))
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
@@ -58,7 +59,7 @@ private struct FeatureSelectionView: View {
                         })) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Label(tr(feature.name), systemImage: feature.symbol)
-                                Text(tr(feature.summary)).font(.caption).foregroundStyle(.secondary)
+                                Text(tr(feature.summary)).font(Theme.caption).foregroundStyle(.secondary)
                             }
                         }
                         .toggleStyle(.checkbox)

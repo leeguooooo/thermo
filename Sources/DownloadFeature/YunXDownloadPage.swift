@@ -96,7 +96,7 @@ struct YunXDownloadPage: View {
         .sheet(item: Binding(get: { model.preview }, set: { if $0 == nil { model.closePreview() } })) { preview in
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 HStack {
-                    Text(preview.title).font(.headline).lineLimit(1)
+                    Text(preview.title).font(Theme.heading).lineLimit(1)
                     Spacer()
                     Button(tr("Close")) { model.closePreview() }.buttonStyle(PillButtonStyle())
                 }
@@ -697,7 +697,7 @@ struct YunXSavePickerSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
-            Text(tr("Save to drive")).font(.headline)
+            Text(tr("Save to drive")).font(Theme.heading)
             if let picker = model.savePicker {
                 HStack(spacing: 4) {
                     ForEach(Array(picker.trail.enumerated()), id: \.offset) { index, item in
@@ -728,7 +728,7 @@ struct YunXTorrentSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
-            Text(model.torrentPick?.name ?? "").font(.headline).lineLimit(2)
+            Text(model.torrentPick?.name ?? "").font(Theme.heading).lineLimit(2)
             if let pick = model.torrentPick {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
@@ -739,7 +739,7 @@ struct YunXTorrentSheet: View {
                                 HStack {
                                     Text(file.displayPath).lineLimit(1)
                                     Spacer()
-                                    Text(ByteFormat.string(file.size)).font(.caption).foregroundStyle(Theme.textSecondary)
+                                    Text(ByteFormat.string(file.size)).font(Theme.caption).foregroundStyle(Theme.textSecondary)
                                 }
                             }.toggleStyle(.checkbox)
                         }
@@ -767,9 +767,9 @@ struct YunXBackupSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
-            Text(isExport ? tr("Export backup") : tr("Import backup")).font(.headline)
+            Text(isExport ? tr("Export backup") : tr("Import backup")).font(Theme.heading)
             Text(isExport ? tr("The backup is encrypted with this password of at least 8 characters. It cannot be recovered.") : tr("Leave empty if the backup is not encrypted."))
-                .font(.callout).foregroundStyle(Theme.textSecondary)
+                .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
             SecureField(tr("Password"), text: $password).textFieldStyle(.roundedBorder)
             HStack {
                 Spacer()
@@ -811,7 +811,7 @@ struct YunXLoginSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
-            Text(tr("Sign in to %1$@", target.title)).font(.headline)
+            Text(tr("Sign in to %1$@", target.title)).font(Theme.heading)
             if modes.count > 1 {
                 Picker("", selection: Binding(get: { current }, set: { mode = $0; challenge = nil; message = nil })) {
                     ForEach(modes, id: \.self) { Text(title($0)).tag($0) }
@@ -829,7 +829,7 @@ struct YunXLoginSheet: View {
                         .buttonStyle(PillButtonStyle()).disabled(saving || account.isEmpty)
                 }
             }
-            if let message { Text(message).font(.callout).foregroundStyle(.red) }
+            if let message { Text(message).font(Theme.secondary).foregroundStyle(Theme.danger) }
             HStack {
                 Spacer()
                 if saving { ProgressView().controlSize(.small) }

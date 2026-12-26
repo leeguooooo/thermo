@@ -27,14 +27,14 @@ struct PulseCard: View {
             if headline {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: !pulse.sampled ? "hourglass" : pulse.severity == .green ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(pulse.sampled ? pulse.severity : .secondary).font(.title3)
+                    .foregroundStyle(pulse.sampled ? pulse.severity : .secondary).font(Theme.heading)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(pulse.sampled ? pulse.verdict : tr("Checking what your Mac is busy with…")).font(.callout.weight(.semibold))
-                    if let c = pulse.culprit { Text(c).font(.caption).foregroundStyle(.secondary) }
+                    Text(pulse.sampled ? pulse.verdict : tr("Checking what your Mac is busy with…")).font(Theme.secondary.weight(.semibold))
+                    if let c = pulse.culprit { Text(c).font(Theme.caption).foregroundStyle(Theme.textSecondary) }
                 }
             }
             if let next = pulse.current?.nextStep {
-                Text(next.text).font(.caption).foregroundStyle(.secondary)
+                Text(next.text).font(Theme.caption).foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true).padding(.leading, indent)
             }
             }
@@ -45,27 +45,27 @@ struct PulseCard: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 4) {
-                            Text(h.name).font(.callout).lineLimit(1)
+                            Text(h.name).font(Theme.secondary).lineLimit(1)
                             if !renderingPreview, let identity = h.applicationIdentity ?? h.processIdentities?.first {
                                 Button { explaining = .init(identity: identity, candidates: h.processIdentities ?? []) } label: { Image(systemName: "info.circle").glyphTarget() }
                                     .buttonStyle(.plain).help(tr("Why is this running?"))
                                     .accessibilityLabel(tr("Why is %1$@ running?", h.name))
                             }
                             if h.pids.count > 1 && h.app == nil {
-                                Text("×\(h.pids.count)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                                Text("×\(h.pids.count)").font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
                             }
                         }
                         if let where_ = origin(h) {
                             // The project's own folder name, never cut mid-word; the full path on hover.
-                            Text(where_).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                            Text(where_).font(Theme.caption).foregroundStyle(Theme.textSecondary).lineLimit(1).truncationMode(.tail)
                                 .help(h.project ?? "")
                         }
                     }
                     Spacer(minLength: 4)
-                    Text(String(format: "%.0f%%", h.cpu)).font(.callout.monospacedDigit())
+                    Text(String(format: "%.0f%%", h.cpu)).font(Theme.secondary.monospacedDigit())
                         .foregroundStyle(h.cpu >= 100 ? .red : h.cpu >= 50 ? .orange : .primary)
                         .frame(width: 44, alignment: .trailing)
-                    Text(memoryText(h.memoryKB)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(memoryText(h.memoryKB)).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
                         .frame(width: 58, alignment: .trailing)
                     // Fixed width whether or not there is a button, so the columns line up.
                     Group {
@@ -84,7 +84,7 @@ struct PulseCard: View {
                 // A big app, split: its GPU process and heaviest pages.
                 if let parts = h.parts, !parts.isEmpty {
                     Text(parts.map { "\(roleText($0.role)) \(memoryText($0.memoryKB))" }.joined(separator: " · "))
-                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                        .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary).lineLimit(1)
                         .padding(.leading, indent)
                 }
                 // A browser: which of its pages is the problem (measured only when asked).
@@ -92,12 +92,12 @@ struct PulseCard: View {
                     Button(tr("View pages")) {
                         navigation.showBrowser(h)
                     }
-                    .controlSize(.small).buttonStyle(.link).font(.caption)
+                    .controlSize(.small).buttonStyle(.link).font(Theme.caption)
                     .padding(.leading, indent)
                 }
                 if let a = h.advice {
                     HStack(alignment: .top, spacing: 6) {
-                        Text(a.text).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                        Text(a.text).font(Theme.caption).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 4)
                         if !renderingPreview {
                             Button(pulse.restarting == h.name ? tr("Restarting…") : tr("Restart")) { restartTarget = h }
@@ -112,7 +112,7 @@ struct PulseCard: View {
             if !renderingPreview { ToolRescueRow(active: active, strained: pulse.memory != .normal, indent: indent) }
             if let u = pulse.unresponsive, u.appPath != nil, !renderingPreview {
                 HStack(alignment: .top, spacing: 6) {
-                    Text(SystemPulse.unresponsiveText(u)).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    Text(SystemPulse.unresponsiveText(u)).font(Theme.caption).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     Button(tr("Force quit…")) { var forced = u; forced.force = true; forcing = forced }
                         .controlSize(.small).modifier(ActionButtonStyle(prominent: true))
@@ -122,7 +122,7 @@ struct PulseCard: View {
             if !renderingPreview {
                 ForEach(pulse.closedAppsToOffer()) { app in
                     HStack(spacing: 6) {
-                        Text(tr("%1$@ was closed from here.", app.name)).font(.caption).foregroundStyle(.secondary)
+                        Text(tr("%1$@ was closed from here.", app.name)).font(Theme.caption).foregroundStyle(Theme.textSecondary)
                         Spacer(minLength: 4)
                         Button(tr("Open again")) { pulse.reopen(app) }.controlSize(.small).modifier(ActionButtonStyle(prominent: false))
                     }
@@ -130,20 +130,20 @@ struct PulseCard: View {
                 }
             }
             if let problem = pulse.quitProblem {
-                Text(problem).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).padding(.leading, indent)
+                Text(problem).font(Theme.caption).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true).padding(.leading, indent)
             }
             if let problem = pulse.restartProblem {
-                Text(problem).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).padding(.leading, indent)
+                Text(problem).font(Theme.caption).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true).padding(.leading, indent)
             }
             if let feedback = pulse.actionFeedback {
-                Text(feedback).font(.caption).foregroundStyle(.secondary)
+                Text(feedback).font(Theme.caption).foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true).padding(.leading, indent)
             }
             if let note = pulse.current?.diskText {
-                Text(note).font(.caption).foregroundStyle(.orange).padding(.leading, indent)
+                Text(note).font(Theme.caption).foregroundStyle(Theme.caution).padding(.leading, indent)
             }
             if let note = pulse.current?.swapDiskText {
-                Text(note).font(.caption2).foregroundStyle(.secondary).padding(.leading, indent)
+                Text(note).font(Theme.caption).foregroundStyle(Theme.textSecondary).padding(.leading, indent)
             }
             if headline {
                 PulseHistoryChart(recorder: recorder)
@@ -337,10 +337,10 @@ struct PulseCard: View {
 
     func label(_ title: String, _ value: String, _ color: Color) -> some View {
         HStack(spacing: 3) {
-            Text(title).foregroundStyle(.secondary)
+            Text(title).foregroundStyle(Theme.textSecondary)
             Text(value).foregroundStyle(color)
         }
-        .font(.caption)
+        .font(Theme.caption)
     }
 
     var thermalText: String {

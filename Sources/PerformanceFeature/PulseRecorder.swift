@@ -221,7 +221,7 @@ struct PulseHistoryChart: View {
         if recorder.recent.count >= 2 {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text(tr("Load, last %1$@ h", String(hours))).font(.caption2).foregroundStyle(.secondary)
+                    Text(tr("Load, last %1$@ h", String(hours))).font(Theme.caption).foregroundStyle(Theme.textSecondary)
                     Spacer()
                     Picker("", selection: $hours) { Text("1h").tag(1); Text("6h").tag(6) }
                         .pickerStyle(.segmented).labelsHidden().frame(width: 80).controlSize(.mini)
@@ -230,9 +230,9 @@ struct PulseHistoryChart: View {
                     AreaMark(x: .value("t", r.t), y: .value("load", r.load1 / Double(max(1, r.cores))))
                         .foregroundStyle(.orange.opacity(0.25))
                     LineMark(x: .value("t", r.t), y: .value("load", r.load1 / Double(max(1, r.cores))))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.caution)
                     if let p = picked, p.t == r.t {
-                        RuleMark(x: .value("t", p.t)).foregroundStyle(.secondary)
+                        RuleMark(x: .value("t", p.t)).foregroundStyle(Theme.textSecondary)
                     }
                 }
                 .chartYAxis(.hidden)
@@ -249,7 +249,7 @@ struct PulseHistoryChart: View {
                     }
                 }
                 if let p = picked {
-                    Text(caption(p)).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                    Text(caption(p)).font(Theme.caption).foregroundStyle(Theme.textSecondary).lineLimit(2)
                 }
             }
             .padding(.leading, 28)

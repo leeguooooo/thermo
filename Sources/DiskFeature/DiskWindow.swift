@@ -192,6 +192,7 @@ struct DiskHome: View {
                 PageHeader(title: tr("Disk") + " · " + tr("Smart Scan")) {
                     CleanupProtectionsButton(disk: model)
                 }
+                .padding(.bottom, Theme.Space.s)
                 DiskReview(availability: availability, showMap: showMap)
                 DiskCleanupResult(model: model)
                 hero
@@ -341,7 +342,7 @@ struct DiskHome: View {
                     .overlay(Circle().strokeBorder(tone.opacity(0.30), lineWidth: 1))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                    Text(title).font(.title2.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                    Text(title).font(Theme.heading).foregroundStyle(Theme.textPrimary)
                         .accessibilityAddTraits(.isHeader)
                     Text(detail).font(Theme.body).foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

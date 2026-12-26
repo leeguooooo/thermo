@@ -33,7 +33,7 @@ package struct ConfirmSheet: View {
     func list(_ values: [String]) -> some View {
         LazyVStack(alignment: .leading, spacing: 4) {
             ForEach(Array(values.enumerated()), id: \.offset) { _, l in
-                Text(l).font(.caption.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Text(l).font(Theme.mono).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -52,16 +52,16 @@ package struct ConfirmSheet: View {
         let actions = shown(lines), kept = shown(retainedLines), details = shown(detailLines)
         return VStack(alignment: .leading, spacing: 10) {
             if !actions.isEmpty || !inspectingMatches {
-                Text(heading).font(.subheadline.weight(.semibold))
-                if actions.isEmpty { Text(tr("No items selected")).font(.caption).foregroundStyle(.secondary) }
+                Text(heading).font(Theme.sectionTitle)
+                if actions.isEmpty { Text(tr("No items selected")).font(Theme.caption).foregroundStyle(Theme.textSecondary) }
                 else { list(actions) }
             }
             if !kept.isEmpty {
-                Text(tr("Kept in place")).font(.subheadline.weight(.semibold))
+                Text(tr("Kept in place")).font(Theme.sectionTitle)
                 list(kept)
             }
             if !details.isEmpty {
-                Text(tr("Details")).font(.subheadline.weight(.semibold))
+                Text(tr("Details")).font(Theme.sectionTitle)
                 list(details)
             }
             if inspectingMatches && actions.isEmpty && kept.isEmpty && details.isEmpty {
@@ -74,10 +74,10 @@ package struct ConfirmSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: destructive ? "exclamationmark.triangle.fill" : "doc.text.magnifyingglass")
-                    .font(.title2).foregroundStyle(destructive ? Color.orange : Color.accentColor)
+                    .font(Theme.heading).foregroundStyle(destructive ? Color.orange : Color.accentColor)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(Theme.heading).accessibilityAddTraits(.isHeader)
-                    Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(summary).font(Theme.secondary).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             if canSearch {
@@ -108,7 +108,7 @@ package struct ConfirmSheet: View {
                 }
             }
             if let accessory { accessory }
-            Text(footnote).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(footnote).font(Theme.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack(spacing: Theme.Space.s) {
                 Spacer()

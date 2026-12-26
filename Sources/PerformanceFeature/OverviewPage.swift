@@ -12,6 +12,7 @@ import ThermoL10n
 /// (load → temperature → fans → thermal pressure) with the weak link marked, then the busiest
 /// programs with their actions, the other resources in one strip, and the temperature trend.
 struct OverviewPage: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var monitor: PerformanceModel
     let open: (PerformanceDestination) -> Void
     @EnvironmentObject private var pulse: SystemPulse
@@ -154,7 +155,7 @@ struct OverviewPage: View {
         .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
         .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(severityColor.opacity(current == nil ? 0.04 : 0.07)))
         .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(severityColor.opacity(0.22)))
-        .animation(Theme.gentle, value: pulse.severity)
+        .animation(Theme.gentle.unlessReduced(reduceMotion), value: pulse.severity)
         .accessibilityElement(children: .combine)
     }
 
@@ -341,7 +342,7 @@ struct OverviewPage: View {
         .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .hoverHighlight()
-        .animation(Theme.gentle, value: state)
+        .animation(Theme.gentle.unlessReduced(reduceMotion), value: state)
     }
 
     // MARK: Other resources

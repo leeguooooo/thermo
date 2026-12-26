@@ -578,7 +578,7 @@ struct ClaudeCleanupPage: View {
             .disabled(model.busy || model.picked.isEmpty)
             .fixedSize()
         }
-        .animation(Theme.quick, value: count)
+        .animation(Theme.quick.unlessReduced(reduceMotion), value: count)
     }
 }
 
@@ -600,12 +600,12 @@ struct ClaudeResetConfirmation: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 22)).foregroundStyle(.orange)
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 22)).foregroundStyle(Theme.caution)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tr("Reset selected Claude data?")).font(Theme.heading)
                     Text(tr("%1$@ selected · %2$@", String(items.count), ByteFormat.string(items.reduce(0) { $0 + $1.bytes })))
-                        .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
+                        .font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.textSecondary)
                 }
             }
             ScrollView {
@@ -627,7 +627,7 @@ struct ClaudeResetConfirmation: View {
                 }
             }.frame(maxHeight: 240).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 7) {
-                Text(tr("What happens")).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                Text(tr("What happens")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textSecondary)
                 fact("tray.and.arrow.down", tr("Data is moved to a private recovery folder. Active Claude processes and changed paths are checked again before each move."))
                 fact("clock.arrow.circlepath", tr("Restore it later from Recovery records on this page. The recovery folder still uses disk space."))
             }
@@ -669,7 +669,7 @@ struct ClaudeRestoreConfirmation: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(tr("Restore Claude data?")).font(Theme.heading)
-                    Text(batch.created.text(date: .abbreviated, time: .shortened)).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(batch.created.text(date: .abbreviated, time: .shortened)).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
                 }
             }
             InspectorPanel {
@@ -681,13 +681,13 @@ struct ClaudeRestoreConfirmation: View {
                         Text(entry.target.title).font(.system(size: 13))
                         Spacer()
                         Text(entry.restored ? tr("Restored") : ByteFormat.string(entry.bytes))
-                            .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
+                            .font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.textSecondary)
                     }.padding(.horizontal, 12).padding(.vertical, 9)
                 }
             }
             Text(tr("Quit Claude before restoring. New files at the original locations are kept; conflicting items will be skipped."))
                 .font(.system(size: 12)).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
-            Text(batch.id).font(.system(size: 11).monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+            Text(batch.id).font(.system(size: 11).monospaced()).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
             HStack {
                 Button(tr("Cancel"), action: cancel).keyboardShortcut(.cancelAction)
                 Spacer()

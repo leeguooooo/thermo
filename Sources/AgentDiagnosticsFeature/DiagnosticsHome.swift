@@ -26,9 +26,7 @@ struct DiagnosticsHome: View {
                 }
                 if !scanner.history.isEmpty { AgentActivity(scanner: scanner) }
             }
-            .frame(maxWidth: Theme.pageWidth, alignment: .leading)
-            .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.xxl)
-            .frame(maxWidth: .infinity)
+            .pageColumn().padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.xxl)
         }
         .scrollContentBackground(.hidden)
         .sheet(isPresented: $confirming) {
@@ -295,9 +293,7 @@ struct AreaPage: View {
                 }
                 if !scanner.history.isEmpty { AgentActivity(scanner: scanner) }
             }
-            .frame(maxWidth: Theme.pageWidth, alignment: .leading)
-            .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.xxl)
-            .frame(maxWidth: .infinity)
+            .pageColumn().padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.xxl)
         }
         .scrollContentBackground(.hidden)
         .sheet(isPresented: Binding(get: { confirmingFixes != nil }, set: { if !$0 { confirmingFixes = nil } })) {
@@ -687,14 +683,14 @@ struct BatchResult: View {
             VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text(tr("Repair run finished")).font(.title2.weight(.bold))
+                        Text(tr("Repair run finished")).font(Theme.heading)
                         Text(tr("%1$@ actions completed, %2$@ failed", String(max(0, (batch?.done ?? 0) - failed)), String(failed)))
-                            .font(.callout)
+                            .font(Theme.secondary)
                         Text(remaining == 0 ? tr("Nothing left to fix.") : tr("%1$@ still need a decision from you.", String(remaining)))
-                            .font(.callout).foregroundStyle(.secondary)
+                            .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
                         ForEach(batch?.results ?? []) { AgentOutcomeRow(entry: $0).padding(12).glass() }
                         Text(tr("Every step is in ~/Library/Logs/Thermo/fix.log; changed config files were backed up first."))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(Theme.caption).foregroundStyle(Theme.textSecondary)
                     }.padding(24)
                 }
                 Divider()

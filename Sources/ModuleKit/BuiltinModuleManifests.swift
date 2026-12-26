@@ -101,7 +101,7 @@ public enum BuiltinModuleManifests {
     public static let browser=ModuleManifest(
         id:"dev.thermo.tabs",name:"Tab organizer",summary:"Browser tab checks, reviewed closing, saved batches and native grouping.",
         symbol:"rectangle.stack",version:"1.0.0",launch:.onDemand,enabledByDefault:true,
-        entries:[.init(id:"home",kind:.page,title:"Browser pages",symbol:"rectangle.stack",scene:"pages",navigationKey:"4"),
+        entries:[.init(id:"home",kind:.page,title:"Tab organizer",symbol:"rectangle.stack",scene:"pages",navigationKey:"4"),
                  .init(id:"archive",kind:.menuBarItem,title:"Save and close background tabs",symbol:"archivebox",scene:"archive-tabs")])
     public static let connections=ModuleManifest(
         id:"dev.thermo.connections",name:"Connections",summary:"Wi-Fi status, nearby Bluetooth computers and reviewed device and sound controls.",

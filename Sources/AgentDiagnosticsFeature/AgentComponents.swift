@@ -64,7 +64,7 @@ struct StatusIcon: View {
             if !item.enabled {
                 Image(systemName: "minus.circle").foregroundStyle(.tertiary)
             } else if item.severity == nil {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good)
             } else {
                 Image(systemName: AgentStyle.symbol(item.severity)).foregroundStyle(AgentStyle.color(item.severity))
             }
@@ -76,7 +76,7 @@ struct StatusIcon: View {
 struct AgentTag: View {
     let agent: String
     var body: some View {
-        Text(agent).font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+        Text(agent).font(Theme.caption.weight(.medium)).foregroundStyle(Theme.textSecondary)
             .padding(.horizontal, 6).padding(.vertical, 1)
             .background(Capsule().fill(.quaternary))
     }

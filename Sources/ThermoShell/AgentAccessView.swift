@@ -272,7 +272,7 @@ struct AgentAccessSheet: View {
             Image(systemName: done == true ? "checkmark.circle.fill" : done == false ? "circle" : "arrow.right.circle")
                 .foregroundStyle(done == true ? Color.green : .secondary).frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.callout.weight(.medium))
+                Text(title).font(Theme.secondary.weight(.medium))
                 Text(detail).font(Theme.caption).foregroundStyle(Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
                 if let copy {
                     HStack(spacing: 6) {

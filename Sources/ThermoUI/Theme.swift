@@ -225,6 +225,23 @@ package struct SearchField: View {
     var shortcut = true
     var width: CGFloat? = nil
     @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// When the field came on screen: AppKit hands a new page's first text field the keyboard by itself.
+    @State private var appeared = Date.distantPast
+    @State private var requested = false
+
+    /// Focus the user did not ask for is given back, so opening a page does not light up its search field
+    /// or swallow the next key. A click, Tab and ⌘F still focus it at once.
+    package static func isUnrequested(sinceAppearing: TimeInterval, requested: Bool, event: NSEvent.EventType?, keyCode: UInt16?) -> Bool {
+        guard !requested, sinceAppearing < 1 else { return false }
+        switch event {
+        case .leftMouseDown?: return false
+        case .keyDown?: return keyCode != 48
+        default: return true
+        }
+    }
+
+    private func focus() { requested = true; focused = true }
 
     package var body: some View {
         HStack(spacing: 7) {
@@ -234,7 +251,7 @@ package struct SearchField: View {
             if !text.isEmpty {
                 Button {
                     text = ""
-                    focused = true
+                    focus()
                 } label: {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 12))
                         .frame(width: 22, height: 24).contentShape(Rectangle())
@@ -248,13 +265,22 @@ package struct SearchField: View {
         .background(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).fill(Color.white.opacity(focused ? 0.08 : 0.055)))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
             .strokeBorder(focused ? Theme.accent.opacity(0.85) : Theme.border, lineWidth: focused ? 1.5 : 1))
-        .animation(Theme.quick, value: focused)
+        .animation(Theme.quick.unlessReduced(reduceMotion), value: focused)
         .background(shortcutButton)
+        .onAppear { appeared = Date(); requested = false }
+        .onChange(of: focused) { now in
+            guard now else { requested = false; return }
+            let event = NSApp.currentEvent
+            if Self.isUnrequested(sinceAppearing: Date().timeIntervalSince(appeared), requested: requested, event: event?.type,
+                                  keyCode: event?.type == .keyDown ? event?.keyCode : nil) {
+                DispatchQueue.main.async { focused = false }
+            }
+        }
     }
 
     @ViewBuilder var shortcutButton: some View {
         if shortcut {
-            Button("") { focused = true }.keyboardShortcut("f", modifiers: .command)
+            Button("") { focus() }.keyboardShortcut("f", modifiers: .command)
                 .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
     }
@@ -318,11 +344,12 @@ package struct HoverHighlight: ViewModifier {
     package init(radius:CGFloat = 0) {self.radius=radius}
     var radius: CGFloat = 0
     @State private var hover = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     package func body(content: Content) -> some View {
         content
             .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.white.opacity(hover ? 0.035 : 0)))
             .onHover { hover = $0 }
-            .animation(Theme.quick, value: hover)
+            .animation(Theme.quick.unlessReduced(reduceMotion), value: hover)
     }
 }
 

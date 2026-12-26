@@ -138,6 +138,7 @@ package struct HeroStatus: View {
 }
 
 package struct CategoryCard: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     package init(symbol:String,color:Color,title:String,status:String,statusColor:Color,count:Int? = nil,action:@escaping ()->Void){self.symbol=symbol;self.color=color;self.title=title;self.status=status;self.statusColor=statusColor;self.count=count;self.action=action}
 
     let symbol: String
@@ -177,7 +178,7 @@ package struct CategoryCard: View {
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.textTertiary)
                     .padding(14).padding(.top, 58).opacity(hover ? 1 : 0)
             }
-            .animation(Theme.quick, value: hover)
+            .animation(Theme.quick.unlessReduced(reduceMotion), value: hover)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())

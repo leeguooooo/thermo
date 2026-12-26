@@ -300,6 +300,7 @@ struct ChromePagesView: View {
     @State private var pageFilter = PageFilter.all
     @Binding var section:BrowserSection
     struct ClosePlan: Identifiable { let id = UUID(); let tabs: [ChromeInspector.Tab] }
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing:0) {
@@ -596,7 +597,7 @@ struct ChromePagesView: View {
         .padding(.horizontal, Theme.Space.m).padding(.vertical, 10)
         .background(on ? Theme.accent.opacity(0.07) : .clear)
         .hoverHighlight()
-        .animation(Theme.quick, value: on)
+        .animation(Theme.quick.unlessReduced(reduceMotion), value: on)
     }
 
     func note(_ text: String, color: Color) -> some View {

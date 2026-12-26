@@ -239,11 +239,11 @@ struct NativeTabOrganizerView: View {
     }
     var ruleEditor: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(tr("Choose names for your website groups")).font(.headline)
+            Text(tr("Choose names for your website groups")).font(Theme.heading)
             Text(tr("A domain also matches its subdomains. The first matching rule wins. Rules are saved locally."))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(Theme.caption).foregroundStyle(Theme.textSecondary)
             Text(tr("Example: github.com → Work. Subdomains are included; the first matching rule wins."))
-                .font(.callout).foregroundStyle(.secondary)
+                .font(Theme.secondary).foregroundStyle(Theme.textSecondary)
             HStack {
                 TextField(tr("Domain (github.com)"), text: $domain).textFieldStyle(.roundedBorder)
                 TextField(tr("Group name"), text: $name).textFieldStyle(.roundedBorder)
@@ -271,7 +271,7 @@ struct NativeTabOrganizerView: View {
                     }
                 }
             }.frame(minHeight: 100)
-            if let error { Text(error).font(.caption).foregroundStyle(.orange) }
+            if let error { Text(error).font(Theme.caption).foregroundStyle(Theme.caution) }
             HStack { Spacer(); Button(tr("Done")) { editingRules = false } }
         }.padding(22).frame(width: 680)
     }

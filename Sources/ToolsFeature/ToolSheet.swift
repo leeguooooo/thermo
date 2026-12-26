@@ -29,7 +29,7 @@ struct ToolSheet<Content: View, Actions: View>: View {
                     .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                    Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    Text(title).font(Theme.heading).accessibilityAddTraits(.isHeader)
                     Text(summary).font(Theme.body).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

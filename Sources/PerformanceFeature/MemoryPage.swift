@@ -52,8 +52,8 @@ struct MemoryPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header
+            VStack(alignment: .leading, spacing: Theme.Space.l) {
+                header.padding(.bottom, Theme.Space.s)
                 if let b = model.breakdown {
                     if b.swapBlocked { swapBlockedBanner(b) }
                     pressureReview(b)
@@ -86,9 +86,7 @@ struct MemoryPage: View {
                     SkeletonList(rows: 6)
                 }
             }
-            .frame(maxWidth: Theme.pageWidth, alignment: .leading)
-            .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, 24)
-            .frame(maxWidth: .infinity)
+            .pageColumn().padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.xxl)
         }
         .onReceive(model.$inspect) { name in
             guard let name else { return }
