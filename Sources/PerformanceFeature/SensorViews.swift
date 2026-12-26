@@ -23,7 +23,6 @@ func groupName(_ g: SensorGroup) -> String {
 struct Bar: View {
     let value: Double
     var color: Color = Theme.accent
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
@@ -32,7 +31,6 @@ struct Bar: View {
             }
         }
         .frame(height: 4)
-        .animation(Theme.gentle.unlessReduced(reduceMotion), value: value)
     }
 }
 
@@ -412,7 +410,6 @@ struct FanFigure: View {
     let fan: FanReading
     var checking = false
     var stopped = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
@@ -428,8 +425,6 @@ struct FanFigure: View {
                     Text("—").font(Theme.figure(.hero)).foregroundStyle(Theme.textTertiary)
                 } else {
                     Text(FanControlPresentation.rpm(fan.reportedRPM(stopped: stopped ? [fan.id] : []))).font(Theme.figure(.hero)).foregroundStyle(Theme.textPrimary)
-                        .contentTransition(.numericText())
-                        .animation(Theme.standard.unlessReduced(reduceMotion), value: fan.rpm)
                 }
                 // The unit alone, from the same localized pattern the rest of the app uses.
                 Text(tr("%1$@ rpm", "").trimmingCharacters(in: .whitespaces)).font(Theme.label).foregroundStyle(Theme.textTertiary)

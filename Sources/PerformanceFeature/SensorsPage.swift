@@ -16,7 +16,6 @@ struct SensorsPage: View {
     @State private var ports: [PortStatus] = []
     @State private var drives: [DriveHealth] = []
     @State private var chip: ChipPower?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.windowSamplingActive) private var visible
 
     var body: some View {
@@ -80,8 +79,7 @@ struct SensorsPage: View {
                     Text(tr("Hottest sensor")).font(Theme.label).foregroundStyle(Theme.textSecondary)
                     Text(tempText(hottest?.value, fahrenheit: fahrenheit)).font(Theme.figure(points: 44))
                         .foregroundStyle(hottest == nil ? Theme.textTertiary : heatColor(hottest?.value))
-                        .contentTransition(.numericText())
-                        .animation(Theme.gentle.unlessReduced(reduceMotion), value: hottest?.value)
+                    // No rolling digits: this changes with every sample, and each frame would lay out the whole page.
                     if let hottest {
                         Text(hottest.name).font(Theme.secondary).foregroundStyle(Theme.textSecondary).lineLimit(1)
                     }

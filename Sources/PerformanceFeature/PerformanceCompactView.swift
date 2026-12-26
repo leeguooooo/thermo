@@ -12,7 +12,6 @@ struct PerformanceCompactView: View {
     @EnvironmentObject private var pulse: SystemPulse
     @Environment(\.performanceNavigation) private var navigation
     @AppStorage(Settings.fahrenheit) private var fahrenheit = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
@@ -39,8 +38,6 @@ struct PerformanceCompactView: View {
                     Text(tempText(hot, fahrenheit: fahrenheit))
                         .font(Theme.figure(.hero))
                         .foregroundStyle(heatColor(hot))
-                        .contentTransition(.numericText())
-                        .animation(Theme.standard.unlessReduced(reduceMotion), value: hot)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer()
