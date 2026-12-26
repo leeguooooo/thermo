@@ -36,10 +36,10 @@ struct DiskReview: View {
                     summary(sample, disk)
                     let used = 1 - Double(disk.availableBytes) / Double(max(1, disk.capacityBytes))
                     HStack {
-                        Text(tr("%1$@ free of %2$@ on this Mac", ByteFormat.string(disk.availableBytes), ByteFormat.string(disk.capacityBytes)))
+                        Text(tr("%1$@ of %2$@ used", ByteFormat.string(max(0, disk.capacityBytes - disk.availableBytes)), ByteFormat.string(disk.capacityBytes)))
                             .font(Theme.secondary.monospacedDigit()).foregroundStyle(Theme.textSecondary)
                         Spacer()
-                        Text(tr("Used") + "  " + String(format: "%.1f%%", used * 100))
+                        Text(String(format: "%.1f%%", used * 100))
                             .font(Theme.secondary.monospacedDigit()).foregroundStyle(Theme.textSecondary)
                     }
                     ProgressView(value: min(1, max(0, used))).progressViewStyle(.linear)

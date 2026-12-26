@@ -912,6 +912,7 @@ struct MemoryPage: View {
         let app = program.contexts.first?.app != nil
         let left = stranded(program).count
         if !open, left > 0 { return tr("%1$@ left running after their starter exited · expand for details", String(left)) }
+        if !app, program.projects.isEmpty { return open ? tr("Command-line program") : tr("Command-line program · expand for processes") }
         if open { return app ? tr("Application") : tr("%1$@ projects", String(program.projects.count)) }
         return app ? tr("App · expand for processes") : tr("%1$@ projects · expand for processes", String(program.projects.count))
     }
