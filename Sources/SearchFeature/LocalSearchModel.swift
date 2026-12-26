@@ -38,6 +38,13 @@ import UniformTypeIdentifiers
     /// The result when the query is a sum or a conversion.
     @Published private(set) var answer: SearchAnswer?
     static let answerID = "answer"
+    /// Settings pages and system commands whose name was typed.
+    @Published private(set) var commands: [SearchCommand] = []
+    private var commandsFirst = false
+    var performCommand: @Sendable (SearchCommand.Action) throws -> Void = { try SearchCommand.perform($0) }
+    /// A command typed by its full name comes first; one only begun waits below the best few results.
+    var leadingItems: [SearchItem] { commands.isEmpty ? visibleItems : commandsFirst ? [] : Array(visibleItems.prefix(4)) }
+    var trailingItems: [SearchItem] { commands.isEmpty ? [] : Array(visibleItems.dropFirst(leadingItems.count)) }
     var copyBoard = NSPasteboard.general
     @Published private(set) var featureChoices:[FeatureDiscoveryItem]=[]
     @Published var featureReview:FeatureDiscoveryItem?
@@ -127,7 +134,7 @@ import UniformTypeIdentifiers
         if let indexer { indexer.stop(); retiringIndexers.append(indexer); self.indexer = nil }
         searching = false; indexing = false; selection = nil; userSelection = nil; directPath = nil
         response = SearchResponse(query: query, items: [])
-        featureChoices=[];featureReview=nil;featureNotice=nil;answer=nil
+        featureChoices=[];featureReview=nil;featureNotice=nil;answer=nil;commands=[]
         for observer in appObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer); DistributedNotificationCenter.default().removeObserver(observer) }
         appObservers.removeAll()
     }
@@ -166,8 +173,9 @@ import UniformTypeIdentifiers
         guard featureOn, !suspended else { return }
         featureChoices = scope == .all ? discovery.matches(query) : []
         answer = scope == .all ? SearchAnswer.answer(query) : nil
-        // Ready before the file results are, so Return copies it at once.
-        if answer != nil, userSelection == nil { selection = Self.answerID }
+        (commands, commandsFirst) = scope == .all && answer == nil ? SearchCommand.matches(query) : ([], false)
+        // Ready before the file results are, so Return acts at once.
+        if userSelection == nil, let ready { selection = ready }
         guard let store else{return}
         generation &+= 1
         let current = generation, term = query, searchScope = scope, limit = resultLimit
@@ -186,7 +194,7 @@ import UniformTypeIdentifiers
                 guard !Task.isCancelled, let self, current == self.generation else { return }
                 // A refreshed list keeps its highlight. New input follows the new ranking unless
                 // the user has deliberately picked a matching item with the mouse or arrow keys.
-                let preferred = self.answer != nil && self.userSelection == nil ? Self.answerID : self.response.query == term ? self.selection : self.userSelection
+                let preferred = self.userSelection == nil && self.ready != nil ? self.ready : self.response.query == term ? self.selection : self.userSelection
                 self.response = result; self.directPath = path; self.searching = false
                 let choices = self.choiceIDs
                 if let picked = self.userSelection, !choices.contains(picked) { self.userSelection = nil }
@@ -207,7 +215,22 @@ import UniformTypeIdentifiers
         }
         queries[taskID] = task; queryTask = task
     }
-    private var choiceIDs:[String] {(answer == nil ? []:[Self.answerID])+featureChoices.map{"feature:"+$0.id}+visibleItems.map(\.id)}
+    private var ready: String? { answer != nil ? Self.answerID : commandsFirst ? commands.first?.id : nil }
+    private var choiceIDs:[String] {
+        (answer == nil ? []:[Self.answerID])+featureChoices.map{"feature:"+$0.id}+leadingItems.map(\.id)+commands.map(\.id)+trailingItems.map(\.id)
+    }
+    func run(_ command: SearchCommand) {
+        guard enabled, commands.contains(command) else { return }
+        let epoch = lifecycle, perform = performCommand, action = command.action
+        panel?.hide(restoreFocus: false)
+        Task { [weak self] in
+            do { try await Task.detached(priority: .userInitiated) { try perform(action) }.value }
+            catch {
+                guard let self, self.enabled, self.lifecycle == epoch else { return }
+                self.error = error.localizedDescription; self.panel?.show()
+            }
+        }
+    }
     func select(_ id: String) {
         userSelection = id
         pendingOpen = false
@@ -304,6 +327,7 @@ import UniformTypeIdentifiers
     }
     func openSelected() {
         if selection == Self.answerID, answer != nil {copyAnswer()}
+        else if let command=commands.first(where:{$0.id==selection}) {run(command)}
         else if let item=featureChoices.first(where:{"feature:"+$0.id==selection}) {reviewFeature(item)}
         else if let selected {open(selected)}
         else if searching {pendingOpen=true}

@@ -210,7 +210,7 @@ struct LocalSearchView: View {
                                 }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
                             }.buttonStyle(SearchResultButtonStyle(selected: model.selection == "feature:"+item.id)).id("feature:"+item.id).accessibilityIdentifier("feature-discovery-"+item.id)
                         }
-                        if model.visibleItems.isEmpty && model.featureChoices.isEmpty && model.answer == nil && !model.searching {
+                        if model.visibleItems.isEmpty && model.featureChoices.isEmpty && model.answer == nil && model.commands.isEmpty && !model.searching {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(emptyTitle).font(Theme.heading)
                                 if let path = model.directPath {
@@ -231,26 +231,9 @@ struct LocalSearchView: View {
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading).padding(28)
                         }
-                        ForEach(model.visibleItems) { item in
-                            Button { model.select(item.id); model.open(item) } label: {
-                                HStack(spacing: 12) {
-                                    Image(nsImage: NSWorkspace.shared.icon(forFile: item.path)).resizable().frame(width: 30, height: 30)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        HStack(spacing: 6) {
-                                            Text(item.name).font(Theme.rowTitle).lineLimit(1).truncationMode(.middle)
-                                                .help(item.name)
-                                            if item.favorite { Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(Theme.caution) }
-                                            if let alias = item.alias { Text(alias).font(Theme.caption).foregroundStyle(Theme.accent) }
-                                        }
-                                        Text((item.path as NSString).deletingLastPathComponent).font(Theme.caption).foregroundStyle(Theme.textSecondary).lineLimit(1).truncationMode(.middle)
-                                    }
-                                    Spacer(minLength: 8)
-                                    Text(item.kind == .application ? tr("Application") : item.kind == .folder ? tr("Folder") : tr("File")).font(Theme.caption).foregroundStyle(Theme.textTertiary)
-                                }.padding(.horizontal, 12).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
-                            }.buttonStyle(SearchResultButtonStyle(selected: model.selection == item.id)).id(item.id)
-                                .accessibilityLabel(item.name + ", " + item.path).accessibilityValue(model.selection == item.id ? tr("Selected") : "")
-                                .contextMenu { resultActions(item) }
-                        }
+                        ForEach(model.leadingItems) { resultRow($0) }
+                        ForEach(model.commands) { commandRow($0) }
+                        ForEach(model.trailingItems) { resultRow($0) }
                     }.padding(8)
                 }.onChange(of: model.selection) { id in if let id { proxy.scrollTo(id, anchor: .center) } }
             }.frame(maxHeight: .infinity)
@@ -331,6 +314,39 @@ struct LocalSearchView: View {
         if model.directPath != nil { return tr("This path is unavailable") }
         if model.scope == .all { return model.query.isEmpty ? tr("Your apps, one shortcut away") : tr("No matching apps or files") }
         return tr("No results in this scope")
+    }
+
+    private func resultRow(_ item: SearchItem) -> some View {
+        Button { model.select(item.id); model.open(item) } label: {
+            HStack(spacing: 12) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: item.path)).resizable().frame(width: 30, height: 30)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(item.name).font(Theme.rowTitle).lineLimit(1).truncationMode(.middle)
+                            .help(item.name)
+                        if item.favorite { Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(Theme.caution) }
+                        if let alias = item.alias { Text(alias).font(Theme.caption).foregroundStyle(Theme.accent) }
+                    }
+                    Text((item.path as NSString).deletingLastPathComponent).font(Theme.caption).foregroundStyle(Theme.textSecondary).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 8)
+                Text(item.kind == .application ? tr("Application") : item.kind == .folder ? tr("Folder") : tr("File")).font(Theme.caption).foregroundStyle(Theme.textTertiary)
+            }.padding(.horizontal, 12).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
+        }.buttonStyle(SearchResultButtonStyle(selected: model.selection == item.id)).id(item.id)
+            .accessibilityLabel(item.name + ", " + item.path).accessibilityValue(model.selection == item.id ? tr("Selected") : "")
+            .contextMenu { resultActions(item) }
+    }
+    private func commandRow(_ command: SearchCommand) -> some View {
+        Button { model.select(command.id); model.run(command) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: command.symbol).font(.system(size: 17)).foregroundStyle(Theme.textSecondary)
+                    .frame(width: 30, height: 30).accessibilityHidden(true)
+                Text(command.name).font(Theme.rowTitle).lineLimit(1)
+                Spacer(minLength: 8)
+                Text(command.kindName).font(Theme.caption).foregroundStyle(Theme.textTertiary)
+            }.padding(.horizontal, 12).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
+        }.buttonStyle(SearchResultButtonStyle(selected: model.selection == command.id)).id(command.id)
+            .accessibilityLabel(command.name + ", " + command.kindName).accessibilityValue(model.selection == command.id ? tr("Selected") : "")
     }
 
     @ViewBuilder private func resultActions(_ item: SearchItem) -> some View {
