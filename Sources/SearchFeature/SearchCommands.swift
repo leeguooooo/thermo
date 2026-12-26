@@ -4,8 +4,9 @@ import ThermoL10n
 
 /// Things to do rather than files to open: a System Settings page, locking the screen, ejecting disks.
 /// Only actions that can be undone or repeated; nothing here deletes files, quits apps or shuts down.
+/// What a shortcut from the Shortcuts app does is up to the person who made it.
 struct SearchCommand: Identifiable, Equatable {
-    enum Action: Equatable { case settings(String), lockScreen, displaySleep, sleep, screenSaver, toggleAppearance, ejectDisks, window(OpenWindow) }
+    enum Action: Equatable { case settings(String), lockScreen, displaySleep, sleep, screenSaver, toggleAppearance, ejectDisks, window(OpenWindow), shortcut(AppleShortcut) }
     let id: String
     /// English, also the key of the translation.
     let title: String
@@ -13,11 +14,17 @@ struct SearchCommand: Identifiable, Equatable {
     let action: Action
     /// Other words people type, in either language.
     let words: [String]
-    var name: String { if case .window = action { return title }; return tr(title) }
+    var name: String {
+        switch action {
+        case .window, .shortcut: return title
+        default: return tr(title)
+        }
+    }
     var kindName: String {
         switch action {
         case .settings: return tr("System Settings")
         case .window(let window): return window.app + " · " + tr("Window")
+        case .shortcut: return tr("Shortcut")
         default: return tr("Command")
         }
     }
@@ -108,11 +115,12 @@ struct SearchCommand: Identifiable, Equatable {
     // MARK: Doing it
 
     enum Failure: LocalizedError {
-        case unavailable, windowGone, disks([String])
+        case unavailable, windowGone, shortcut(String), disks([String])
         var errorDescription: String? {
             switch self {
             case .unavailable: return tr("macOS did not accept this command.")
             case .windowGone: return tr("This window is no longer open.")
+            case .shortcut(let name): return tr("“%1$@” did not finish. Open it in the Shortcuts app to see why.", name)
             case .disks(let names): return tr("Still in use, not ejected: %1$@", names.joined(separator: ", "))
             }
         }
@@ -122,6 +130,7 @@ struct SearchCommand: Identifiable, Equatable {
     static func perform(_ action: Action) throws {
         switch action {
         case .window(let window): try window.bringForward()
+        case .shortcut(let shortcut): try shortcut.run()
         case .settings(let pane):
             guard let url = URL(string: "x-apple.systempreferences:" + pane), NSWorkspace.shared.open(url) else { throw Failure.unavailable }
         case .screenSaver:

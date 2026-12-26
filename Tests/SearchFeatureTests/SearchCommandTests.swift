@@ -53,7 +53,7 @@ import XCTest
     }
     func testAWindowWaitsBelowResultsAndKeepsItsOwnTitle() async throws {
         let runs = Runs(), model = try await search("", items: [item("Forum.app")], runs: runs), forum = window(1, "Safari", "Sleep forum")
-        model.listWindows = { _ in [forum] }
+        model.listWindows = { _ in [forum] }; model.listShortcuts = { [] }
         model.refreshWindows()
         model.query = "forum"
         for _ in 0..<200 where model.searching || model.commands.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
@@ -65,6 +65,34 @@ import XCTest
         model.forgetWindows(); model.submit()
         XCTAssertTrue(model.commands.isEmpty)
         model.stop(); await model.finishStopping()
+    }
+    func testShortcutListIsReadWithAndWithoutIdentifiers() {
+        let id = "6F0B8E3C-5D1C-4F5E-9B0A-0C6B0E3B7A11"
+        XCTAssertEqual(AppleShortcut.parse("整理下载 (\(id))\nResize (half) (\(id))\n\nOld (mac)\n"),
+                       [.init(name: "整理下载", identifier: id), .init(name: "Resize (half)", identifier: id), .init(name: "Old (mac)", identifier: nil)])
+    }
+    func testAShortcutIsFoundByNameAndRunsOnlyWhenChosen() async throws {
+        let runs = Runs(), model = try await search("", items: [item("整理")], runs: runs), tidy = AppleShortcut(name: "整理下载", identifier: "A")
+        model.listWindows = { _ in [] }; model.listShortcuts = { [tidy, .init(name: "Resize", identifier: "B")] }
+        model.refreshWindows()
+        model.query = "zhengli"
+        for _ in 0..<200 where model.searching || model.commands.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(model.commands.map(\.name), ["整理下载"])
+        XCTAssertEqual(model.selection, model.visibleItems.first?.id); XCTAssertTrue(runs.all.isEmpty)
+        model.run(try XCTUnwrap(model.commands.first))
+        for _ in 0..<100 where runs.all.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(runs.all, [.shortcut(tidy)])
+        model.stop(); await model.finishStopping()
+    }
+    func testAShortcutThatFailsIsReportedAndALongOneIsLeftRunning() throws {
+        let slow = FileManager.default.temporaryDirectory.appendingPathComponent("thermo-slow-shortcut-" + UUID().uuidString)
+        try "#!/bin/sh\nsleep 1\nexit 1\n".write(to: slow, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: slow.path)
+        defer { try? FileManager.default.removeItem(at: slow) }
+        let shortcut = AppleShortcut(name: "x", identifier: nil)
+        XCTAssertThrowsError(try shortcut.run(tool: "/usr/bin/false"))
+        XCTAssertNoThrow(try shortcut.run(tool: "/usr/bin/true"))
+        XCTAssertNoThrow(try shortcut.run(tool: slow.path, patience: 0.1))
     }
     func testAFullNameIsSelectedAndReturnRunsIt() async throws {
         let runs = Runs(), model = try await search("锁屏", items: [item("锁屏助手")], runs: runs)

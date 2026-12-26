@@ -43,6 +43,8 @@ import UniformTypeIdentifiers
     private var commandsFirst = false
     private var openWindows: [OpenWindow] = []
     private var windowRequest: UUID?
+    private var shortcuts: [AppleShortcut] = []
+    var listShortcuts: @Sendable () -> [AppleShortcut] = { AppleShortcut.list() }
     var listWindows: @Sendable ([(pid: pid_t, name: String, path: String?)]) -> [OpenWindow] = { OpenWindow.list(of: $0) }
     var performCommand: @Sendable (SearchCommand.Action) throws -> Void = { try SearchCommand.perform($0) }
     /// A command typed by its full name comes first; one only begun waits below the best few results.
@@ -227,7 +229,7 @@ import UniformTypeIdentifiers
     }
     private func updateCommands() {
         guard scope == .all, answer == nil else { commands = []; commandsFirst = false; return }
-        let found = SearchCommand.matches(query), windows = OpenWindow.matches(query, in: openWindows).map(SearchCommand.window)
+        let found = SearchCommand.matches(query), windows = OpenWindow.matches(query, in: openWindows).map(SearchCommand.window) + AppleShortcut.matches(query, in: shortcuts)
         commandsFirst = found.exact
         commands = found.exact ? found.commands + windows : windows + found.commands
     }
@@ -237,15 +239,20 @@ import UniformTypeIdentifiers
         let own = ProcessInfo.processInfo.processIdentifier
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.processIdentifier != own }
             .map { (pid: $0.processIdentifier, name: $0.localizedName ?? "", path: $0.bundleURL?.path) }
-        let list = listWindows, request = UUID()
+        let list = listWindows, listShortcuts = listShortcuts, request = UUID()
         windowRequest = request
+        Task { [weak self] in
+            let found = await Task.detached(priority: .userInitiated) { listShortcuts() }.value
+            guard let self, self.enabled, self.windowRequest == request else { return }
+            self.shortcuts = found; self.updateCommands()
+        }
         Task { [weak self] in
             let found = await Task.detached(priority: .userInitiated) { list(apps) }.value
             guard let self, self.enabled, self.windowRequest == request else { return }
             self.openWindows = found; self.updateCommands()
         }
     }
-    func forgetWindows() { windowRequest = nil; openWindows = [] }
+    func forgetWindows() { windowRequest = nil; openWindows = []; shortcuts = [] }
     func run(_ command: SearchCommand) {
         guard enabled, commands.contains(command) else { return }
         let epoch = lifecycle, perform = performCommand, action = command.action
