@@ -36,10 +36,16 @@ public struct CaptureDocument {
     public private(set) var image: CGImage
     public private(set) var annotations: [CaptureAnnotation] = []
     public private(set) var imageAdjustments=CaptureImageAdjustments()
+    /// Image pixels per screen point when captured. Saved as DPI metadata only; pixels are never resampled.
+    public let captureScale:CGFloat
     private struct State { let image: CGImage; let annotations: [CaptureAnnotation];let adjustments:CaptureImageAdjustments }
     private var history: [State] = []
     private var undone: [State] = []
-    public init(image: CGImage,annotations:[CaptureAnnotation] = [],imageAdjustments:CaptureImageAdjustments = .init()) { self.image = image;self.annotations=annotations;self.imageAdjustments=imageAdjustments }
+    public init(image: CGImage,annotations:[CaptureAnnotation] = [],imageAdjustments:CaptureImageAdjustments = .init(),captureScale:CGFloat=1) {
+        self.image = image;self.annotations=annotations;self.imageAdjustments=imageAdjustments
+        self.captureScale=Self.validScale(captureScale) ? captureScale : 1
+    }
+    static func validScale(_ value:CGFloat) -> Bool {value.isFinite && (1...8).contains(value)}
     public var size: CGSize { CGSize(width: image.width, height: image.height) }
     public mutating func applyImageAdjustments(_ next:CaptureImageAdjustments) throws {
         guard next.valid else {throw CaptureFailure.invalidImage}
@@ -117,9 +123,15 @@ public struct CaptureDocument {
         checkpoint(); image = result; annotations.removeAll();imageAdjustments = .init()
     }
     public func data(format: NSBitmapImageRep.FileType = .png) throws -> Data {
-        let rep = NSBitmapImageRep(cgImage: try rendered())
+        let rep = bitmap(try rendered())
         guard let data = rep.representation(using: format, properties: [:]) else { throw CaptureFailure.exportFailed }
         return data
+    }
+    /// The representation's size in points is what the encoders write as DPI.
+    func bitmap(_ image:CGImage) -> NSBitmapImageRep {
+        let rep=NSBitmapImageRep(cgImage:image)
+        if captureScale != 1 {rep.size=CGSize(width:CGFloat(image.width)/captureScale,height:CGFloat(image.height)/captureScale)}
+        return rep
     }
     public mutating func transform(_ operation:CaptureImageTransform) throws {
         try applyTransforms([operation])
@@ -142,6 +154,14 @@ public struct CaptureDocument {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately:true] as CFDictionary) else { throw CaptureFailure.invalidImage }
         return image
+    }
+    /// The scale a screenshot file records as DPI; 1 when it has none.
+    public static func captureScale(of url:URL) -> CGFloat {
+        guard let source=CGImageSourceCreateWithURL(url as CFURL,nil),let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+              let dpi=props[kCGImagePropertyDPIWidth] as? Double else {return 1}
+        // PNG stores whole pixels per metre, so 144 DPI reads back as 143.99.
+        let scale=CGFloat((dpi/72*100).rounded()/100)
+        return validScale(scale) ? scale : 1
     }
 }
 
@@ -202,9 +222,11 @@ extension CaptureDocument {
             return true
         }
     }
-    public mutating func replaceAnnotation(at index:Int,with annotation:CaptureAnnotation) {
+    /// `continuing` keeps the checkpoint of the gesture already in progress, so one drag is one undo step.
+    public mutating func replaceAnnotation(at index:Int,with annotation:CaptureAnnotation,continuing:Bool=false) {
         guard annotations.indices.contains(index),!annotation.points.isEmpty else { return }
-        checkpoint();annotations[index]=annotation
+        if continuing,canUndo {undone.removeAll()} else {checkpoint()}
+        annotations[index]=annotation
     }
     public mutating func replaceAnnotations(_ replacements:[Int:CaptureAnnotation]) {
         guard !replacements.isEmpty,replacements.allSatisfy({annotations.indices.contains($0.key) && !$0.value.points.isEmpty}) else {return}

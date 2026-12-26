@@ -91,5 +91,29 @@ final class CapturePinSessionTests:XCTestCase {
         original.retryLoad();XCTAssertEqual(original.library.groups.count,1);XCTAssertNotNil(original.windows[pin]);try original.flush()
         for editor in Array(fresh.windows.values) { editor.close() };original.closeAll()
     }
-
+    @MainActor func testAnnotationEditsReuseTheSavedImageFileAndCropsReplaceIt() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString);defer { try? FileManager.default.removeItem(at:root) }
+        let session=CapturePinSession(store:.init(root:root)),id=try session.open(image(),scale:2),model=try XCTUnwrap(session.windows[id]?.model)
+        func file() throws -> URL { root.appendingPathComponent("snapshots/"+(try XCTUnwrap(session.library.pins.first { $0.id == id })).snapshotID.uuidString+"/image.png") }
+        let first=try file(),marked=try XCTUnwrap(NSBitmapImageRep(cgImage:model.document.image).representation(using:.png,properties:[.interlaced:true]));try marked.write(to:first)
+        model.document.append(.init(tool:.rectangle,points:[.zero,CGPoint(x:20,y:20)]));try session.flush()
+        XCTAssertNotEqual(try file(),first);XCTAssertEqual(try Data(contentsOf:file()),marked)
+        try model.document.crop(to:CGRect(x:0,y:0,width:30,height:20));try session.flush()
+        let saved=try session.store.document(for:XCTUnwrap(session.library.pins.first { $0.id == id }))
+        XCTAssertEqual(saved.image.width,30);XCTAssertEqual(saved.captureScale,2)
+        // Undo brings back an image that is no longer the saved one.
+        model.document.undo();try session.flush()
+        XCTAssertEqual(try session.store.document(for:XCTUnwrap(session.library.pins.first { $0.id == id })).image.width,80)
+        session.closeAll()
+    }
+    @MainActor func testAutomaticSaveCommitsAnImageChangedWhileOpen() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString);defer { try? FileManager.default.removeItem(at:root) }
+        let session=CapturePinSession(store:.init(root:root)),id=try session.open(image()),model=try XCTUnwrap(session.windows[id]?.model)
+        let before=session.library.pins[0].snapshotID
+        try model.document.crop(to:CGRect(x:0,y:0,width:30,height:20))
+        for _ in 0..<400 where session.library.pins[0].snapshotID == before { try await Task.sleep(nanoseconds:10_000_000) }
+        XCTAssertNotEqual(session.library.pins[0].snapshotID,before);XCTAssertNil(session.issue)
+        XCTAssertEqual(try session.store.document(for:session.library.pins[0]).image.width,30)
+        session.closeAll()
+    }
 }

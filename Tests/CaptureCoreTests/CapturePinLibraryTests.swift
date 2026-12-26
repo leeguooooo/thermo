@@ -63,4 +63,31 @@ final class CapturePinLibraryTests:XCTestCase {
         value.groups[1].name="Other";value.groups[1].color="#nothex";XCTAssertFalse(value.valid)
         value.groups[1].color="#ABCDEF";XCTAssertTrue(value.valid)
     }
+    func testCaptureScaleRoundTripsAndPinsWithoutOneStillLoad() throws {
+        let root=root();defer { try? FileManager.default.removeItem(at:root) }
+        let store=CapturePinLibraryStore(root:root);var library=try store.load()
+        let retina=CaptureSavedPin(groupID:library.currentGroupID),plain=CaptureSavedPin(groupID:library.currentGroupID);library.pins=[retina,plain]
+        try store.save(library,documents:[retina.id:CaptureDocument(image:try image(),captureScale:2),plain.id:CaptureDocument(image:try image())])
+        let manifest=try String(contentsOf:root.appendingPathComponent("library.json"),encoding:.utf8)
+        XCTAssertEqual(manifest.components(separatedBy:"imageScale").count,2,"a 1x pin is stored as older versions stored it")
+        let fresh=CapturePinLibraryStore(root:root),loaded=try fresh.load()
+        XCTAssertEqual(try fresh.document(for:loaded.pins[0]).captureScale,2);XCTAssertEqual(try fresh.document(for:loaded.pins[1]).captureScale,1)
+    }
+    func testUnchangedImageFileIsCarriedIntoTheNextSnapshot() throws {
+        let root=root();defer { try? FileManager.default.removeItem(at:root) }
+        let store=CapturePinLibraryStore(root:root);var library=try store.load();library.pins=[CaptureSavedPin(groupID:library.currentGroupID)]
+        let id=library.pins[0].id,doc=CaptureDocument(image:try image())
+        func file(_ library:CapturePinLibrary) -> URL {root.appendingPathComponent("snapshots/"+library.pins[0].snapshotID.uuidString+"/image.png")}
+        library=try store.save(library,documents:[id:doc])
+        // Bytes the encoder would not produce again show whether the file was copied.
+        let marked=try XCTUnwrap(NSBitmapImageRep(cgImage:doc.image).representation(using:.png,properties:[.interlaced:true])),old=file(library)
+        XCTAssertNotEqual(marked,try Data(contentsOf:old));try marked.write(to:old)
+        library.pins[0].snapshotID=UUID();library=try store.save(library,documents:[id:doc],unchangedImages:[id])
+        XCTAssertEqual(try Data(contentsOf:file(library)),marked);XCTAssertFalse(FileManager.default.fileExists(atPath:old.path))
+        // A damaged source is encoded again rather than carried along.
+        let outside=root.appendingPathComponent("outside.png");try FileManager.default.moveItem(at:file(library),to:outside)
+        try FileManager.default.createSymbolicLink(at:file(library),withDestinationURL:outside)
+        library.pins[0].snapshotID=UUID();library=try store.save(library,documents:[id:doc],unchangedImages:[id])
+        XCTAssertNotEqual(try Data(contentsOf:file(library)),marked);XCTAssertEqual(try store.document(for:library.pins[0]).image.width,80)
+    }
 }

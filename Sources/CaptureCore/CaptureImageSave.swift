@@ -12,7 +12,7 @@ public enum CaptureImageSave {
             ctx.setFillColor(NSColor.white.cgColor);ctx.fill(CGRect(x:0,y:0,width:image.width,height:image.height));ctx.draw(image,in:CGRect(x:0,y:0,width:image.width,height:image.height))
             guard let flattened=ctx.makeImage() else { throw CaptureFailure.exportFailed };output=flattened
         } else { output=image }
-        guard let data=NSBitmapImageRep(cgImage:output).representation(using:format.bitmapType,properties:format == .jpeg ? [.compressionFactor:quality] : [:]) else { throw CaptureFailure.exportFailed };return data
+        guard let data=document.bitmap(output).representation(using:format.bitmapType,properties:format == .jpeg ? [.compressionFactor:quality] : [:]) else { throw CaptureFailure.exportFailed };return data
     }
     public static func save(_ document:CaptureDocument,to destination:CaptureSaveDestination,quality:Double,date:Date=Date(),uuid:UUID=UUID()) throws -> URL {
         guard destination.valid else { throw CaptureSaveFailure.invalidSettings }

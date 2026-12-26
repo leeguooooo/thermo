@@ -16,6 +16,8 @@ public struct CaptureSavedPin:Codable,Identifiable,Sendable {
     public var title=""
     public var contentKind:String?
     public var imageAdjustments:CaptureImageAdjustments?
+    /// Absent for pins saved at 1x and by versions that did not record it.
+    public var imageScale:Double?
     public var closedAt:Date?
     public var hidden=false
     public var frame=CGRect.zero
@@ -27,7 +29,7 @@ public struct CaptureSavedPin:Codable,Identifiable,Sendable {
     public var shadow=true
     public init(groupID:UUID) { self.groupID=groupID }
     var valid:Bool {
-        (imageAdjustments?.valid ?? true) && (contentKind.map { ["text","files","color","latex"].contains($0) } ?? true) && (closedAt?.timeIntervalSince1970.isFinite ?? true) && title.count <= 2000 && [frame.minX,frame.minY,frame.width,frame.height,pan.x,pan.y].allSatisfy(\.isFinite) && frame.width >= 0 && frame.height >= 0 &&
+        (imageAdjustments?.valid ?? true) && (imageScale.map { CaptureDocument.validScale(CGFloat($0)) } ?? true) && (contentKind.map { ["text","files","color","latex"].contains($0) } ?? true) && (closedAt?.timeIntervalSince1970.isFinite ?? true) && title.count <= 2000 && [frame.minX,frame.minY,frame.width,frame.height,pan.x,pan.y].allSatisfy(\.isFinite) && frame.width >= 0 && frame.height >= 0 &&
         opacity.isFinite && (0.15...1).contains(opacity) && zoom.isFinite && (0.25...4).contains(zoom)
     }
 }
@@ -125,9 +127,15 @@ public final class CapturePinLibraryStore {
             if case .text(let text)=content,text.rtf != nil { _=try text.attributed() }
             if case .latex(let formula)=content { _=try formula.render() }
         }
-        return CapturePinSnapshot(document:CaptureDocument(image:image,annotations:annotations.compactMap(\.annotation),imageAdjustments:pin.imageAdjustments ?? .init()),content:content)
+        return CapturePinSnapshot(document:CaptureDocument(image:image,annotations:annotations.compactMap(\.annotation),imageAdjustments:pin.imageAdjustments ?? .init(),captureScale:CGFloat(pin.imageScale ?? 1)),content:content)
     }
-    @discardableResult public func save(_ library:CapturePinLibrary,documents:[UUID:CaptureDocument]=[:],contents:[UUID:CapturePinContent]=[:]) throws -> CapturePinLibrary {
+    /// Safe on any thread; the caller can encode a large image before saving.
+    public static func encodedImage(_ image:CGImage) -> Data? {
+        autoreleasepool {NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:])}
+    }
+    /// `unchangedImages` names documents whose base image is the one this pin last saved: its file is
+    /// copied into the new snapshot instead of encoded again. `encodedImages` supplies ready PNG data.
+    @discardableResult public func save(_ library:CapturePinLibrary,documents:[UUID:CaptureDocument]=[:],contents:[UUID:CapturePinContent]=[:],unchangedImages:Set<UUID>=[],encodedImages:[UUID:Data]=[:]) throws -> CapturePinLibrary {
         guard library.valid,documents.keys.allSatisfy({ id in library.pins.contains { $0.id == id } }) else { throw CapturePinFailure.invalidLibrary }
         guard contents.allSatisfy({ documents[$0.key] != nil && $0.value.valid }),library.pins.filter({ documents[$0.id] != nil }).allSatisfy({ contents[$0.id]?.kind == $0.contentKind }) else { throw CapturePinFailure.invalidLibrary }
         try prepare()
@@ -135,15 +143,18 @@ public final class CapturePinLibraryStore {
         guard fd >= 0 else { throw CapturePinFailure.invalidLibrary }
         defer { _=flock(fd,LOCK_UN);_ = Darwin.close(fd) }
         guard flock(fd,LOCK_EX|LOCK_NB) == 0 else { throw CapturePinFailure.invalidLibrary }
+        var previousSnapshots:[UUID:UUID]=[:]
         if FileManager.default.fileExists(atPath:manifest.path) {
             let current=try JSONDecoder().decode(CapturePinLibrary.self,from:regular(manifest,limit:4*1024*1024))
             guard current.valid,current.revision == expectedRevision else { throw CapturePinFailure.invalidLibrary }
+            for pin in current.pins {previousSnapshots[pin.id]=pin.snapshotID}
         } else if expectedRevision != nil { throw CapturePinFailure.invalidLibrary }
         var committed=library;committed.revision=UUID()
         for index in committed.pins.indices {
             if let doc=documents[committed.pins[index].id] {
                 guard doc.imageAdjustments.valid else {throw CapturePinFailure.invalidLibrary}
                 committed.pins[index].imageAdjustments=doc.imageAdjustments.isDefault ? nil : doc.imageAdjustments
+                committed.pins[index].imageScale=doc.captureScale == 1 ? nil : Double(doc.captureScale)
             }
         }
         var created:[URL]=[]
@@ -153,10 +164,19 @@ public final class CapturePinLibraryStore {
                 let folder=snapshots.appendingPathComponent(pin.snapshotID.uuidString,isDirectory:true)
                 guard !FileManager.default.fileExists(atPath:folder.path),doc.image.height > 0,doc.image.width <= 80000000/doc.image.height else { throw CapturePinFailure.invalidLibrary }
                 let vector=doc.annotations.map { CaptureVectorAnnotation($0,start:0,end:1) }
-                guard vector.count <= 1000,vector.allSatisfy(\.valid),let png=NSBitmapImageRep(cgImage:doc.image).representation(using:.png,properties:[:]),png.count <= 128*1024*1024 else { throw CapturePinFailure.invalidLibrary }
+                guard vector.count <= 1000,vector.allSatisfy(\.valid) else { throw CapturePinFailure.invalidLibrary }
                 let metadata=try JSONEncoder().encode(vector);guard metadata.count <= 4*1024*1024 else { throw CapturePinFailure.invalidLibrary }
                 try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700]);created.append(folder)
-                try png.write(to:folder.appendingPathComponent("image.png"),options:.atomic)
+                let imageURL=folder.appendingPathComponent("image.png")
+                var reused=false
+                if unchangedImages.contains(id),let previous=previousSnapshots[id] {
+                    let source=snapshots.appendingPathComponent(previous.uuidString,isDirectory:true).appendingPathComponent("image.png")
+                    reused=(try? checkRegular(source,limit:128*1024*1024)) != nil && (try? FileManager.default.copyItem(at:source,to:imageURL)) != nil
+                }
+                if !reused {
+                    guard let png=encodedImages[id] ?? Self.encodedImage(doc.image),png.count <= 128*1024*1024 else { throw CapturePinFailure.invalidLibrary }
+                    try png.write(to:imageURL,options:.atomic)
+                }
                 try metadata.write(to:folder.appendingPathComponent("annotations.json"),options:.atomic)
                 if let content=contents[id] {
                     let data=try JSONEncoder().encode(content);guard data.count <= 12*1024*1024 else { throw CapturePinFailure.invalidLibrary }

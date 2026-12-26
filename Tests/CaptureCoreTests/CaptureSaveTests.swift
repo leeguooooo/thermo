@@ -59,4 +59,18 @@ final class CaptureSaveTests:XCTestCase {
             if format == .jpeg {XCTAssertGreaterThan(color.redComponent,0.95);XCTAssertGreaterThan(color.greenComponent,0.95);XCTAssertGreaterThan(color.blueComponent,0.95)} else {XCTAssertLessThan(color.alphaComponent,0.01)}
         }
     }
+    func testRetinaScaleIsWrittenAsDPIInEveryFormatWithoutChangingPixels() throws {
+        let doc=CaptureDocument(image:image(),captureScale:2)
+        func check(_ data:Data,_ label:String) throws {
+            let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString);defer{try? FileManager.default.removeItem(at:url)}
+            try data.write(to:url)
+            let decoded=try CaptureDocument.load(url)
+            XCTAssertEqual(decoded.width,32,label);XCTAssertEqual(decoded.height,24,label)
+            XCTAssertEqual(CaptureDocument.captureScale(of:url),2,label)
+        }
+        for format in CaptureSaveFormat.allCases {try check(CaptureImageSave.encode(doc,format:format,quality:0.9),format.rawValue)}
+        try check(doc.data(),"clipboard")
+        var cropped=doc;try cropped.crop(to:CGRect(x:0,y:0,width:20,height:20));XCTAssertEqual(cropped.captureScale,2)
+        XCTAssertEqual(CaptureDocument(image:image(),captureScale:.nan).captureScale,1)
+    }
 }

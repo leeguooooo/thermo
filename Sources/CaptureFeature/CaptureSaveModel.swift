@@ -25,14 +25,14 @@ import ThermoL10n
     }
     func snapshot() throws -> CaptureSaveSettings {guard featureEnabled() else{throw NativeFeatureBusy(tr("This feature is switched off."))};guard !invalidStoredSettings else { throw CaptureSaveFailure.invalidSettings };return settings }
     /// The same immutable pixels and settings snapshot are used for every ordered step.
-    func run(_ image:CGImage,settings value:CaptureSaveSettings,pin:(CGImage)throws->Void,copyImage:(Data)throws->Void,copyText:(String)throws->Void,
+    func run(_ image:CGImage,scale:CGFloat=1,settings value:CaptureSaveSettings,pin:(CGImage)throws->Void,copyImage:(Data)throws->Void,copyText:(String)throws->Void,
              recognize:(CGImage)async throws->String=CaptureSaveModel.recognizeText,
              save:(CaptureDocument,CaptureSaveDestination,Double)async throws->URL={document,destination,quality in try await Task.detached(priority:.userInitiated) {try CaptureImageSave.save(document,to:destination,quality:quality)}.value}) async -> Bool {
         guard featureEnabled() else{return false}
         guard !running else { issue=tr(CaptureSaveFailure.busy.localizedDescription);return false }
         guard value.valid else { issue=tr(CaptureSaveFailure.invalidSettings.localizedDescription);return false }
         running=true;issue=nil;saved=[];completed=[];defer{running=false}
-        let document=CaptureDocument(image:image)
+        let document=CaptureDocument(image:image,captureScale:scale)
         var pinned=false
         do {
             try checkCurrent()
@@ -40,7 +40,10 @@ import ThermoL10n
             for step in value.after {
                 try checkCurrent()
                 switch step {
-                case .copyImage:try copyImage(document.data())
+                case .copyImage:
+                    // Encoding a full display takes long enough to be felt; the steps still run in order.
+                    let data=try await Task.detached(priority:.userInitiated) {try document.data()}.value
+                    try checkCurrent();try copyImage(data)
                 case .copyText:
                     let text=try await recognize(image);try checkCurrent()
                     guard !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw CaptureSaveFailure.noText };try copyText(text)
