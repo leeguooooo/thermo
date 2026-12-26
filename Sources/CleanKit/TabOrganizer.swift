@@ -330,7 +330,7 @@ public enum TabOrganizer {
                     return reply.results.contains { tabs.contains($0.tabId) && $0.status == "grouped" && $0.groupId != target }
                 }
                 if !missed.isEmpty, batch.errors[profile] == nil {
-                    batch.errors[profile] = "Could not join the existing group for " + missed.map(\.name).joined(separator: ", ") + "; a second group was made. Update chrome-use, then undo this batch and organize again."
+                    batch.errors[profile] = tr("Could not join the existing group for %1$@; a second group was made. Update chrome-use, then undo this batch and organize again.", missed.map(\.name).joined(separator: ", "))
                 }
             } catch { batch.errors[profile] = error.localizedDescription }
             try TabWorkspace.write(batch, to: file)

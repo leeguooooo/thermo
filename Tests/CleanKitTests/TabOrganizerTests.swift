@@ -1,5 +1,6 @@
 import XCTest
 @testable import CleanKit
+import ThermoL10n
 
 final class TabOrganizerTests: XCTestCase {
     func page(_ id: Int, url: String = "https://example.test/read", profile: String = "first", window: Int = 1) -> TabWorkspace.Page {
@@ -89,6 +90,8 @@ final class TabOrganizerTests: XCTestCase {
     final class Box: @unchecked Sendable { var value: Int? }
 
     func testAJoinThatLandsInANewGroupIsReportedNotCountedAsSuccess() async throws {
+        L10n.override = .english
+        defer { L10n.override = nil }
         let live = [TabWorkspace.NativeGroup(profileID: "first", id: 900, window: 1, title: "example.test", color: "blue")]
         let plan = TabOrganizer.plan(.init(app: "Google Chrome", generated: Date(), pages: [joinable(7)], nativeGroups: live), batches: [earlier()], auto: true)
         let batch = try await TabOrganizer.organize(plan, home: try home()) { _, payload, _ in

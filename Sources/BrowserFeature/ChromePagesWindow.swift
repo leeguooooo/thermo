@@ -310,7 +310,7 @@ struct ChromePagesView: View {
 
     var diagnosticsBody: some View {
         VStack(alignment: .leading, spacing: 0) {
-            toolbar.padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.m)
+            toolbar.pageColumn().padding(.bottom, Theme.Space.m)
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
                     if !model.growthAlert.isEmpty { note(model.growthAlert, color: Theme.caution) }
@@ -318,9 +318,7 @@ struct ChromePagesView: View {
                     if model.running && !model.watchingGrowth { progress }
                     if let d = model.diagnosis { content(d) } else if !model.running { progress }
                 }
-                .padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.xl)
-                .frame(maxWidth: Theme.pageWidth, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .pageColumn().padding(.bottom, Theme.Space.xl)
             }
             selectionFooter
         }

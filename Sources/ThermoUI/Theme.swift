@@ -181,7 +181,7 @@ package struct ThermoTabs<Value: Hashable>: View {
                     withAnimation(Theme.quick.unlessReduced(reduceMotion)) { selection = option.0 }
                 } label: {
                     Text(option.1)
-                        .font(.system(size: size == .small ? 11.5 : 13, weight: on ? .semibold : .regular))
+                        .font(.system(size: size == .small ? 12 : 13, weight: on ? .semibold : .regular))
                         .foregroundStyle(on || hovered == option.0 ? Theme.textPrimary : Theme.textSecondary)
                         .lineLimit(1)
                         .padding(.horizontal, size == .small ? 9 : 11)
@@ -409,7 +409,7 @@ package struct NoticeBanner: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let dismiss {
-                Button(action: dismiss) { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }
+                Button(action: dismiss) { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).glyphTarget() }
                     .buttonStyle(.plain).foregroundStyle(Theme.textTertiary)
                     .accessibilityLabel(tr("Dismiss")).help(tr("Dismiss"))
             }
@@ -442,6 +442,21 @@ extension AnyTransition {
 
 // MARK: - Page frame
 
+extension View {
+    /// The one column every page's header, content and action bar share, so the title and the list
+    /// start at the same place on every page however wide the window is.
+    package func pageColumn() -> some View {
+        frame(maxWidth: Theme.pageWidth, alignment: .leading)
+            .padding(.horizontal, Theme.pagePadding)
+            .frame(maxWidth: .infinity)
+    }
+
+    /// Room to click around a bare symbol, without changing how it looks.
+    package func glyphTarget() -> some View {
+        frame(minWidth: 22, minHeight: 22).contentShape(Rectangle())
+    }
+}
+
 /// The bar under a list page for what applies to the whole list (select all, scan again, the
 /// main action); it stays put while the list scrolls.
 package struct ActionBar<Content: View>: View {
@@ -449,8 +464,7 @@ package struct ActionBar<Content: View>: View {
     @ViewBuilder let content: () -> Content
     package var body: some View {
         HStack(spacing: 8) { content() }
-            .padding(.horizontal, Theme.pagePadding).padding(.vertical, 12)
-            .frame(maxWidth: .infinity)
+            .pageColumn().padding(.vertical, 12)
             // Opaque: rows scrolling beneath never show through the controls.
             .background(Theme.canvasDeep)
             .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
@@ -482,7 +496,7 @@ package struct StatusTag: View {
     let text: String
     var color: Color = Theme.textSecondary
     package var body: some View {
-        Text(text).font(.system(size: 10, weight: .semibold)).foregroundStyle(color)
+        Text(text).font(Theme.label.weight(.semibold)).foregroundStyle(color)
             .padding(.horizontal, 5).padding(.vertical, 1.5)
             .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(color.opacity(0.15)))
     }
@@ -536,7 +550,7 @@ package struct InfoButton: View {
         Button { shown.toggle() } label: {
             Image(systemName: "questionmark.circle").font(.system(size: 12, weight: .medium))
                 .foregroundStyle(shown ? Theme.accent : Theme.textTertiary)
-                .frame(width: 18, height: 18).contentShape(Rectangle())
+                .glyphTarget()
         }
         .buttonStyle(.plain)
         .help(title ?? tr("More information"))
@@ -565,6 +579,7 @@ package struct SelectionBox: View {
     let state: SelectionState
     var locked = false
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     package var body: some View {
         ZStack {
@@ -584,7 +599,7 @@ package struct SelectionBox: View {
         }
         .frame(width: 16, height: 16)
         .opacity(isEnabled ? 1 : 0.4)
-        .animation(Theme.quick, value: state)
+        .animation(Theme.quick.unlessReduced(reduceMotion), value: state)
         .accessibilityHidden(true)
     }
 }

@@ -136,7 +136,7 @@ struct BrowserHeader:View {
     var body:some View {
         PageHeader(title:tr("Tab organizer"),subtitle:subtitle) {EmptyView()} below: {
             ThermoTabs(selection:$section,options:TabWorkspaceTask.allCases.map{(BrowserSection.task($0),$0.title)} + [(.diagnostics,tr("Memory diagnostics"))],size:.navigation,label:tr("Browser pages"))
-        }.padding(.horizontal,Theme.pagePadding).padding(.top,Theme.pageTop).padding(.bottom,Theme.Space.l)
+        }.pageColumn().padding(.top,Theme.pageTop).padding(.bottom,Theme.Space.l)
     }
 }
 private struct BrowserRoot:View {

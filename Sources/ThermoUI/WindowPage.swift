@@ -15,9 +15,7 @@ package struct WindowPage<Trailing: View, Content: View>: View {
                 PageHeader(title: title, subtitle: subtitle, trailing: trailing, below: { EmptyView() })
                 content()
             }
-            .frame(maxWidth: Theme.pageWidth, alignment: .leading)
-            .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, 32)
-            .frame(maxWidth: .infinity)
+            .pageColumn().padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.xxl)
         }
     }
 }

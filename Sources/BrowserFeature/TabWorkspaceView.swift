@@ -260,7 +260,7 @@ struct TabWorkspaceView: View {
                     .background(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous).fill(Theme.caution.opacity(0.08)))
                 }
             }
-            .padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.m)
+            .pageColumn().padding(.bottom, Theme.Space.m)
             switch task {
             case .saved: savedGroups
             case .organize:
@@ -269,9 +269,7 @@ struct TabWorkspaceView: View {
                                            renameProfiles: model.inventory?.renameProfiles ?? [],
                                            working: $model.busy,
                                            previewOnly: model.isPreview, scope:model.work, refresh: { model.refresh() })
-                        .padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.xl)
-                        .frame(maxWidth: Theme.pageWidth, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .pageColumn().padding(.bottom, Theme.Space.xl)
                 }
             case .archive: archiveTabs
             }
@@ -424,9 +422,7 @@ struct TabWorkspaceView: View {
                     }
                     .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m).glass()
                 }
-                .padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.xl)
-                .frame(maxWidth: Theme.pageWidth, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .pageColumn().padding(.bottom, Theme.Space.xl)
             }
             ActionBar {
                 SelectAllButton(available: all.count, selected: all.filter { model.selected.contains($0.id) }.count,
@@ -611,9 +607,7 @@ struct TabWorkspaceView: View {
                     .padding(Theme.Space.l).glass()
                 }
             }
-            .padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.xl)
-            .frame(maxWidth: Theme.pageWidth, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .pageColumn().padding(.bottom, Theme.Space.xl)
         }
     }
 }

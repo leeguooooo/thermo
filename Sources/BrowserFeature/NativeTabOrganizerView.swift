@@ -36,6 +36,9 @@ struct NativeTabOrganizerView: View {
                             Label(tr("No tabs in this scope. Choose another window or refresh."), systemImage: "rectangle.stack")
                                 .font(Theme.body).foregroundStyle(Theme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                        } else if pages.isEmpty {
+                            // Nothing read yet: "0 tabs → 0 groups" would pass for a result.
+                            Text(tr("Reading tabs…")).font(Theme.rowTitle).foregroundStyle(Theme.textSecondary)
                         } else if plan.count > 0 || working {
                             Text(headline).font(Theme.figure(.metric)).foregroundStyle(Theme.textPrimary)
                                 .contentTransition(.numericText())
@@ -52,7 +55,7 @@ struct NativeTabOrganizerView: View {
                         if !pages.isEmpty { stats }
                     }
                     Spacer(minLength: Theme.Space.s)
-                    if plan.count > 0 || working {
+                    if !pages.isEmpty, plan.count > 0 || working {
                         Button { review = plan } label: { Label(tr("Review groups"), systemImage: "eye") }
                             .buttonStyle(PillButtonStyle(prominent: true)).disabled(working || plan.count == 0)
                     }
@@ -96,7 +99,7 @@ struct NativeTabOrganizerView: View {
                         guard !previewOnly,scope?.acceptsWork != false else { return }
                         var updated = config; updated.enabled = enabled
                         do { try TabOrganizer.configure(updated); config = updated }
-                        catch { self.error = error.localizedDescription }
+                        catch { self.error = tr(error.localizedDescription) }
                     })).toggleStyle(.switch).controlSize(.small).font(Theme.secondary).foregroundStyle(Theme.textPrimary)
                         .disabled(previewOnly || working)
                     InfoButton(text: tr("Runs once a minute while Thermo is open. It only groups eligible tabs and never closes them."))
@@ -178,7 +181,7 @@ struct NativeTabOrganizerView: View {
         guard scope?.acceptsWork != false else{return}
         if previewOnly { return }
         do { config = try TabOrganizer.configuration(); records = try TabOrganizer.batches().filter { $0.app == app } }
-        catch { self.error = error.localizedDescription }
+        catch { self.error = tr(error.localizedDescription) }
     }
     func organize(_ plan: TabOrganizer.Plan) {
         guard !previewOnly else { return }
@@ -189,8 +192,8 @@ struct NativeTabOrganizerView: View {
             do {
                 let batch = try await Task.detached { try await TabOrganizer.organize(plan) }.value
                 notice = tr("Verified %1$@ native group assignments.", String(batch.grouped))
-                if !batch.errors.isEmpty { error = batch.errors.values.joined(separator: "\n") }
-            } catch { self.error = error.localizedDescription }
+                if !batch.errors.isEmpty { error = batch.errors.values.map { tr($0) }.joined(separator: "\n") }
+            } catch { self.error = tr(error.localizedDescription) }
             working = false; load(); refresh()
         }
     }
@@ -209,7 +212,7 @@ struct NativeTabOrganizerView: View {
             do {
                 let count = try await Task.detached { try await TabOrganizer.rename(list, app: app) }.value
                 notice = tr("Renamed %1$@ groups.", String(count))
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = tr(error.localizedDescription) }
             working = false; load(); refresh()
         }
     }
@@ -222,8 +225,8 @@ struct NativeTabOrganizerView: View {
             do {
                 let value = try await Task.detached { try await TabOrganizer.undo(batch.id) }.value
                 notice = tr("Verified %1$@ tabs returned to their previous positions.", String(value.restored))
-                if !value.errors.isEmpty { error = value.errors.values.joined(separator: "\n") }
-            } catch { self.error = error.localizedDescription }
+                if !value.errors.isEmpty { error = value.errors.values.map { tr($0) }.joined(separator: "\n") }
+            } catch { self.error = tr(error.localizedDescription) }
             working = false; load(); refresh()
         }
     }
@@ -249,7 +252,7 @@ struct NativeTabOrganizerView: View {
                     guard scope?.acceptsWork != false else{return}
                     var updated = config; updated.rules.append(.init(domain: domain, name: name, color: color))
                     do { if !previewOnly { try TabOrganizer.configure(updated) }; config = updated; domain = ""; name = "" }
-                    catch { self.error = error.localizedDescription }
+                    catch { self.error = tr(error.localizedDescription) }
                 }.disabled(domain.isEmpty || name.isEmpty)
             }
             ScrollView {
@@ -262,7 +265,7 @@ struct NativeTabOrganizerView: View {
                                 guard scope?.acceptsWork != false else{return}
                                 var updated = config; updated.rules.removeAll { $0.id == rule.id }
                                 do { if !previewOnly { try TabOrganizer.configure(updated) }; config = updated }
-                                catch { self.error = error.localizedDescription }
+                                catch { self.error = tr(error.localizedDescription) }
                             }
                         }
                     }
