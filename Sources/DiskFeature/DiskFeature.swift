@@ -97,7 +97,7 @@ package enum DiskFeature {
         let generation=visibilityGeneration
         return {[weak self,availability] in availability.acceptsWork && self?.visibilityGeneration==generation}
     }
-    func retireVisibility(){visibilityGeneration &+= 1;storedOverview?.stop()}
+    func retireVisibility(){visibilityGeneration &+= 1;storedOverview?.retireVisibility()}
     func shutdown(){storedDisk?.stop();storedOverview?.retire();explanationWork.stop()}
     func prepareStop()throws->NativeFeatureDrain {
         if let blocker=quitBlocker(){throw NativeFeatureBusy(blocker.reason)}

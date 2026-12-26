@@ -298,11 +298,10 @@ struct DiskHome: View {
                 HStack(spacing: Theme.Space.s) {
                     ProgressView().controlSize(.small)
                     Button(tr("Stop")) { model.stop() }.buttonStyle(PillButtonStyle()).disabled(model.stopping)
-                    if !model.safeItems.isEmpty {
-                        Button(tr("Clean %1$@", ByteFormat.string(model.safeBytes))) {
-                            model.selectSafe()
-                            clean()
-                        }.buttonStyle(PillButtonStyle(prominent: true))
+                    let safe = model.safeSelection
+                    if !safe.isEmpty {
+                        Button(tr("Clean %1$@", ByteFormat.string(safe.reduce(0) { $0 + $1.bytes })), action: clean)
+                            .buttonStyle(PillButtonStyle(prominent: true))
                     }
                 }
             }
@@ -310,12 +309,9 @@ struct DiskHome: View {
             let summary = DiskScanSummary(report, safeBytes: model.safeBytes)
             scanPanel(symbol: summary.symbol, tone: summary.color, title: summary.title, detail: summary.subtitle) {
                 FlowLayout(spacing: Theme.Space.s) {
-                    Button(tr("Clean")) {
-                        model.selectSafe()
-                        clean()
-                    }
+                    Button(tr("Clean"), action: clean)
                     .buttonStyle(PillButtonStyle(prominent: true))
-                    .disabled(model.safeItems.isEmpty)
+                    .disabled(model.safeSelection.isEmpty)
                     Button(tr("Scan again")) { model.scan() }.buttonStyle(PillButtonStyle())
                     ThermoTabs(selection: $model.scope, options: DiskModel.Scope.allCases.map { ($0, $0.label) },
                                size: .small, label: tr("Scan scope"))

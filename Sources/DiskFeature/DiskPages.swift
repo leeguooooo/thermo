@@ -29,6 +29,8 @@ struct DiskPages: View {
     }
 
     func startClean() { if cleanReview == nil { cleanReview = disk.cleanupReview() } }
+    /// The home page's one-press clean: the safe items, without touching what is ticked elsewhere.
+    func startSafeClean() { if cleanReview == nil { cleanReview = disk.safeCleanupReview() } }
     func load() { if disk.report == nil, !disk.scanning { disk.loadSaved(category: cleanupCategory) } }
 
     var body: some View {
@@ -61,15 +63,14 @@ struct DiskPages: View {
     @ViewBuilder var content: some View {
         switch sub {
         case .home:
-            DiskHome(model: disk, availability: availability, showMap: { if availability() { navigate(.overview) } }, open: { navigate(.category($0)) }, clean: startClean).transition(.page)
+            DiskHome(model: disk, availability: availability, showMap: { if availability() { navigate(.overview) } }, open: { navigate(.category($0)) }, clean: startSafeClean).transition(.page)
         case .overview:
             if let measured=overview {
             DiskOverviewView(model:measured,explanationWork:disk.explanationWork,availability:availability,openCleanup:{category in
-                measured.stop()
-                if !disk.scanning && !disk.cleaning {disk.scan(category:category)}
+                if !disk.scanning && !disk.cleaning && !disk.hasCurrentResults(category:category) {disk.scan(category:category)}
                 navigate(category.map(DiskPage.category) ?? .home)
             },cleanupDisabled:disk.scanning || disk.cleaning,openInSpaceLens:{path in
-                measured.stop();revealInSpace(path)
+                revealInSpace(path)
             }).transition(.page)
             }
         case let .category(c):

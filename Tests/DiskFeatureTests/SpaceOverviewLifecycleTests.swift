@@ -128,4 +128,65 @@ final class SpaceOverviewLifecycleTests: XCTestCase {
         XCTAssertEqual(mixed, tr("%1$@ selected in all · %2$@ on this page", "5", "0"))
         XCTAssertNotEqual(mixed, trCount(5, "%1$@ item selected", "%1$@ items selected"))
     }
+
+    /// Each read waits for `release`, then reports whether it was cancelled.
+    @MainActor private func held(_ calls: Calls, _ release: DispatchSemaphore) -> SpaceOverviewModel {
+        SpaceOverviewModel(cached: nil, diskSpace: nil, read: { token, _ in
+            _ = calls.next(); _ = release.wait(timeout: .now() + 5)
+            var overview = SpaceOverview(capacity: 100, free: 10, purgeable: 0, entries: [], duration: 1)
+            overview.cancelled = token.isCancelled
+            overview.measuredAt = Date(); overview.language = L10n.current.rawValue; overview.sizeVersion = 1
+            return overview
+        }, save: { _ in }, readDiskSpace: { nil })
+    }
+    @MainActor private func until(_ done: () -> Bool) async throws {
+        for _ in 0..<300 where !done() { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(done())
+    }
+
+    @MainActor func testLeavingResumesOnReturnButPressingStopDoesNot() async throws {
+        let calls = Calls(), release = DispatchSemaphore(value: 0), model = held(calls, release), page = UUID()
+        model.setVisible(true, owner: page)
+        try await until { calls.value == 1 }
+        model.setVisible(false, owner: page); release.signal()
+        try await until { !model.measuring }
+        XCTAssertFalse(model.stopped, "leaving is not pressing Stop")
+        XCTAssertEqual(calls.value, 1, "nothing restarts while nobody looks")
+        model.setVisible(true, owner: page)
+        try await until { calls.value == 2 }
+        model.stop(); model.setVisible(false, owner: page); release.signal()
+        try await until { !model.measuring }
+        XCTAssertTrue(model.stopped)
+        model.setVisible(true, owner: page)
+        XCTAssertFalse(model.measuring, "a measurement the user stopped stays stopped")
+        XCTAssertEqual(calls.value, 2)
+    }
+
+    @MainActor func testReturningBeforeThePausedReaderEndsMeasuresAgain() async throws {
+        let calls = Calls(), release = DispatchSemaphore(value: 0), model = held(calls, release), page = UUID()
+        model.setVisible(true, owner: page)
+        try await until { calls.value == 1 }
+        model.setVisible(false, owner: page); model.setVisible(true, owner: page)
+        release.signal()
+        try await until { calls.value == 2 }
+        release.signal()
+        try await until { !model.measuring }
+        XCTAssertNotNil(model.overview); XCTAssertFalse(model.stopped)
+    }
+
+    @MainActor func testClosingTheWindowResumesAndAnOverlappingPageKeepsMeasuring() async throws {
+        let calls = Calls(), release = DispatchSemaphore(value: 0), model = held(calls, release), old = UUID(), new = UUID()
+        model.setVisible(true, owner: old)
+        try await until { calls.value == 1 }
+        model.setVisible(true, owner: new); model.setVisible(false, owner: old)
+        XCTAssertFalse(model.stopping, "the replaced page must not stop its replacement")
+        model.retireVisibility(); release.signal()
+        try await until { !model.measuring }
+        XCTAssertFalse(model.stopped)
+        model.setVisible(true, owner: UUID())
+        try await until { calls.value == 2 }
+        release.signal()
+        try await until { !model.measuring }
+        XCTAssertNotNil(model.overview)
+    }
 }

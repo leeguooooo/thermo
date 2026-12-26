@@ -69,6 +69,41 @@ final class DiskCleanupReviewTests: XCTestCase {
         XCTAssertNil(model.cleanupReview())
     }
 
+
+    @MainActor func testHomeCleanReviewsTickedSafeItemsAndLeavesTheSelectionAlone() throws {
+        let safe = CleanItem(id: "safe", category: .system, title: "Logs", safety: .safe, bytes: 10, paths: ["/fixture/safe"])
+        let unticked = CleanItem(id: "unticked", category: .system, title: "Kept", safety: .safe, bytes: 20, paths: ["/fixture/unticked"])
+        let picked = CleanItem(id: "picked", category: .devCaches, title: "Picked", safety: .review, bytes: 30, paths: ["/fixture/picked"])
+        let model = DiskModel()
+        model.acceptScan(.init(items: [safe, unticked, picked], denied: [], started: Date(), duration: 0))
+        model.toggle(unticked); model.toggle(picked)
+        let review = try XCTUnwrap(model.safeCleanupReview())
+        XCTAssertEqual(review.items.map(\.id), ["safe"])
+        XCTAssertEqual(model.selected, ["safe", "picked"])
+        XCTAssertTrue(model.isCurrentCleanupReview(review))
+        model.toggle(safe)
+        XCTAssertFalse(model.isCurrentCleanupReview(review), "unticking after the review makes it out of date")
+        XCTAssertNil(model.safeCleanupReview())
+    }
+    @MainActor func testOnlyAFinishedCoveringScanIsReusedFromTheMap() {
+        var report = ScanReport(items: [], denied: [], started: Date(), duration: 0)
+        report.language = L10n.current.rawValue
+        report.categories = CleanCategory.allCases
+        report.sessionPolicyVersion = ScanOptions.sessionPolicyVersion
+        XCTAssertTrue(DiskModel(report: report).hasCurrentResults(category: .projects))
+        XCTAssertTrue(DiskModel(report: report).hasCurrentResults(category: nil))
+        XCTAssertFalse(DiskModel().hasCurrentResults(category: .projects))
+        var stopped = report; stopped.cancelled = true
+        var narrow = report; narrow.categories = [.projects]
+        var unfinished = report; unfinished.unfinishedCategories = [.projects]
+        XCTAssertFalse(DiskModel(report: stopped).hasCurrentResults(category: .projects))
+        XCTAssertFalse(DiskModel(report: unfinished).hasCurrentResults(category: .projects))
+        XCTAssertTrue(DiskModel(report: narrow).hasCurrentResults(category: .projects))
+        XCTAssertFalse(DiskModel(report: narrow).hasCurrentResults(category: .xcode))
+        XCTAssertFalse(DiskModel(report: narrow).hasCurrentResults(category: nil))
+        let changed = DiskModel(report: report); changed.scope = .ai
+        XCTAssertFalse(changed.hasCurrentResults(category: nil))
+    }
 }
 
 final class CleanDuringScanTests: XCTestCase {

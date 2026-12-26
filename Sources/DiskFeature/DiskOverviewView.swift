@@ -23,6 +23,9 @@ final class SpaceOverviewModel: ObservableObject {
     private var cancellation: ScanCancellation?
     private var measurementLanguage: String?
     private var restartAfterCurrent = false
+    /// The page went away mid-measurement: the next visit measures again. Pressing Stop does not set this.
+    private var resumeOnReturn = false
+    private var visibility = SamplingLeases()
     private var generation = UUID()
     private var inFlight = false
     private var retiring = false
@@ -79,6 +82,7 @@ final class SpaceOverviewModel: ObservableObject {
         invalidatedDuringMeasurement = false
         measurementLanguage = L10n.current.rawValue
         restartAfterCurrent = false
+        resumeOnReturn = false
         stopping = false
         stopped = false
         partial = []
@@ -108,11 +112,12 @@ final class SpaceOverviewModel: ObservableObject {
                 save(o)
                 if o.language != L10n.current.rawValue {
                     self.partial = []
-                    self.stopped = !restart
+                    self.stopped = !restart && !self.resumeOnReturn
                 } else if o.cancelled == true {
                     self.partial = o.entries
-                    self.stopped = true
+                    self.stopped = !self.resumeOnReturn
                 } else {
+                    self.resumeOnReturn = false
                     self.overview = o
                     self.diskSpace = self.readDiskSpace()
                     self.measuredAt = o.measuredAt
@@ -140,9 +145,28 @@ final class SpaceOverviewModel: ObservableObject {
         if refreshCapacity {diskSpace = readDiskSpace()}
     }
 
+    /// The user pressed Stop: what was measured stays, and nothing starts again by itself.
     func stop() {
         restartAfterCurrent = false
+        resumeOnReturn = false
         guard measuring else { return }
+        stopping = true
+        cancellation?.cancel()
+    }
+
+    /// Page transitions overlap: only the last page to disappear pauses the measurement.
+    func setVisible(_ active: Bool, owner: UUID) {
+        visibility.set(owner, active: active)
+        if active { measureIfStale() } else if !visibility.active { pause() }
+    }
+
+    func retireVisibility() { visibility = SamplingLeases(); pause() }
+
+    /// Nobody is looking: give the disk back, and pick the measurement up on the next visit.
+    private func pause() {
+        guard measuring else { return }
+        if !stopping || restartAfterCurrent { resumeOnReturn = true }
+        restartAfterCurrent = false
         stopping = true
         cancellation?.cancel()
     }
@@ -174,13 +198,14 @@ final class SpaceOverviewModel: ObservableObject {
         if overview != nil, !SpaceOverview.isCurrent(measuredAt: measuredAt) { invalidateAfterCleanup() }
         discardIncompatibleResults()
         if measuring {
-            if invalidatedDuringMeasurement { restartAfterCurrent = true }
+            if invalidatedDuringMeasurement || resumeOnReturn { restartAfterCurrent = true; resumeOnReturn = false }
             if measurementLanguage != L10n.current.rawValue {
                 restartAfterCurrent = true
                 cancellation?.cancel()
             }
             return
         }
+        if resumeOnReturn { measure(); return }
         guard !stopped else { return }
         if measuredAt.map({ Date().timeIntervalSince($0) > 3600 }) ?? true { measure() }
     }
@@ -202,6 +227,7 @@ struct DiskOverviewView: View {
     @State private var detail: SpaceOverview.Entry?
     @State private var pendingDestination:DetailDestination?
     @State private var sheetHost=DiskSheetHost()
+    @State private var owner=UUID()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -292,7 +318,7 @@ struct DiskOverviewView: View {
             .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.xxl)
             .frame(maxWidth: .infinity)
         }
-        .onAppear { model.measureIfStale() }
+        .onAppear { model.setVisible(true,owner:owner) }
         .task(id: GrowthRequest(date: model.measuredAt, days: days, active: mode == .growth && !model.measuring && !model.stopped)) {
             changes = nil
             guard mode == .growth, !model.measuring, !model.stopped, availability(),
@@ -304,7 +330,7 @@ struct DiskOverviewView: View {
             if !Task.isCancelled && availability() { changes = found }
         }
         .background(DiskSheetHostProbe(host:sheetHost).frame(width:0,height:0))
-        .onDisappear { model.stop();pendingDestination=nil }
+        .onDisappear { model.setVisible(false,owner:owner);pendingDestination=nil }
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didEndSheetNotification).receive(on:RunLoop.main)){_ in
             completeDetailDestination()
         }
