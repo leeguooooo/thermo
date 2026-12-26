@@ -173,6 +173,27 @@ import SearchCore
         XCTAssertEqual(chosen.preferences.roots, mine.roots)
     }
 
+    func testReturnBeforeResultsOpensThemOnceTheyArriveButNeverAfterAnEditOrHide() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent("thermo-search-return-"+UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer{try? FileManager.default.removeItem(at:root)}
+        for name in ["one","two"] {try Data().write(to:root.appendingPathComponent(name))}
+        var opened:[String]=[]
+        let model=LocalSearchModel(directory:root.appendingPathComponent("index"),launch:{url,_,_,_ in opened.append(url.lastPathComponent)},executeQuery:{term,_,_,_ in
+            Thread.sleep(forTimeInterval:0.05)
+            return .init(query:term,items:[SearchItem(path:root.appendingPathComponent(term).path,name:term,kind:.file)])
+        })
+        func settle() async throws {for _ in 0..<200 where model.searching {try await Task.sleep(nanoseconds:10_000_000)}}
+        model.query="one";model.openSelected();XCTAssertEqual(opened,[])
+        // An index update repeats the same query; the request still stands.
+        model.submit();try await settle();XCTAssertEqual(opened,["one"])
+        model.submit();try await settle();XCTAssertEqual(opened,["one"],"one press opens once")
+        model.query="two";model.openSelected();model.query="one";try await settle();XCTAssertEqual(opened,["one"])
+        model.query="two";model.openSelected();model.selectScope(.files);try await settle();XCTAssertEqual(opened,["one"])
+        model.query="one";model.openSelected();model.cancelPendingOpen();try await settle();XCTAssertEqual(opened,["one"])
+        model.query="two";model.openSelected();model.stop();await model.finishStopping();XCTAssertEqual(opened,["one"])
+    }
+
     func testLateOpenFailureCannotMutateOrReopenARetiredSearch() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent("thermo-search-open-"+UUID().uuidString)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)

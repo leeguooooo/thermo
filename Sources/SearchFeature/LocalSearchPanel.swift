@@ -59,6 +59,7 @@ import ThermoL10n
         NotificationCenter.default.post(name: .localSearchFocus, object: nil)
     }
     func hide(restoreFocus: Bool = true) {
+        model.cancelPendingOpen()
         preview?.close(); preview = nil
         window?.orderOut(nil)
         inputSource.panelDidHide()

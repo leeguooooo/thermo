@@ -18,6 +18,34 @@ import XCTest
         let content = try XCTUnwrap(controller.window?.contentView)
         XCTAssertTrue(content.acceptsFirstMouse(for: nil), "Clicking Preview from the terminal must act on the first click")
     }
+    func testIndexUpdatesDoNotQueryWhileThePanelIsHidden() async throws {
+        _ = NSApplication.shared
+        final class Counter: @unchecked Sendable {
+            private let lock = NSLock(); private var value = 0
+            func add() { lock.lock(); value += 1; lock.unlock() }
+            var count: Int { lock.lock(); defer { lock.unlock() }; return value }
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("thermo-search-window-" + UUID().uuidString)
+        let queries = Counter()
+        let model = LocalSearchModel(directory: directory) { term, _, _, _ in queries.add(); return .init(query: term, items: []) }
+        let controller = LocalSearchPanel(model:model,shortcut:Self.shortcut(),preview:SearchWindowPreview())
+        controller.window?.alphaValue = 0
+        defer { controller.hide(restoreFocus: false); model.stop(); try? FileManager.default.removeItem(at: directory) }
+        func indexed() async throws {
+            for _ in 0..<200 where !model.indexing { try await Task.sleep(nanoseconds: 10_000_000) }
+            XCTAssertTrue(model.indexing, "the indexing state stays current while hidden")
+            for _ in 0..<1500 where model.indexing { try await Task.sleep(nanoseconds: 10_000_000) }
+            XCTAssertFalse(model.indexing)
+            for _ in 0..<200 where model.searching { try await Task.sleep(nanoseconds: 10_000_000) }
+        }
+        model.start(); try await indexed()
+        XCTAssertEqual(queries.count, 0)
+        controller.window?.orderFront(nil)
+        model.refresh(); try await indexed()
+        XCTAssertGreaterThan(queries.count, 0)
+        controller.hide(restoreFocus: false); model.stop()
+        await model.finishStopping()
+    }
     func testPreviewContentSurvivesFocusHandoffFromAnotherApplication() throws {
         _ = NSApplication.shared
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("thermo-search-window-" + UUID().uuidString)
