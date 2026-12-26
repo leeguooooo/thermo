@@ -232,9 +232,10 @@ struct MemoryReliefCard: View {
                 action(step)
                 Button { if open { opened.remove(step.id) } else { opened.insert(step.id) } } label: {
                     Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Theme.textTertiary).frame(width: 18, height: 18)
+                        .foregroundStyle(Theme.textTertiary).frame(width: 22, height: 22).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityLabel(tr("Details")).help(tr("Details"))
+                .accessibilityValue(open ? tr("Expanded") : tr("Collapsed"))
             }
             if let f = advice.finding(for: step), !f.impact.isEmpty {
                 let (verdict, tone) = AISafetyPresentation.label(f.safety)
@@ -280,7 +281,8 @@ struct MemoryReliefCard: View {
             Button(tools.working ? tr("Stopping…") : tr("End them…")) { tools.confirmingRescue = true }
                 .buttonStyle(PillButtonStyle(prominent: true, color: Theme.caution)).controlSize(.small).disabled(tools.working)
             Button { showTools() } label: {
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.textTertiary).frame(width: 18, height: 18)
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.textTertiary)
+                    .frame(width: 22, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityLabel(tr("Details")).help(tr("Details"))
         }
