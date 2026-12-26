@@ -26,6 +26,17 @@ public enum SearchPaths {
         path == root || (root == "/" ? path.hasPrefix("/") : path.hasPrefix(root + "/"))
     }
     static func childrenPrefix(_ path: String) -> String { path == "/" ? "/" : path + "/" }
+    static func parent(_ path: String) -> String { (path as NSString).deletingLastPathComponent }
+    /// A real folder under exactly this name: not a symlink, nor the old case of a renamed folder.
+    static func isPhysicalFolder(_ path: String) -> Bool {
+        var info = stat()
+        return lstat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR && canonical(path).utf8.elementsEqual(path.utf8)
+    }
+    /// Device and inode, to notice a volume that went away or was replaced during a scan.
+    static func identity(_ path: String) -> [UInt64]? {
+        var info = stat()
+        return stat(path, &info) == 0 ? [UInt64(bitPattern: Int64(info.st_dev)), info.st_ino] : nil
+    }
 }
 
 public struct SearchItem: Codable, Sendable, Equatable, Identifiable {

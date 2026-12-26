@@ -12,6 +12,9 @@ public final class SearchStore: @unchecked Sendable {
     private var db: OpaquePointer?
     private let lock = NSRecursiveLock()
     private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    /// Version of the stored search keys. Rows of an older version are derived again by the next full scan.
+    static let indexVersion = 2
+    private var keysCurrent = false
     public static var defaultDirectory: URL {
         if let path = ProcessInfo.processInfo.environment["THERMO_SEARCH_DATA_DIR"], path.hasPrefix("/") { return URL(fileURLWithPath: path, isDirectory: true) }
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Thermo/Search", isDirectory: true)
@@ -28,6 +31,7 @@ public final class SearchStore: @unchecked Sendable {
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
             sqlite3_busy_timeout(db, 1500)
             try execute("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;")
+            let version = try storedVersion()
             // No virtual-table triggers: trusted_schema=OFF is kept for the entire connection.
             try execute("""
                 CREATE TABLE IF NOT EXISTS entries(path TEXT PRIMARY KEY,root TEXT NOT NULL,name TEXT NOT NULL,
@@ -43,8 +47,9 @@ public final class SearchStore: @unchecked Sendable {
                     visits INTEGER NOT NULL DEFAULT 0,opened REAL NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS configuration(key TEXT PRIMARY KEY,value TEXT NOT NULL);
                 CREATE VIRTUAL TABLE IF NOT EXISTS filenames USING fts5(path UNINDEXED,words,grams,tokenize='unicode61 remove_diacritics 2');
-                PRAGMA user_version=1;
+                CREATE TEMP TABLE scan_seen(generation TEXT NOT NULL,entry INTEGER NOT NULL,PRIMARY KEY(generation,entry)) WITHOUT ROWID;
                 """)
+            if version == 0 { try markKeysCurrent() } else { keysCurrent = version == Self.indexVersion }
         } catch { sqlite3_close(db); db = nil; throw error }
     }
     deinit { if let db { sqlite3_close(db) } }
@@ -71,6 +76,18 @@ public final class SearchStore: @unchecked Sendable {
         try execute("BEGIN IMMEDIATE")
         do { let value = try action(); try execute("COMMIT"); return value }
         catch { try? execute("ROLLBACK"); throw error }
+    }
+    private func storedVersion() throws -> Int {
+        let s = try statement("PRAGMA user_version"); defer { sqlite3_finalize(s) }
+        guard sqlite3_step(s) == SQLITE_ROW else { throw SearchFailure(errorText()) }
+        return Int(sqlite3_column_int64(s, 0))
+    }
+    /// Call after every folder was scanned, so later scans can skip deriving keys for unchanged rows.
+    func markKeysCurrent() throws {
+        try synchronized {
+            guard !keysCurrent else { return }
+            try execute("PRAGMA user_version=\(Self.indexVersion)"); keysCurrent = true
+        }
     }
     public func preferences() throws -> SearchPreferences {
         try synchronized {
@@ -126,49 +143,122 @@ public final class SearchStore: @unchecked Sendable {
                     [root, String(indexedCount), issue, available ? "1" : "0", String(completed ? Date().timeIntervalSince1970 : 0), completed ? "1" : "0"])
         }
     }
+    /// Rows whose content did not change are only noted as seen, without writing to the index.
     public func upsert(_ items: [SearchItem], root: String, generation: String) throws {
         let root = SearchPaths.canonical(root)
         try synchronized { try transaction {
             for item in items {
                 let path = SearchPaths.entry(item.path)
+                let alternate = item.alternateNames.isEmpty ? "[]" : String(decoding: try JSONEncoder().encode(item.alternateNames), as: UTF8.self)
+                var entry: Int64?, sameItem = false, sameKind = false, oldKeys: [String] = []
+                let old = try statement("SELECT rowid,root,name,kind,alternate,modified,name_key,words,grams FROM entries WHERE path=?", [path])
+                if sqlite3_step(old) == SQLITE_ROW {
+                    entry = sqlite3_column_int64(old, 0)
+                    sameKind = text(old, 3) == item.kind.rawValue
+                    sameItem = sameKind && text(old, 1) == root && text(old, 2) == item.name && text(old, 4) == alternate
+                        && abs(sqlite3_column_double(old, 5) - item.modified) < 0.001
+                    if !sameItem || !keysCurrent { oldKeys = [text(old, 6), text(old, 7), text(old, 8)] }
+                }
+                sqlite3_finalize(old)
+                if let entry, sameItem, keysCurrent { try markSeen(entry, generation); continue }
                 let key = SearchText.normalized(item.name), latin = SearchText.latin(item.name)
                 let words = SearchText.normalized(item.name + " " + item.path) + (latin == key ? "" : " " + latin)
                 let grams = SearchText.grams(item.name) + (latin == key ? "" : " " + SearchText.grams(latin))
-                let old = try statement("SELECT name_key,words,grams FROM entries WHERE path=?", [path])
-                let changed: Bool
-                if sqlite3_step(old) == SQLITE_ROW { changed = text(old, 0) != key || text(old, 1) != words || text(old, 2) != grams } else { changed = true }
-                sqlite3_finalize(old)
-                let alternate = String(decoding: try JSONEncoder().encode(item.alternateNames), as: UTF8.self)
+                let sameKeys = oldKeys == [key, words, grams]
+                if let entry, sameItem, sameKeys { try markSeen(entry, generation); continue }
                 try run("INSERT INTO entries(path,root,name,kind,alternate,modified,name_key,words,grams,seen) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET root=excluded.root,name=excluded.name,kind=excluded.kind,alternate=excluded.alternate,modified=excluded.modified,name_key=excluded.name_key,words=excluded.words,grams=excluded.grams,seen=excluded.seen",
                         [path, root, item.name, item.kind.rawValue, alternate, String(item.modified), key, words, grams, generation])
-                if changed {
-                    try run("DELETE FROM filenames WHERE rowid=(SELECT rowid FROM entries WHERE path=?)", [path])
+                let id = entry ?? sqlite3_last_insert_rowid(db)
+                if !sameKeys || !sameKind {
+                    try run("DELETE FROM filenames WHERE rowid=?", [String(id)])
                     if item.kind != .application { try run("INSERT INTO filenames(rowid,path,words,grams) SELECT rowid,path,words,grams FROM entries WHERE path=?", [path]) }
                 }
+                try markSeen(id, generation)
             }
         } }
     }
+    private func markSeen(_ entry: Int64, _ generation: String) throws {
+        try run("INSERT OR IGNORE INTO temp.scan_seen(generation,entry) VALUES(?,?)", [generation, String(entry)])
+    }
+    private func subtree(_ path: String) -> (sql: String, bindings: [String?]) {
+        let prefix = SearchPaths.childrenPrefix(path)
+        return ("(path=? OR (path>=? AND path<?))", [path, prefix, prefix + "\u{10ffff}"])
+    }
+    /// What could not be read may still exist, so its rows count as seen.
+    private func keep(_ unreadable: [String], root: String, generation: String) throws {
+        for path in unreadable {
+            let range = subtree(path)
+            try run("INSERT OR IGNORE INTO temp.scan_seen(generation,entry) SELECT ?,rowid FROM entries WHERE root=? AND \(range.sql)", [generation, root] + range.bindings)
+        }
+    }
     private func removeEntries(root: String, unseen: String? = nil, scope: String? = nil) throws {
-        var whereClause = "root=?" + (unseen == nil ? "" : " AND seen!=?")
+        var whereClause = "root=?" + (unseen == nil ? "" : " AND NOT EXISTS (SELECT 1 FROM temp.scan_seen s WHERE s.generation=? AND s.entry=entries.rowid)")
         var bindings: [String?] = [root] + (unseen.map { [$0] } ?? [])
         if let scope {
-            whereClause += " AND (path=? OR (path>=? AND path<?))"
-            let prefix = SearchPaths.childrenPrefix(scope)
-            bindings += [scope, prefix, prefix + "\u{10ffff}"]
+            let range = subtree(scope)
+            whereClause += " AND " + range.sql; bindings += range.bindings
         }
         try run("DELETE FROM filenames WHERE rowid IN (SELECT rowid FROM entries WHERE \(whereClause))", bindings)
         try run("DELETE FROM entries WHERE \(whereClause)", bindings)
     }
-    /// A failed/cancelled scan never deletes unseen entries. Reconcile deletion only with complete coverage.
-    public func finishScan(root: String, generation: String, complete: Bool, scope: String? = nil) throws {
-        try synchronized { if complete { try transaction { try removeEntries(root: SearchPaths.canonical(root), unseen: generation, scope: scope.map(SearchPaths.canonical)) } } }
+    /// A failed/cancelled scan never deletes unseen entries. Reconcile deletion only with complete coverage,
+    /// apart from `unreadable` paths, whose entries are kept.
+    public func finishScan(root: String, generation: String, complete: Bool, scope: String? = nil, unreadable: [String] = []) throws {
+        try synchronized { try transaction {
+            if complete {
+                let root = SearchPaths.canonical(root)
+                try keep(unreadable, root: root, generation: generation)
+                try removeEntries(root: root, unseen: generation, scope: scope.map(SearchPaths.canonical))
+            }
+            try run("DELETE FROM temp.scan_seen WHERE generation=?", [generation])
+        } }
     }
-    public func replaceApplications(_ items: [SearchItem], complete: Bool) throws {
+    /// Reconciles the direct children of one folder. Child folders outside `descended` were not read, so
+    /// their contents stay as they are.
+    func finishListing(of folder: String, root: String, generation: String, descended: Set<String>, unreadable: [String]) throws {
+        try synchronized { try transaction {
+            if !unreadable.contains(where: { SearchPaths.isWithin(folder, root: $0) }) {
+                try keep(unreadable, root: root, generation: generation)
+                for child in try indexedChildren(of: folder) {
+                    let s = try statement("SELECT kind FROM entries WHERE path=? AND EXISTS (SELECT 1 FROM temp.scan_seen s WHERE s.generation=? AND s.entry=entries.rowid)", [child, generation])
+                    let kind = sqlite3_step(s) == SQLITE_ROW ? text(s, 0) : nil
+                    sqlite3_finalize(s)
+                    if kind == nil { try removeEntries(root: root, scope: child) }
+                    else if kind != SearchItemKind.folder.rawValue || descended.contains(child) { try removeEntries(root: root, unseen: generation, scope: child) }
+                }
+            }
+            try run("DELETE FROM temp.scan_seen WHERE generation=?", [generation])
+        } }
+    }
+    /// Steps over each child's subtree in the path index instead of reading it. May name a child twice.
+    private func indexedChildren(of folder: String) throws -> [String] {
+        let prefix = SearchPaths.childrenPrefix(folder)
+        var children: [String] = [], position = prefix
+        while true {
+            let s = try statement("SELECT path FROM entries WHERE path>? AND path<? ORDER BY path LIMIT 1", [position, prefix + "\u{10ffff}"])
+            let rc = sqlite3_step(s), path = rc == SQLITE_ROW ? text(s, 0) : ""
+            sqlite3_finalize(s)
+            if rc == SQLITE_DONE { return children }
+            guard rc == SQLITE_ROW else { throw SearchFailure(errorText()) }
+            let rest = path.utf8.dropFirst(prefix.utf8.count)
+            if let slash = rest.firstIndex(of: UInt8(ascii: "/")) {
+                let child = String(path[..<slash])
+                children.append(child); position = child + "/\u{10ffff}"
+            } else { children.append(path); position = path }
+        }
+    }
+    func containsFolder(_ path: String) throws -> Bool {
+        try synchronized {
+            let s = try statement("SELECT 1 FROM entries WHERE path=? AND kind='folder'", [path]); defer { sqlite3_finalize(s) }
+            return sqlite3_step(s) == SQLITE_ROW
+        }
+    }
+    public func replaceApplications(_ items: [SearchItem], complete: Bool, unreadable: [String] = []) throws {
         let generation = UUID().uuidString
         try upsert(items, root: "@applications", generation: generation)
-        try finishScan(root: "@applications", generation: generation, complete: complete)
+        try finishScan(root: "@applications", generation: generation, complete: complete, unreadable: unreadable)
         try synchronized {
-            try run("INSERT INTO configuration(key,value) VALUES('applicationsComplete',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [complete ? "1" : "0"])
+            try run("INSERT INTO configuration(key,value) VALUES('applicationsComplete',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value!=excluded.value", [complete ? "1" : "0"])
         }
     }
     public func setAlias(_ alias: String?, for path: String) throws {
