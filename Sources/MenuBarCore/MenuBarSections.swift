@@ -53,6 +53,15 @@ public struct MenuBarSections: Equatable, Codable, Sendable {
         return MenuBarConfiguration(allowedBundles: running.union([ownBundle]).subtracting(hidden).sorted())
     }
 
+    /// Whether a change in running apps needs a new configuration. An app missing from the allowed list is
+    /// hidden even if the user never assigned it; one that quit can stay listed until the next change.
+    public func needsUpdate(from applied: Set<String>, to running: Set<String>, ownBundle: String, reveal: MenuBarReveal) -> Bool {
+        let old = configuration(running: applied, ownBundle: ownBundle, reveal: reveal)
+        let new = configuration(running: running, ownBundle: ownBundle, reveal: reveal)
+        guard let old, let new else { return (old == nil) != (new == nil) }
+        return !Set(new.allowedBundles).isSubset(of: old.allowedBundles)
+    }
+
     private enum CodingKeys: String, CodingKey { case assignments }
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)

@@ -96,6 +96,10 @@ struct MenuBarMovePlan: Identifiable {
     private let store: MenuBarSectionStore
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var permissionTimer: Timer?
+    private var applicationsObservation: NSKeyValueObservation?
+    private var applicationsCheck: Task<Void, Never>?
+    /// Running apps the current configuration was built from; `running` also follows the panel's list.
+    private var applied: Set<String> = []
     private var scanGeneration: UInt64 = 0
     private var discoveryTask:Task<Void,Never>?
     private var refreshPending=false
@@ -392,6 +396,7 @@ struct MenuBarMovePlan: Identifiable {
             return
         }
         running = readRunningBundles()
+        applied = running
         controller.apply(sections.configuration(running: running, ownBundle: ownBundle, reveal: reveal))
     }
 
@@ -418,12 +423,36 @@ struct MenuBarMovePlan: Identifiable {
             }
             observers.append((workspace, token))
         }
+        // Launch notifications are not posted for menu-bar-only (LSUIElement) apps. NSRunningApplication.h
+        // documents runningApplications as the complete list, observable through KVO.
+        applicationsObservation = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
+            Task { @MainActor in self?.scheduleApplicationsCheck() }
+        }
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.enabled, !self.accessibilityTrusted() else { return }
                 self.apply()
             }
         }
+    }
+
+    /// Several apps start together at login, and helper processes come and go; check once per burst.
+    private func scheduleApplicationsCheck() {
+        guard applicationsCheck == nil, applicationsObservation != nil else { return }
+        applicationsCheck = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+            guard let self else { return }
+            self.applicationsCheck = nil
+            self.reconcileRunningApplications()
+        }
+    }
+
+    func reconcileRunningApplications() {
+        guard enabled, !sleeping else { return }
+        let current = readRunningBundles()
+        let changed = current != running
+        if sections.needsUpdate(from: applied, to: current, ownBundle: ownBundle, reveal: reveal) { apply() }
+        if panelOpen, changed { refresh() }
     }
 
     /// Other workspace notifications can arrive after willSleep. Only didWake
@@ -448,5 +477,7 @@ struct MenuBarMovePlan: Identifiable {
         for (center, observer) in observers { center.removeObserver(observer) }
         observers.removeAll()
         permissionTimer?.invalidate(); permissionTimer = nil
+        applicationsObservation?.invalidate(); applicationsObservation = nil
+        applicationsCheck?.cancel(); applicationsCheck = nil
     }
 }

@@ -30,6 +30,19 @@ final class MenuBarSectionsTests: XCTestCase {
         XCTAssertEqual(sections["org.example.absent"], .hidden)
     }
 
+    func testOnlyNewAppsAndHiddenAppsComingOrGoingNeedAnUpdate() {
+        let sections = MenuBarSections(assignments: ["org.example.chat": .hidden])
+        func update(_ old: Set<String>, _ new: Set<String>, _ reveal: MenuBarReveal = .collapsed) -> Bool {
+            sections.needsUpdate(from: old, to: new, ownBundle: "dev.thermo.app", reveal: reveal)
+        }
+        XCTAssertTrue(update(running, running.union(["org.example.agent"])), "an app missing from the allowed list is hidden")
+        XCTAssertFalse(update(running, running.subtracting(["org.example.sync"])))
+        XCTAssertFalse(update(running, running))
+        XCTAssertTrue(update(running, running.subtracting(["org.example.chat"])), "nothing left to hide")
+        XCTAssertTrue(update(running.subtracting(["org.example.chat"]), running))
+        XCTAssertFalse(update(running, running.union(["org.example.agent"]), .all))
+    }
+
     func testProtectedAndInvalidIDsCannotHideRecoveryOrSystemControls() throws {
         let invalid = ["", "pid:123", "window:34", "org..bad", "a.", " white.space", "org.a\n", "com.apple.controlcenter", "dev.thermo.app", "dev.thermo.menubarqa.123"]
         var sections = MenuBarSections(assignments: Dictionary(uniqueKeysWithValues: invalid.map { ($0, .hidden) }))
