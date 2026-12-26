@@ -4402,6 +4402,8 @@ let zhHans: [String: String] = [
     "Scroll automatically": "自动滚动",
     "Thermo scrolls the selected area and stops at the end of the page. Requires Accessibility permission.": "Thermo 自动滚动所选区域，滚到底自动停止。需要辅助功能权限。",
     "Stopped scrolling: the new content could not be matched. Scroll back a little and try again, or scroll by hand.": "已停止滚动：新内容无法和已截部分对齐。可以往回滚一点再试，或改为手动滚动。",
+    "Scrolling is paused because the pointer left the selected area. Move it back to continue, or choose Stop.": "指针离开了选区，已暂停滚动。移回选区继续，或点“停止”。",
+    "Press Esc to stop and keep the result.": "按 Esc 停止，已截内容会保留。",
     "Automatic scrolling needs Accessibility permission. Allow Thermo in System Settings › Privacy & Security › Accessibility, then start again.": "自动滚动需要辅助功能权限。请在“系统设置 › 隐私与安全性 › 辅助功能”中允许 Thermo，然后重新开始。",
     "Select capture display": "选择采集屏幕",
     "Select entire display": "选择整块显示器",

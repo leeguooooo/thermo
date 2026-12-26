@@ -19,6 +19,13 @@ public struct CaptureAutoScroll: Sendable {
         return max(40, (viewport * overlapShare).rounded())
     }
 
+    /// Thermo puts the pointer over the content once. After that it belongs to the user: anywhere in
+    /// the region still scrolls the content, outside it the scroll would hit something else.
+    public static func pointerLeft(_ pointer: CGPoint?, region: CGRect, placed: Bool) -> Bool {
+        guard placed, let pointer else { return false }
+        return !region.contains(pointer)
+    }
+
     public enum Next: Equatable, Sendable { case scroll, finished, gaveUp }
 
     /// Call after each captured frame. `duplicate` means the frame added nothing new.

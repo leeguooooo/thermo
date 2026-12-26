@@ -74,7 +74,7 @@ func captureFailureMessage(_ error:Error) -> String {
     var scriptWorker:URL?
     var scriptPasteboard:NSPasteboard?
     private var regionSelector: CaptureRegionSelector?
-    private var scrollWindow: NSWindowController?
+    private(set) var scrollWindow: NSWindowController?
     private var recordingWindow: CaptureRecordingWindow?
     func activate() {
         guard featureEnabled() else { return }
@@ -276,9 +276,20 @@ func captureFailureMessage(_ error:Error) -> String {
             selectRegion(confirmTitle: tr("Start scrolling capture")) { [weak self] region in
                 guard let self,self.enabled,let region else{return}
                 if let scrolling=self.scrollWindow as? ScrollCaptureWindow,scrolling.captureRunning || scrolling.window?.isVisible == true{scrolling.showWindow(nil);return}
-                let window = ScrollCaptureWindow(region:region,open:{[weak self] in self?.open($0)}); self.scrollWindow = window; window.showWindow(nil)
+                self.showScrollCapture(ScrollCaptureWindow(region:region,open:{[weak self] in self?.open($0,scale:region.scale)}))
             }
         } else { issue = tr("Scrolling capture requires macOS 14 or later."); showIssue() }
+    }
+    /// The window holds the stitched image; let go of it once it is closed and its last frame is done.
+    @available(macOS 14, *)
+    func showScrollCapture(_ window:ScrollCaptureWindow) {
+        scrollWindow=window
+        window.onRetired={ [weak self,weak window] in
+            // Reopened while the last frame was finishing: closing it again releases it.
+            guard let self,let window,self.scrollWindow === window,window.window?.isVisible != true,!window.captureRunning else{return}
+            self.scrollWindow=nil
+        }
+        window.showWindow(nil)
     }
     func recordScreen(draftsOnly: Bool = false) {
         guard allowUse() else { return }
@@ -420,6 +431,7 @@ func captureFailureMessage(_ error:Error) -> String {
     var presentIssue:(String)->Void={ text in
         let alert = NSAlert(); alert.messageText = tr("Screenshots and pins"); alert.informativeText = text; alert.runModal()
     }
+    private func showIssue() { presentIssue(issue ?? "") }
 }
 
 @MainActor final class CaptureEditorModel: ObservableObject {
@@ -431,12 +443,12 @@ func captureFailureMessage(_ error:Error) -> String {
     @Published var tool: CaptureTool = .move {didSet {if tool != .crop {cropSelection=nil}}}
     @Published var cropSelection:CGRect?
     @Published private(set) var selectedAnnotations:Set<Int> = []
-    private func showIssue() { presentIssue(issue ?? "") }
     var selectedAnnotation:Int? {
         get {selectedAnnotations.count == 1 ? selectedAnnotations.first : nil}
         set {selectAnnotations(newValue.map{[$0]} ?? [])}
     }
     func selectAnnotations(_ indices:Set<Int>) {
+        lastStyleEdit=nil
         selectedAnnotations=indices.filter{document.annotations.indices.contains($0)}
         if let index=selectedAnnotation {
             let item=document.annotations[index];color=Color(nsColor:item.color);lineWidth=item.width;text=item.text;annotationOptions=item.options
@@ -448,7 +460,6 @@ func captureFailureMessage(_ error:Error) -> String {
     @Published var pixelColorFormat:CapturePinColor.Format = .rgb
     @Published var connectedLine=false
     @Published var nextSequenceNumber=1
-        lastStyleEdit=nil
     func chooseTool(_ tool:CaptureTool) {
         pickingImageColor=false;pickedImagePixel=nil;selectingOCRText=false;selectAnnotations([])
         if tool == .number,self.tool != .number {
@@ -530,17 +541,6 @@ func captureFailureMessage(_ error:Error) -> String {
         if options.arrowComment != new.options.arrowComment {options.arrowComment=new.options.arrowComment;fields.append(.arrowComment)}
         return fields.count == 1 && options == new.options ? fields[0] : nil
     }
-        defer{work.endOperation(ticket)}
-        do{try action();error=nil}catch{if featureEnabled(){self.error=captureFailureMessage(error)}}
-    }
-    func requireEditable() throws {guard featureEnabled() else{throw CaptureScriptFailure.execution(tr("This feature is switched off."))};guard !locked else {throw CaptureActionFailure.pinLocked}}
-    func transformImage(_ operation:CaptureImageTransform) throws {
-        try requireEditable();guard pinContent==nil else {throw CaptureActionFailure.imageRequired}
-        try document.transform(operation)
-    }
-    func transformImage(rotateClockwise:Bool=false,flipHorizontal:Bool=false) throws {
-        try requireEditable();guard pinContent==nil else {throw CaptureActionFailure.imageRequired};try document.transform(rotateClockwise:rotateClockwise,flipHorizontal:flipHorizontal)
-    }
     func applySelectedStyle() {
         guard !locked,let index=selectedAnnotation,document.annotations.indices.contains(index) else { return }
         var item=document.annotations[index]
@@ -557,6 +557,17 @@ func captureFailureMessage(_ error:Error) -> String {
     var recognizeImage:@Sendable (CGImage,Bool)throws->CaptureRecognition = {try CaptureRecognition.recognize($0,includeGeometry:$1)}
     func performUserAction(_ action:()throws->Void){
         guard featureEnabled(),let ticket=work.beginOperation() else{return}
+        defer{work.endOperation(ticket)}
+        do{try action();error=nil}catch{if featureEnabled(){self.error=captureFailureMessage(error)}}
+    }
+    func requireEditable() throws {guard featureEnabled() else{throw CaptureScriptFailure.execution(tr("This feature is switched off."))};guard !locked else {throw CaptureActionFailure.pinLocked}}
+    func transformImage(_ operation:CaptureImageTransform) throws {
+        try requireEditable();guard pinContent==nil else {throw CaptureActionFailure.imageRequired}
+        try document.transform(operation)
+    }
+    func transformImage(rotateClockwise:Bool=false,flipHorizontal:Bool=false) throws {
+        try requireEditable();guard pinContent==nil else {throw CaptureActionFailure.imageRequired};try document.transform(rotateClockwise:rotateClockwise,flipHorizontal:flipHorizontal)
+    }
     func undoAnnotation() { guard !locked else{return};document.undo();if let selectedAnnotation {selectAnnotation(selectedAnnotation)} }
     func redoAnnotation() { guard !locked else{return};document.redo();if let selectedAnnotation {selectAnnotation(selectedAnnotation)} }
     func deleteSelected() {
@@ -994,6 +1005,14 @@ struct CaptureCanvas: NSViewRepresentable {
             if preview != nil || !replacements.isEmpty {return try render(model.document,preview,replacements)}
             return try renderCache.image(owner:cacheOwner,source:ObjectIdentifier(model),revision:model.revision) {try render(model.document,nil,[:])}
         }
+        /// A draft that only paints over the image can be drawn on the cached composite. Effects read
+        /// the pixels below them at full size, so they still need a render.
+        func overlayDraft() -> CaptureAnnotation? {
+            reconcileColorProbe();reconcileConnectedLine()
+            guard !colorProbeActive,selectionPreview.isEmpty,let draft,draft.tool != .crop,
+                  ![CaptureTool.mosaic,.blur,.eraser,.eraserRect,.spotlight,.magnifier,.watermark].contains(draft.tool) else {return nil}
+            return draft
+        }
         func bindExportGeometry() {
             model.revealAnnotation = { [weak self, weak source = model] rect in
                 guard let self, let source, model === source, scale.isFinite, scale > 0, !bounds.isEmpty else { return }
@@ -1005,14 +1024,6 @@ struct CaptureCanvas: NSViewRepresentable {
                 let dy = target.minY < visible.minY || target.maxY > visible.maxY ? visible.midY - target.midY : 0
                 if dx != 0 || dy != 0 { pan = CGPoint(x: pan.x + dx, y: pan.y + dy) }
             }
-        /// A draft that only paints over the image can be drawn on the cached composite. Effects read
-        /// the pixels below them at full size, so they still need a render.
-        func overlayDraft() -> CaptureAnnotation? {
-            reconcileColorProbe();reconcileConnectedLine()
-            guard !colorProbeActive,selectionPreview.isEmpty,let draft,draft.tool != .crop,
-                  ![CaptureTool.mosaic,.blur,.eraser,.eraserRect,.spotlight,.magnifier,.watermark].contains(draft.tool) else {return nil}
-            return draft
-        }
             model.imageDisplayScale={ [weak self,weak source=model] in
                 guard let self,let source,self.model === source,self.scale.isFinite,self.scale>0 else{return nil}
                 return self.scale

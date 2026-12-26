@@ -100,6 +100,10 @@ import ThermoL10n
     @Published var trailingInset=0
     @Published private(set) var fixedLeading=0
     @Published private(set) var fixedTrailing=0
+    /// True when automatic scrolling starts, false when any run ends.
+    var onAutoScroll:((Bool)->Void)?
+    /// True just before a scroll event is posted, false once it has been delivered.
+    var onScrollEvent:((Bool)->Void)?
     private var captureTask: Task<Void, Never>?
     private var stitcher:CaptureScrollStitcher?
     private let region: CaptureRegionSelector.Region
@@ -131,35 +135,36 @@ import ThermoL10n
                         _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
                         throw ScrollCaptureFailure.accessibility
                     }
+                    self.onAutoScroll?(true)
                 }
-                // Scroll events go to the window under the pointer: keep it in the middle of the region.
-                let origin=CGDisplayBounds(self.region.displayID).origin
-                let center=CGPoint(x:origin.x+self.region.rect.midX,y:origin.y+self.region.rect.midY)
+                // Scroll events go to the window under the pointer: put it in the middle of the region once.
+                let area=self.region.rect.offsetBy(dx:CGDisplayBounds(self.region.displayID).minX,dy:CGDisplayBounds(self.region.displayID).minY)
+                var placed=false
                 while !Task.isCancelled {
                     try self.region.validateCurrentDisplay()
                     let frame = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
                     guard !Task.isCancelled else { break }
-                    var duplicate=false,failed=false
-                    do {
-                        let snapshot=session
-                        let (next,result)=try await Task.detached(priority:.userInitiated) {var next=snapshot;let result=try next.append(frame);return (next,result)}.value
-                        guard !Task.isCancelled else {break}
-                        session=next;self.stitcher=next;self.image=result.image
-                        self.fixedLeading=result.fixedLeading;self.fixedTrailing=result.fixedTrailing
-                        if !result.duplicate {self.frames+=1}
-                        duplicate=result.duplicate
-                        self.issue=nil
-                    } catch {self.issue=tr(error.localizedDescription);failed=true}
+                    let step=try await self.append(frame,to:session)
+                    session=step.session
                     if automatic {
-                        switch pacing.record(duplicate:duplicate,failed:failed) {
+                        switch pacing.record(duplicate:step.duplicate,failed:step.failed) {
                         case .finished: break
                         case .gaveUp: self.issue=tr("Stopped scrolling: the new content could not be matched. Scroll back a little and try again, or scroll by hand.")
                         case .scroll:
+                            // Wait rather than stop: the pointer may be on its way to the Stop button.
+                            while CaptureAutoScroll.pointerLeft(CGEvent(source:nil)?.location,region:area,placed:placed) {
+                                self.issue=tr("Scrolling is paused because the pointer left the selected area. Move it back to continue, or choose Stop.")
+                                try await Task.sleep(nanoseconds: 150_000_000)
+                            }
+                            self.issue=step.failed ? self.issue : nil
                             let length=self.horizontal ? self.region.rect.width : self.region.rect.height
-                            CGWarpMouseCursorPosition(center)
+                            self.onScrollEvent?(true)
+                            if !placed {CGWarpMouseCursorPosition(CGPoint(x:area.midX,y:area.midY));placed=true}
                             Self.postScroll(points:CaptureAutoScroll.step(viewport:length),horizontal:self.horizontal)
+                            try await Task.sleep(nanoseconds: 120_000_000)
+                            self.onScrollEvent?(false)
                             // Give the page time to repaint (and smooth scrolling to settle) before the next frame.
-                            try await Task.sleep(nanoseconds: 450_000_000)
+                            try await Task.sleep(nanoseconds: 330_000_000)
                             continue
                         }
                         break
@@ -170,7 +175,23 @@ import ThermoL10n
             } catch is CancellationError { }
             catch { self.issue = tr(error.localizedDescription) }
             self.running = false; self.captureTask = nil
+            self.onAutoScroll?(false)
         }
+    }
+    /// A frame that cannot be matched may still fit after a smaller scroll, so the session goes on
+    /// without it. At the size limit no later frame can fit: that error ends the run, keeping the result.
+    func append(_ frame:CGImage,to session:CaptureScrollStitcher) async throws -> (session:CaptureScrollStitcher,duplicate:Bool,failed:Bool) {
+        do {
+            let (next,result)=try await Task.detached(priority:.userInitiated) {var next=session;let result=try next.append(frame);return (next,result)}.value
+            try Task.checkCancellation()
+            stitcher=next;image=result.image
+            fixedLeading=result.fixedLeading;fixedTrailing=result.fixedTrailing
+            if !result.duplicate {frames+=1}
+            issue=nil
+            return (next,result.duplicate,false)
+        } catch is CancellationError {throw CancellationError()}
+        catch StitchFailure.tooLarge {throw StitchFailure.tooLarge}
+        catch {issue=tr(error.localizedDescription);return (session,false,true)}
     }
     func stop() { captureTask?.cancel() }
     func finishStopping() async {await captureTask?.value}
@@ -184,17 +205,54 @@ import ThermoL10n
 
 @available(macOS 14, *)
 @MainActor final class ScrollCaptureWindow: NSWindowController, NSWindowDelegate {
-    private let model: ScrollCaptureModel
+    let model: ScrollCaptureModel
     var captureRunning: Bool { model.running }
-    init(region:CaptureRegionSelector.Region,open:@escaping(CGImage)->Void) {
-        model = ScrollCaptureModel(region:region)
+    /// Called once the window is closed and its last frame has finished.
+    var onRetired:(()->Void)?
+    private let region:CaptureRegionSelector.Region
+    private var escapeMonitors:[Any]=[]
+    init(region:CaptureRegionSelector.Region,captureLoop:(@MainActor () async throws->Void)? = nil,open:@escaping(CGImage)->Void) {
+        self.region=region
+        model = ScrollCaptureModel(region:region,captureLoop:captureLoop)
         let panel = NSPanel(contentRect: NSRect(x: 0,y: 0,width: 340,height: 480), styleMask: [.titled,.closable,.resizable], backing: .buffered, defer: false)
         panel.title = tr("Scrolling capture"); panel.level = .floating; panel.isReleasedWhenClosed = false; panel.center()
         super.init(window: panel); panel.delegate = self
         panel.contentView = NSHostingView(rootView: ScrollCaptureView(model:model,open:open))
+        model.onAutoScroll={ [weak self] active in self?.autoScrollChanged(active) }
+        model.onScrollEvent={ [weak self] posting in
+            guard let self,let window=self.window else{return}
+            window.ignoresMouseEvents=posting && self.regionFrame.map(window.frame.intersects) == true
+        }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-    func windowWillClose(_ notification: Notification) { model.stop() }
+    private var regionScreen:NSScreen? {
+        NSScreen.screens.first {($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32) == region.displayID}
+    }
+    private var regionFrame:CGRect? {regionScreen.map {region.screenFrame(displayFrame:$0.frame)}}
+    /// The pointer sits in the region while Thermo scrolls, so the panel must not be under it.
+    /// Accessibility, already required for scrolling, also lets Esc arrive from the scrolled app.
+    private func autoScrollChanged(_ active:Bool) {
+        for monitor in escapeMonitors {NSEvent.removeMonitor(monitor)};escapeMonitors=[]
+        window?.ignoresMouseEvents=false
+        guard active,let window else{return}
+        if let screen=regionScreen,let regionFrame {
+            let frames=[screen.visibleFrame]+NSScreen.screens.filter{$0 !== screen}.map(\.visibleFrame)
+            if let origin=CaptureRegionSelector.Region.panelOrigin(window.frame,avoiding:regionFrame,visibleFrames:frames) {window.setFrameOrigin(origin)}
+        }
+        let local=NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
+            guard event.keyCode == 53 else{return event}
+            MainActor.assumeIsolated {self?.model.stop()};return nil
+        }
+        let global=NSEvent.addGlobalMonitorForEvents(matching:.keyDown) { [weak self] event in
+            guard event.keyCode == 53 else{return}
+            MainActor.assumeIsolated {self?.model.stop()}
+        }
+        escapeMonitors=[local,global].compactMap{$0}
+    }
+    func windowWillClose(_ notification: Notification) {
+        model.stop();autoScrollChanged(false)
+        Task { [weak self] in await self?.model.finishStopping();self?.onRetired?() }
+    }
     func finishStopping() async{await model.finishStopping()}
 }
 
@@ -224,6 +282,7 @@ private struct ScrollCaptureView: View {
                 Text("\(image.width) × \(image.height) · \(model.frames)").font(.caption)
                 Text(String(format:tr("Fixed edges: %1$@ / %2$@ px"),String(model.fixedLeading),String(model.fixedTrailing))).font(.caption)
             } else { Spacer() }
+            if model.running,model.autoScroll {Text(tr("Press Esc to stop and keep the result.")).font(.caption).foregroundStyle(.secondary)}
             if let issue = model.issue { Text(issue).font(.caption).foregroundStyle(.orange) }
             HStack {
                 Button(tr(model.running ? "Stop" : "Start")) { model.running ? model.stop() : model.start() }

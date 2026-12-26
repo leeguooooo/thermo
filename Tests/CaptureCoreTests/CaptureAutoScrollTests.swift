@@ -33,4 +33,12 @@ final class CaptureAutoScrollTests: XCTestCase {
         for _ in 0..<CaptureAutoScroll.maximumFrames { last = pacing.record(duplicate: false, failed: false) }
         XCTAssertEqual(last, .finished)
     }
+
+    func testPointerBelongsToTheUserOnceThermoHasPlacedIt() {
+        let region = CGRect(x: 100, y: 100, width: 400, height: 300)
+        XCTAssertFalse(CaptureAutoScroll.pointerLeft(CGPoint(x: 900, y: 50), region: region, placed: false), "still on the Start button")
+        XCTAssertFalse(CaptureAutoScroll.pointerLeft(CGPoint(x: 120, y: 390), region: region, placed: true))
+        XCTAssertTrue(CaptureAutoScroll.pointerLeft(CGPoint(x: 900, y: 50), region: region, placed: true))
+        XCTAssertFalse(CaptureAutoScroll.pointerLeft(nil, region: region, placed: true))
+    }
 }
