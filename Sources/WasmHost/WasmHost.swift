@@ -30,7 +30,8 @@ public actor WasmHost {
         }
     }
 
-    public enum Failure: Error, Equatable, Sendable, CustomStringConvertible {
+    public enum Failure: Error, Equatable, Sendable, CustomStringConvertible, LocalizedError {
+        public var errorDescription: String? { description }
         /// WebAssembly modules need macOS 15 or later.
         case unsupported
         /// Switched off after failing again and again.

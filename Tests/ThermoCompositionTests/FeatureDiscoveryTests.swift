@@ -58,6 +58,16 @@ import XCTest
             XCTAssertTrue(service.matches("录屏").isEmpty)
         }
     }
+    func testSuggestionsIgnoreFragmentsAndModuleIDs() {
+        let language=L10n.override;L10n.override = .english;defer{L10n.override=language}
+        let layouts=BuiltinModuleManifests.windowLayouts
+        func suggests(_ query:String)->Bool {FeatureCatalogSearch.suggests(layouts,terms:FeatureCatalogSearch.terms(query),builtin:true)}
+        XCTAssertFalse(suggests("th"),"\"thirds\" in the summary must not answer the first letters of Thermo")
+        XCTAssertFalse(suggests("thermo"));XCTAssertFalse(suggests("indow"));XCTAssertFalse(suggests(""))
+        XCTAssertTrue(suggests("win"));XCTAssertTrue(suggests("window lay"));XCTAssertTrue(suggests("thirds"))
+        L10n.override = .simplifiedChinese
+        XCTAssertTrue(suggests("布局"))
+    }
     func testChangedAccessDescriptionAndUnknownFeatureCannotBeEnabled() throws {
         let language=L10n.override;L10n.override = .english;defer{L10n.override=language}
         try withService{service,center,defaults,starts in

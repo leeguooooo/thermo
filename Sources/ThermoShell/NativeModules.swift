@@ -35,7 +35,10 @@ enum NativeModules {
         return models.nativeFeatures.snapshotReady(route,arguments:arguments,started:started)
     }
     typealias FinishStop = @MainActor () async->Void
-    struct StopRefused:Error,CustomStringConvertible {let description:String}
+    struct StopRefused:Error,CustomStringConvertible, LocalizedError {
+        var errorDescription: String? { description }
+        let description:String
+    }
     @MainActor static func prepareStop(_ id:String,models:ShellState = .shared)throws->FinishStop? {
         guard let drain=try models.nativeFeatures.prepareStop(id) else{return nil}
         return {await drain.finish()}

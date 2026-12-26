@@ -127,7 +127,8 @@ public enum FanPolicy: Codable, Hashable, Sendable {
     }
 }
 
-public enum FanControlError: Error, CustomStringConvertible {
+public enum FanControlError: Error, CustomStringConvertible, LocalizedError {
+    public var errorDescription: String? { description }
     case badCurve(String)
     case noSuchFan(Int)
     case helperUnavailable(String)

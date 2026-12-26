@@ -3,6 +3,11 @@ import ThermoKit
 @testable import ToolsFeature
 
 final class BatteryCareModelTests: XCTestCase {
+    func testHelperFailuresAreReadable() {
+        let offline = helperFailureText(FanControlError.helperUnavailable("no proxy"))
+        XCTAssertFalse(offline.contains("helper install")); XCTAssertFalse(offline.contains("FanControlError"))
+        XCTAssertEqual(helperFailureText(FanControlError.helper("fan 0: invalid target")), "fan 0: invalid target")
+    }
     @MainActor final class Preference {
         var value: Bool
         init(_ value: Bool = false) { self.value = value }

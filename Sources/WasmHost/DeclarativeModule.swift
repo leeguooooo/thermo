@@ -9,7 +9,8 @@ import ModuleKit
 /// receive a `ModuleViewRequest` as JSON (sorted keys) and set a `ModuleView` document as their output.
 /// `thermo_action` may leave the output empty; the page is then rendered again.
 public actor DeclarativeModule {
-    public enum Failure: Error, Equatable, CustomStringConvertible {
+    public enum Failure: Error, Equatable, CustomStringConvertible, LocalizedError {
+        public var errorDescription: String? { description }
         case noRenderer
         case status(Int)
         case invalid(String)

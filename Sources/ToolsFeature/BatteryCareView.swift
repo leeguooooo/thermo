@@ -141,7 +141,7 @@ struct BatteryCareBackend: Sendable {
                 backend.record("charging-" + policy.rawValue, "done", nil)
             } catch {
                 if error is BatteryChargeClientError, previous == nil { sessionID = nil }
-                issue = error.localizedDescription
+                issue = helperFailureText(error)
                 backend.record("charging-" + policy.rawValue, "failed", issue)
             }
             await readLatest(); finish(allowStop: policy != .off)
@@ -180,7 +180,7 @@ struct BatteryCareBackend: Sendable {
             else if value.policy == .off && value.phase == .off && value.ownership == .none { sessionID = nil }
             else if let other = value.sessionID, other != sessionID { sessionID = nil }
             if previous != nil, sessionID == nil { issue = nil; backend.record("charging-recovery", "done", nil) }
-        } catch { state = nil; issue = error.localizedDescription; probe = await backend.probe() }
+        } catch { state = nil; issue = helperFailureText(error); probe = await backend.probe() }
     }
     private func finish(allowStop: Bool) {
         busy = false

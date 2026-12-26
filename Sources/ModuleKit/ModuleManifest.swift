@@ -145,7 +145,8 @@ public struct ModuleManifest: Codable, Sendable, Equatable {
         return depth
     }
 
-    public struct Invalid: Error, Equatable, CustomStringConvertible {
+    public struct Invalid: Error, Equatable, CustomStringConvertible, LocalizedError {
+        public var errorDescription: String? { description }
         public var problems: [String]
         public var description: String { problems.joined(separator: "; ") }
     }

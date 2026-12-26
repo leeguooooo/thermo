@@ -138,7 +138,8 @@ public enum ActionRunner {
         return ActionResult(ok: true, log: log, backups: backups)
     }
 
-    struct Failure: Error, CustomStringConvertible {
+    struct Failure: Error, CustomStringConvertible, LocalizedError {
+        var errorDescription: String? { description }
         let description: String
         init(_ d: String) { description = d }
     }

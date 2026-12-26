@@ -32,7 +32,8 @@ public struct FourCC: Hashable, Codable, Sendable, CustomStringConvertible, Expr
     }
 }
 
-public enum SMCError: Error, CustomStringConvertible, Equatable {
+public enum SMCError: Error, CustomStringConvertible, LocalizedError, Equatable {
+    public var errorDescription: String? { description }
     case noService
     case openFailed
     case keyNotFound(FourCC)

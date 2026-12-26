@@ -4,6 +4,12 @@ import MenuBarCore
 
 @MainActor final class MenuBarDropTests: XCTestCase {
     private let apps = [ManagedMenuBarApp(id: "org.example.first", name: "First"), ManagedMenuBarApp(id: "org.example.second", name: "Second")]
+    func testUnsupportedSystemShowsOnlyTheRequirementUnlessIconsAreStillHidden() {
+        XCTAssertTrue(MenuBarManagerView.showsOnlyRequirement(available: false, enabled: false, state: .visible))
+        XCTAssertFalse(MenuBarManagerView.showsOnlyRequirement(available: false, enabled: false, state: .failed("x")))
+        XCTAssertFalse(MenuBarManagerView.showsOnlyRequirement(available: false, enabled: true, state: .visible))
+        XCTAssertFalse(MenuBarManagerView.showsOnlyRequirement(available: true, enabled: false, state: .visible))
+    }
     func testDragAcrossGroupsPersistsAndDoesNotEnableNativeHiding() throws {
         let suite = "MenuBarDropTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

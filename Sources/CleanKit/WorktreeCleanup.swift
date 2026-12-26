@@ -13,7 +13,8 @@ enum WorktreeCleanup {
         var head: String
         var staleLock: String?
     }
-    struct Refusal: Error, CustomStringConvertible {
+    struct Refusal: Error, CustomStringConvertible, LocalizedError {
+        var errorDescription: String? { description }
         var description: String
         init(_ text: String) { description = text }
     }

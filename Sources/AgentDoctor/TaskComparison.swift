@@ -95,7 +95,8 @@ public enum TaskComparison {
         public var excluded: [Exclusion]
         public var note: String
     }
-    public struct InvalidRecords: Error, CustomStringConvertible {
+    public struct InvalidRecords: Error, CustomStringConvertible, LocalizedError {
+        public var errorDescription: String? { description }
         public let description: String
     }
     static func reject(_ message: String) -> InvalidRecords { InvalidRecords(description: message) }

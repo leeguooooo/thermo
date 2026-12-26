@@ -562,6 +562,8 @@ struct MainSidebar: View {
                     .foregroundStyle(Theme.textSecondary).frame(width: 44, height: 18).contentShape(Rectangle())
             }
             .buttonStyle(.plain).help(tr("Show the rest of the sidebar")).accessibilityLabel(tr("Show the rest of the sidebar"))
+            // Clear of the row names, which start at the other edge.
+            .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 10)
         }
     }
 

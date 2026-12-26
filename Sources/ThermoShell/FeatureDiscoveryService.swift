@@ -23,7 +23,7 @@ import ThermoL10n
         guard terms.joined().count>=2 else{return []}
         return center.switches.compactMap { status in
             guard !status.enabled else{return nil}
-            guard FeatureCatalogSearch.matches(status.manifest, terms: terms, builtin: status.builtin) else { return nil }
+            guard FeatureCatalogSearch.suggests(status.manifest, terms: terms, builtin: status.builtin) else { return nil }
             return item(status.manifest,builtin:status.builtin)
         }
     }
@@ -69,6 +69,22 @@ enum FeatureCatalogSearch {
         let original = [manifest.id, manifest.name, manifest.summary] + manifest.entries.map(\.title)
         let words = normalized((original + (builtin ? displayed.map { tr($0) } : displayed)).joined(separator: " "))
         return terms.allSatisfy(words.contains)
+    }
+
+    /// Stricter than `matches`, for results shown among apps and files: Latin letters must begin a word, fewer than
+    /// four of them must begin a word of a name, and module IDs do not count ("thermo" is in every one of them).
+    static func suggests(_ manifest: ModuleManifest, terms: [String], builtin: Bool) -> Bool {
+        guard !terms.isEmpty else { return false }
+        let localized = manifest.localized(L10n.current.rawValue)
+        func words(_ original: [String], _ displayed: [String]) -> String {
+            normalized((original + (builtin ? displayed.map { tr($0) } : displayed)).joined(separator: " "))
+        }
+        let names = words([manifest.name] + manifest.entries.map(\.title), [localized.name] + localized.entries.map(\.title))
+        let all = names + " " + words([manifest.summary], [localized.summary])
+        return terms.allSatisfy { term in
+            guard term.allSatisfy(\.isASCII) else { return all.contains(term) }
+            return (term.count < 4 ? names : all).split { !$0.isLetter && !$0.isNumber }.contains { $0.hasPrefix(term) }
+        }
     }
 
     /// A search for a child page such as Duplicates should open that page directly.

@@ -56,4 +56,14 @@ final class InlineProgramNameTests: XCTestCase {
         XCTAssertEqual(b.elsewhere?.processes, 1)
         XCTAssertNotEqual(a.id, b.id)
     }
+
+    func testASandboxContainerIsNotAProject() throws {
+        func project(_ cwd: String) -> String? {
+            MachinePulse.group([.init(pid: 10, uid: getuid(), name: "Extension", cpu: 10, memoryKB: 1024,
+                                      details: .init(executable: "/fixture/Extension", argv: ["Extension"], cwd: cwd), ppid: 1)],
+                               byMemory: false, me: -1, limit: nil).first?.project
+        }
+        XCTAssertNil(project("/Users/u/Library/Containers/com.example.extension/Data"))
+        XCTAssertEqual(project("/Users/u/work"), "/Users/u/work")
+    }
 }

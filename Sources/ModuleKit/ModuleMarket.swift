@@ -62,7 +62,8 @@ public struct ModuleMarketStore: Sendable {
         public var packageURL: URL { folder.appendingPathComponent("package.thermomodule") }
     }
 
-    public enum Failure: Error, Equatable, Sendable, CustomStringConvertible {
+    public enum Failure: Error, Equatable, Sendable, CustomStringConvertible, LocalizedError {
+        public var errorDescription: String? { description }
         case hashMismatch, listingMismatch(String), notNewer, notInstalled, package(ModulePackage.Problem)
         public var description: String {
             switch self {

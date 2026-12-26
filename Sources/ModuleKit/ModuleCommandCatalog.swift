@@ -32,7 +32,8 @@ public enum ModuleArgument: Codable, Sendable, Equatable {
 /// One projection of validated manifests, used for CLI discovery and MCP tools. Disabled commands
 /// are absent; a caller must resolve again at execution time rather than trust a cached tool list.
 public struct ModuleCommandCatalog: Sendable {
-    public struct Invalid: Error, Equatable, CustomStringConvertible {
+    public struct Invalid: Error, Equatable, CustomStringConvertible, LocalizedError {
+        public var errorDescription: String? { description }
         public var description: String
         public init(_ description: String) { self.description = description }
     }

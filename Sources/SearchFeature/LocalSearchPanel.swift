@@ -196,20 +196,6 @@ struct LocalSearchView: View {
                             }.buttonStyle(SearchResultButtonStyle(selected: model.selection == LocalSearchModel.answerID)).id(LocalSearchModel.answerID)
                                 .accessibilityLabel(answer.question + " = " + answer.display).accessibilityHint(tr("Copies the result"))
                         }
-                        ForEach(model.featureChoices){item in
-                            Button {model.select("feature:"+item.id);model.reviewFeature(item)} label: {
-                                HStack(alignment:.top,spacing:12){
-                                    Image(systemName:item.symbol).font(.system(size:22)).frame(width:30)
-                                    VStack(alignment:.leading,spacing:4){
-                                        Text(item.name).font(Theme.rowTitle)
-                                        Text(item.summary).font(Theme.secondary).foregroundStyle(Theme.textSecondary).lineLimit(2)
-                                        Text(item.storage).font(Theme.caption).foregroundStyle(Theme.textTertiary)
-                                        ForEach(Array(item.permissions.enumerated()),id:\.offset){_,permission in Text(permission).font(Theme.caption).foregroundStyle(Theme.textSecondary)}
-                                    }
-                                    Spacer();Text(tr("Enable…")).font(Theme.label).foregroundStyle(Theme.accent)
-                                }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
-                            }.buttonStyle(SearchResultButtonStyle(selected: model.selection == "feature:"+item.id)).id("feature:"+item.id).accessibilityIdentifier("feature-discovery-"+item.id)
-                        }
                         if model.visibleItems.isEmpty && model.featureChoices.isEmpty && model.answer == nil && model.commands.isEmpty && !model.searching {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(emptyTitle).font(Theme.heading)
@@ -233,6 +219,19 @@ struct LocalSearchView: View {
                         }
                         ForEach(model.leadingItems) { resultRow($0) }
                         ForEach(model.commands) { commandRow($0) }
+                        // What it stores and which permissions it needs are on the sheet that opens.
+                        ForEach(model.featureChoices){item in
+                            Button {model.select("feature:"+item.id);model.reviewFeature(item)} label: {
+                                HStack(spacing:12){
+                                    Image(systemName:item.symbol).font(.system(size:18)).foregroundStyle(Theme.textSecondary).frame(width:30,height:30)
+                                    VStack(alignment:.leading,spacing:3){
+                                        Text(item.name).font(Theme.rowTitle)
+                                        Text(item.summary).font(Theme.caption).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                                    }
+                                    Spacer(minLength:8);Text(tr("Enable…")).font(Theme.label).foregroundStyle(Theme.accent)
+                                }.padding(.horizontal,12).padding(.vertical,9).frame(maxWidth:.infinity,alignment:.leading)
+                            }.buttonStyle(SearchResultButtonStyle(selected: model.selection == "feature:"+item.id)).id("feature:"+item.id).accessibilityIdentifier("feature-discovery-"+item.id)
+                        }
                         ForEach(model.trailingItems) { resultRow($0) }
                     }.padding(8)
                 }.onChange(of: model.selection) { id in if let id { proxy.scrollTo(id, anchor: .center) } }

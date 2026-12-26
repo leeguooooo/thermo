@@ -43,8 +43,11 @@ import UniformTypeIdentifiers
     private var commandsFirst = false
     var performCommand: @Sendable (SearchCommand.Action) throws -> Void = { try SearchCommand.perform($0) }
     /// A command typed by its full name comes first; one only begun waits below the best few results.
-    var leadingItems: [SearchItem] { commands.isEmpty ? visibleItems : commandsFirst ? [] : Array(visibleItems.prefix(4)) }
-    var trailingItems: [SearchItem] { commands.isEmpty ? [] : Array(visibleItems.dropFirst(leadingItems.count)) }
+    /// A switched-off feature waits there too: Return must never offer to enable something before opening what was typed.
+    var leadingItems: [SearchItem] {
+        commandsFirst ? [] : commands.isEmpty && featureChoices.isEmpty ? visibleItems : Array(visibleItems.prefix(4))
+    }
+    var trailingItems: [SearchItem] { commands.isEmpty && featureChoices.isEmpty ? [] : Array(visibleItems.dropFirst(leadingItems.count)) }
     var copyBoard = NSPasteboard.general
     @Published private(set) var featureChoices:[FeatureDiscoveryItem]=[]
     @Published var featureReview:FeatureDiscoveryItem?
@@ -217,7 +220,7 @@ import UniformTypeIdentifiers
     }
     private var ready: String? { answer != nil ? Self.answerID : commandsFirst ? commands.first?.id : nil }
     private var choiceIDs:[String] {
-        (answer == nil ? []:[Self.answerID])+featureChoices.map{"feature:"+$0.id}+leadingItems.map(\.id)+commands.map(\.id)+trailingItems.map(\.id)
+        (answer == nil ? []:[Self.answerID])+leadingItems.map(\.id)+commands.map(\.id)+featureChoices.map{"feature:"+$0.id}+trailingItems.map(\.id)
     }
     func run(_ command: SearchCommand) {
         guard enabled, commands.contains(command) else { return }

@@ -194,6 +194,8 @@ public enum FS {
     }
 
     /// `/Users/leo/x` → `~/x` for display.
+    /// A sandboxed app runs inside its container ("…/Containers/ID/Data"): a folder macOS made, not a project.
+    static func isContainer(_ path: String) -> Bool { path.contains("/Library/Containers/") }
     public static func tilde(_ path: String, home: String = NSHomeDirectory()) -> String {
         path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }

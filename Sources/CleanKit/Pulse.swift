@@ -363,7 +363,7 @@ public struct MachinePulse: Codable, Sendable, Equatable {
             let (key, name, app) = groupKey(p.details, fallback: p.name)
             let exe = p.details.executable ?? ""
             var project: String?
-            if app == nil, let cwd = p.details.cwd, cwd != "/" { project = tilde(cwd) }
+            if app == nil, let cwd = p.details.cwd, cwd != "/", !FS.isContainer(cwd) { project = tilde(cwd) }
             // The same rule the action gate applies, so a row never offers what the gate would refuse
             // (an agent started through an interpreter, for example).
             let agent = ProcessTable.agentNames.contains(name.lowercased()) || exe.contains("/claude/versions/")

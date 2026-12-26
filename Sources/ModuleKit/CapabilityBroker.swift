@@ -24,7 +24,8 @@ public struct BrokerAnswer: Sendable {
     public init(_ data: Data, acted: [String]? = nil) { self.data = data; self.acted = acted }
 }
 
-public struct BrokerError: Error, Equatable, CustomStringConvertible {
+public struct BrokerError: Error, Equatable, CustomStringConvertible, LocalizedError {
+    public var errorDescription: String? { description }
     public var outcome: ModuleAccessRecord.Outcome
     public var message: String
     public init(_ outcome: ModuleAccessRecord.Outcome, _ message: String) { self.outcome = outcome; self.message = message }

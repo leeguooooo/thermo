@@ -235,7 +235,7 @@ public struct SlowdownDiagnosis: Codable, Sendable {
     }
 
     static func tilde(_ path: String?) -> String? {
-        guard let path, path != "/" else { return nil }
+        guard let path, path != "/", !FS.isContainer(path) else { return nil }
         let home = NSHomeDirectory()
         return path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }

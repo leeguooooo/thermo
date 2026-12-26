@@ -137,7 +137,8 @@ public enum VideoParseErrorKind: Sendable, Equatable {
 }
 
 /// Every parser failure. `message` is for logs and never carries a URL query or Cookie.
-public struct VideoParseException: Error, Sendable, Equatable, CustomStringConvertible {
+public struct VideoParseException: Error, Sendable, Equatable, CustomStringConvertible, LocalizedError {
+    public var errorDescription: String? { description }
     public var kind: VideoParseErrorKind
     public var message: String
 

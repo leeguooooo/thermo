@@ -51,7 +51,8 @@ public struct ModulePackage: Equatable, Sendable {
                                        wasm: wasm.base64EncodedString(), signature: signature.base64EncodedString()))
     }
 
-    public enum Problem: Error, Equatable, Sendable, CustomStringConvertible {
+    public enum Problem: Error, Equatable, Sendable, CustomStringConvertible, LocalizedError {
+        public var errorDescription: String? { description }
         case tooLarge
         case notAPackage
         case newerFormat(Int)

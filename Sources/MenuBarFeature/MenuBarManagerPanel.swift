@@ -41,7 +41,24 @@ struct MenuBarManagerView: View {
     @State private var selected: Set<String> = []
     @State private var reviewing: MenuBarMovePlan?
     @State private var moveNotice: String?
-    var body: some View {
+    /// Nothing below the message could work on this macOS, so it is not shown. A hidden session left over
+    /// from a newer system still gets the full page, with its way back.
+    static func showsOnlyRequirement(available: Bool, enabled: Bool, state: MenuBarSessionController.State) -> Bool {
+        !available && !enabled && state == .visible
+    }
+    @ViewBuilder var body: some View {
+        if Self.showsOnlyRequirement(available: model.available, enabled: model.enabled, state: model.state) {
+            VStack(alignment: .leading, spacing: Theme.Space.l) {
+                Label(tr("Manage menu bar"), systemImage: "menubar.rectangle").font(Theme.pageTitle)
+                    .accessibilityAddTraits(.isHeader)
+                Label(tr("Menu bar management currently requires macOS 27 and its native visibility interface."), systemImage: "info.circle")
+                    .font(Theme.body).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(Theme.Space.xl).frame(minWidth: 720, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Theme.canvas).foregroundStyle(Theme.textPrimary)
+        } else { manager }
+    }
+    private var manager: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let apps = model.apps.filter { term.isEmpty || $0.name.localizedCaseInsensitiveContains(term) || $0.id.localizedCaseInsensitiveContains(term) }
         let groups = Dictionary(grouping: apps, by: { model.sections[$0.id] })
@@ -82,7 +99,7 @@ struct MenuBarManagerView: View {
                     Spacer()
                     Button(tr("Open Accessibility settings")) {
                         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-                    }
+                    }.buttonStyle(PillButtonStyle())
                 }
             }
             if let error = model.error {

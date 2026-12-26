@@ -140,7 +140,8 @@ public struct ModuleView: Codable, Sendable, Equatable {
         version = Self.version; self.title = title; self.subtitle = subtitle; self.sections = sections; self.menuBarItem = menuBarItem
     }
 
-    public struct Invalid: Error, Equatable, CustomStringConvertible {
+    public struct Invalid: Error, Equatable, CustomStringConvertible, LocalizedError {
+        public var errorDescription: String? { description }
         public var reason: String
         public init(_ reason: String) { self.reason = reason }
         public var description: String { reason }

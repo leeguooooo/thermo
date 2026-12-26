@@ -1,7 +1,8 @@
 import Foundation
 import CSQLite
 
-public struct SearchFailure: Error, CustomStringConvertible, Sendable {
+public struct SearchFailure: Error, CustomStringConvertible, LocalizedError, Sendable {
+    public var errorDescription: String? { description }
     public let description: String
     public init(_ description: String) { self.description = description }
 }
