@@ -181,6 +181,21 @@ struct LocalSearchView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 2) {
+                        if let answer = model.answer {
+                            Button { model.select(LocalSearchModel.answerID); model.copyAnswer() } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "equal").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.accent)
+                                        .frame(width: 30, height: 30).accessibilityHidden(true)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(answer.display).font(Theme.heading).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                                        Text(answer.question).font(Theme.caption).foregroundStyle(Theme.textSecondary).lineLimit(1).truncationMode(.middle)
+                                    }
+                                    Spacer(minLength: 8)
+                                    Text(tr("Copy") + " ↩").font(Theme.caption).foregroundStyle(Theme.textTertiary)
+                                }.padding(.horizontal, 12).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
+                            }.buttonStyle(SearchResultButtonStyle(selected: model.selection == LocalSearchModel.answerID)).id(LocalSearchModel.answerID)
+                                .accessibilityLabel(answer.question + " = " + answer.display).accessibilityHint(tr("Copies the result"))
+                        }
                         ForEach(model.featureChoices){item in
                             Button {model.select("feature:"+item.id);model.reviewFeature(item)} label: {
                                 HStack(alignment:.top,spacing:12){
@@ -195,7 +210,7 @@ struct LocalSearchView: View {
                                 }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
                             }.buttonStyle(SearchResultButtonStyle(selected: model.selection == "feature:"+item.id)).id("feature:"+item.id).accessibilityIdentifier("feature-discovery-"+item.id)
                         }
-                        if model.visibleItems.isEmpty && model.featureChoices.isEmpty && !model.searching {
+                        if model.visibleItems.isEmpty && model.featureChoices.isEmpty && model.answer == nil && !model.searching {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(emptyTitle).font(Theme.heading)
                                 if let path = model.directPath {

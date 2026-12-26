@@ -35,6 +35,10 @@ import UniformTypeIdentifiers
     @Published private(set) var searching = false
     @Published private(set) var indexing = false
     @Published private(set) var directPath: String?
+    /// The result when the query is a sum or a conversion.
+    @Published private(set) var answer: SearchAnswer?
+    static let answerID = "answer"
+    var copyBoard = NSPasteboard.general
     @Published private(set) var featureChoices:[FeatureDiscoveryItem]=[]
     @Published var featureReview:FeatureDiscoveryItem?
     @Published private(set) var featureNotice:String?
@@ -123,7 +127,7 @@ import UniformTypeIdentifiers
         if let indexer { indexer.stop(); retiringIndexers.append(indexer); self.indexer = nil }
         searching = false; indexing = false; selection = nil; userSelection = nil; directPath = nil
         response = SearchResponse(query: query, items: [])
-        featureChoices=[];featureReview=nil;featureNotice=nil
+        featureChoices=[];featureReview=nil;featureNotice=nil;answer=nil
         for observer in appObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer); DistributedNotificationCenter.default().removeObserver(observer) }
         appObservers.removeAll()
     }
@@ -161,6 +165,9 @@ import UniformTypeIdentifiers
     func submit(continuingAfter anchor: String? = nil) {
         guard featureOn, !suspended else { return }
         featureChoices = scope == .all ? discovery.matches(query) : []
+        answer = scope == .all ? SearchAnswer.answer(query) : nil
+        // Ready before the file results are, so Return copies it at once.
+        if answer != nil, userSelection == nil { selection = Self.answerID }
         guard let store else{return}
         generation &+= 1
         let current = generation, term = query, searchScope = scope, limit = resultLimit
@@ -179,7 +186,7 @@ import UniformTypeIdentifiers
                 guard !Task.isCancelled, let self, current == self.generation else { return }
                 // A refreshed list keeps its highlight. New input follows the new ranking unless
                 // the user has deliberately picked a matching item with the mouse or arrow keys.
-                let preferred = self.response.query == term ? self.selection : self.userSelection
+                let preferred = self.answer != nil && self.userSelection == nil ? Self.answerID : self.response.query == term ? self.selection : self.userSelection
                 self.response = result; self.directPath = path; self.searching = false
                 let choices = self.choiceIDs
                 if let picked = self.userSelection, !choices.contains(picked) { self.userSelection = nil }
@@ -200,7 +207,7 @@ import UniformTypeIdentifiers
         }
         queries[taskID] = task; queryTask = task
     }
-    private var choiceIDs:[String] {featureChoices.map{"feature:"+$0.id}+visibleItems.map(\.id)}
+    private var choiceIDs:[String] {(answer == nil ? []:[Self.answerID])+featureChoices.map{"feature:"+$0.id}+visibleItems.map(\.id)}
     func select(_ id: String) {
         userSelection = id
         pendingOpen = false
@@ -290,8 +297,14 @@ import UniformTypeIdentifiers
         do { try store?.setAlias(alias, for: item.path); aliasTarget = nil; submit() } catch { self.error = String(describing: error) }
     }
     func clearHistory() { guard enabled else{return};do { try store?.clearHistory(); submit() } catch { self.error = String(describing: error) } }
+    func copyAnswer() {
+        guard enabled, let answer else { return }
+        copyBoard.clearContents(); copyBoard.setString(answer.copy, forType: .string)
+        panel?.hide()
+    }
     func openSelected() {
-        if let item=featureChoices.first(where:{"feature:"+$0.id==selection}) {reviewFeature(item)}
+        if selection == Self.answerID, answer != nil {copyAnswer()}
+        else if let item=featureChoices.first(where:{"feature:"+$0.id==selection}) {reviewFeature(item)}
         else if let selected {open(selected)}
         else if searching {pendingOpen=true}
     }
