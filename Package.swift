@@ -174,7 +174,7 @@ let package = Package(
         .testTarget(name: "SearchCoreTests", dependencies: ["SearchCore"]),
         .testTarget(name:"CaptureScriptCoreTests",dependencies:["CaptureScriptCore"]),
         .testTarget(name: "CaptureCoreTests", dependencies: ["CaptureCore"]),
-        .testTarget(name:"MenuBarFeatureTests",dependencies:["MenuBarFeature","MenuBarCore","NativeFeatureAPI","HotkeyCore","ModuleKit"]),
+        .testTarget(name:"MenuBarFeatureTests",dependencies:["MenuBarFeature","MenuBarCore","NativeFeatureAPI","HotkeyCore","ModuleKit","ThermoL10n"]),
         .testTarget(name: "MenuBarCoreTests", dependencies: ["MenuBarCore"]),
         .testTarget(name: "CloudDriveKitTests", dependencies: ["CloudDriveKit"]),
         .testTarget(name: "DownloadKitTests", dependencies: ["DownloadKit"]),

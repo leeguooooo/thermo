@@ -77,13 +77,14 @@ struct MenuBarManagerView: View {
                     .buttonStyle(PillButtonStyle())
                     .accessibilityIdentifier("menubar.restoreAll")
             }
-            Text(tr("Drag apps into Visible, Hidden or Always hidden. All menu bar icons from one app move together; use ⌘-drag in the menu bar to change their physical order."))
-                .font(Theme.body).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 8) {
-                Toggle(tr("Enable menu bar management (experimental)"), isOn: Binding(get: { model.enabled }, set: model.setEnabled))
-                    .disabled(!model.canEdit).accessibilityIdentifier("menubar.enabled")
-                Text(tr("On macOS 27 this uses a private system interface. Some system icons, including Focus, may disappear while items are hidden. Restore all icons ends the session."))
-                    .font(Theme.secondary).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: Theme.Space.xs) {
+                    Toggle(tr("Enable menu bar management (experimental)"), isOn: Binding(get: { model.enabled }, set: model.setEnabled))
+                        .disabled(!model.canEdit).accessibilityIdentifier("menubar.enabled")
+                    InfoButton(text: tr("On macOS 27 this uses a private system interface. Some system icons, including Focus, may disappear while items are hidden. Restore all icons ends the session.")
+                               + "\n\n" + tr("All menu bar icons from one app move together; use ⌘-drag in the menu bar to change their physical order.")
+                               + "\n\n" + tr("Clock, Control Center and other Apple system items are managed by macOS. App icons shown here are not live menu bar previews."))
+                }
                 Text(tr("Some apps may stay hidden even when assigned to Visible. Restore all icons if an app is missing."))
                     .font(Theme.secondary).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
             }
@@ -146,22 +147,28 @@ struct MenuBarManagerView: View {
                         .disabled(!model.canEdit)
                 }
                 Spacer()
-                Button { model.setReveal(.collapsed) } label: {
-                    Label(tr("Collapse groups"), systemImage: "eye.slash")
-                }.buttonStyle(.borderless)
-                    .disabled(!model.enabled || !model.hasHiddenAssignments)
-                    .accessibilityIdentifier("menubar.collapse")
-                Button { model.setReveal(.hidden) } label: {
-                    Label(tr("Show hidden group"), systemImage: "eye")
-                }.buttonStyle(.borderless)
-                    .disabled(!model.enabled).accessibilityIdentifier("menubar.showHidden")
+                // One switch: hide what is assigned, or show the hidden group again.
+                if model.reveal == .collapsed {
+                    Button { model.setReveal(.hidden) } label: { Label(tr("Show hidden group"), systemImage: "eye") }
+                        .buttonStyle(PillButtonStyle()).disabled(!model.enabled).accessibilityIdentifier("menubar.showHidden")
+                } else {
+                    Button { model.setReveal(.collapsed) } label: { Label(tr("Hide now"), systemImage: "eye.slash") }
+                        .buttonStyle(PillButtonStyle()).disabled(!model.enabled || !model.hasHiddenAssignments)
+                        .help(tr("Hides the apps in Hidden and Always hidden"))
+                        .accessibilityIdentifier("menubar.collapse")
+                }
             }
-            HStack(alignment: .top, spacing: 12) {
+            if model.apps.isEmpty && !model.loading {
+                InspectorPanel {
+                    EmptyState(symbol: "menubar.rectangle", title: tr(model.trusted ? "No menu bar apps found. Refresh after opening one." : "Your menu bar apps appear here once Accessibility access is allowed."))
+                }
+                Spacer(minLength: 0)
+            } else { HStack(alignment: .top, spacing: 12) {
                 ForEach(MenuBarSection.allCases, id: \.self) { section in
                     MenuBarDropColumn(model: model, section: section,
                                       apps: groups[section] ?? [], searching: !term.isEmpty, selected: $selected)
                 }
-            }
+            } }
             if !selected.isEmpty {
                 HStack(spacing: Theme.Space.m) {
                     let outside = selected.subtracting(pickable).count
@@ -178,8 +185,6 @@ struct MenuBarManagerView: View {
             if let moveNotice {
                 NoticeBanner(text: moveNotice, dismiss: { self.moveNotice = nil })
             }
-            Text(tr("Clock, Control Center and other Apple system items are managed by macOS. App icons shown here are not live menu bar previews."))
-                .font(Theme.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(Theme.Space.xl).frame(minWidth: 720, minHeight: 540)
         .background(Theme.canvas).foregroundStyle(Theme.textPrimary)
@@ -197,9 +202,14 @@ struct MenuBarManagerView: View {
     }
     private var status: String {
         switch model.state {
-        case .visible: return tr("All groups revealed")
+        case .visible: return tr("All icons are shown")
         case .applying: return tr("Applying visibility…")
-        case .applied: return tr("Visibility request accepted by macOS")
+        case .applied:
+            let hidden = model.apps.filter { app in
+                guard model.isRunning(app.id) else { return false }
+                return model.sections[app.id] == .alwaysHidden || (model.sections[app.id] == .hidden && model.reveal == .collapsed)
+            }.count
+            return tr("Hiding icons of %1$@ apps", String(hidden))
         case .failed: return tr("Visibility needs recovery")
         }
     }
@@ -249,7 +259,6 @@ private struct MenuBarDropColumn: View {
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Theme.surfaceRaised, in: Capsule())
                 Spacer()
-
             }
             ScrollView {
                 LazyVStack(spacing: 8) {
@@ -305,7 +314,7 @@ private struct MenuBarDragCard: View {
                         Button(section.label) { model.assign(app.id, to: section) }
                     }
                 } label: { Image(systemName: "ellipsis").frame(width: 14, height: 20) }
-                    .menuStyle(.borderlessButton).frame(width: 24).disabled(!model.canEdit)
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 20).disabled(!model.canEdit)
                     .help(tr("Move %1$@ to a group", app.name))
                     .accessibilityLabel(tr("Move %1$@ to a group", app.name))
             }
@@ -320,16 +329,18 @@ private struct MenuBarDragCard: View {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 24, height: 24)
             } else { Image(systemName: "app.dashed").frame(width: 24, height: 24) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(app.name).font(Theme.rowTitle).lineLimit(1)
-                Text(app.id + (model.isRunning(app.id) ? "" : " · " + tr("Not running")))
-                    .font(Theme.caption).foregroundStyle(Theme.textSecondary).lineLimit(1).truncationMode(.middle)
+                Text(app.name).font(Theme.rowTitle).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                if !model.isAssignable(app.id) || !model.isRunning(app.id) {
+                    Text(tr(model.isAssignable(app.id) ? "Not running" : "Managed by macOS"))
+                        .font(Theme.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                }
             }
             Spacer(minLength: 0)
             Image(systemName: model.isAssignable(app.id) ? "line.3.horizontal" : "lock")
                 .font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
         }
         .frame(maxWidth: .infinity).contentShape(Rectangle())
-        .help(model.isAssignable(app.id) ? tr("Drag %1$@ to another group", app.name) : tr("Managed by macOS"))
+        .help((model.isAssignable(app.id) ? tr("Drag %1$@ to another group", app.name) : tr("Managed by macOS")) + "\n" + app.id)
     }
 }
 
