@@ -108,7 +108,8 @@ final class NettopSource: TrafficSampling, @unchecked Sendable {
             process.standardInput = lifeline
             process.standardOutput = FileHandle(fileDescriptor: slave, closeOnDealloc: false)
             process.standardError = FileHandle.nullDevice
-            process.terminationHandler = { [queue] _ in queue.async { self.close(); exited(self) } }
+            // This can arrive before the reader sees the end of the output. Unless a stop was asked for, it is a failure too.
+            process.terminationHandler = { [queue] _ in queue.async { self.fail(); exited(self) } }
             do { try process.run() } catch {
                 process.terminationHandler = nil
                 Darwin.close(slave); Darwin.close(master)
