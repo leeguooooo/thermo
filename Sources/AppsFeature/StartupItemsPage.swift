@@ -156,7 +156,8 @@ struct StartupItemsPage: View {
 
     /// Launch agents and daemons Thermo can switch on or off, one row each.
     var launchServices: some View {
-        let all = model.report?.items ?? []
+        let found = model.report?.items ?? []
+        let all = found.filter(\.failed) + found.filter { !$0.failed }
         let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let items = q.isEmpty ? all : all.filter { ($0.label + " " + ($0.program ?? "") + " " + $0.path).localizedCaseInsensitiveContains(q) }
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
@@ -201,9 +202,10 @@ struct StartupItemsPage: View {
                                 if item.enabled != true { StatusTag(text: item.enabled == nil ? tr("Unknown") : tr("Disabled")).fixedSize() }
                                 if item.requiresAdministrator { StatusTag(text: tr("Administrator approval required")).fixedSize() }
                             }
-                            Text(item.effectiveScope.title + " · " + FS.tilde(item.program ?? item.path))
+                            Text((item.running == true ? tr("Running") + " · " : "") + item.effectiveScope.title + " · " + FS.tilde(item.program ?? item.path))
                                 .font(Theme.caption).foregroundStyle(Theme.textTertiary).lineLimit(1).truncationMode(.middle)
                                 .textSelection(.enabled).help(item.program ?? item.path)
+                            if item.failed, let note = item.runNote { Text(note).font(Theme.caption).foregroundStyle(Theme.caution) }
                             if let why = item.blocked { Text(tr(why)).font(Theme.caption).foregroundStyle(Theme.caution) }
                         }
                         Spacer(minLength: Theme.Space.s)

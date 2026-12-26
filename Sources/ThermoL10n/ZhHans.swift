@@ -149,6 +149,8 @@ let zhHans: [String: String] = [
     "Chip power": "芯片功率",
     "Neural Engine": "神经引擎",
     "Measured by macOS, averaged over two seconds. The Neural Engine draws power only while a program runs a model on it; many local models use the GPU instead.": "由 macOS 测量，取两秒平均。只有程序在神经引擎上跑模型时它才耗电；很多本地模型用的是 GPU。",
+    "Not running: the last run ended with error %1$@": "没有运行：上次运行出错退出（代码 %1$@）",
+    "Not running: the last run crashed (signal %1$@)": "没有运行：上次运行时崩溃（信号 %1$@）",
     "Pin options": "贴图选项",
     "Adjust image colors": "调整图像颜色",
     "Pin title": "贴图标题",

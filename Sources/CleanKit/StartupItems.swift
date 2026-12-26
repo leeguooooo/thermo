@@ -25,6 +25,18 @@ public struct StartupItem: Codable, Sendable, Identifiable {
     public var blocked: String?
     public var fingerprint: String?
     public var scope: StartupScope? = nil
+    /// Nil when unknown, as for system services, which are not listed for an ordinary user.
+    public var running: Bool? = nil
+    /// Exit code of the last run, or minus the signal that ended it.
+    public var lastExit: Int? = nil
+    /// The last run ended by itself with an error and the program is not running now. Being told to quit does not count.
+    public var failed: Bool { running == false && lastExit.map { $0 != 0 && ![-SIGTERM, -SIGKILL, -SIGINT, -SIGHUP].map(Int.init).contains($0) } == true }
+    /// Whether the program is running, or why it is not when its last run went wrong.
+    public var runNote: String? {
+        if running == true { return tr("Running") }
+        guard failed, let code = lastExit else { return nil }
+        return code > 0 ? tr("Not running: the last run ended with error %1$@", String(code)) : tr("Not running: the last run crashed (signal %1$@)", String(-code))
+    }
     public var effectiveScope: StartupScope { scope ?? .userAgent }
     public var requiresAdministrator: Bool { effectiveScope == .systemDaemon }
 }
@@ -116,7 +128,26 @@ public enum StartupItems {
     public static func scan(home: String = NSHomeDirectory(), includeSystem: Bool = true, runner: Runner? = nil) -> StartupReport {
         var report = scan(home: home, locations: locations(home: home, includeSystem: includeSystem), runner: runner)
         report.background = BackgroundStartupItems.readWithoutApproval()
+        let jobs = Self.jobs((runner ?? command)(["list"]))
+        for i in report.items.indices where report.items[i].effectiveScope != .systemDaemon {
+            guard let jobs else { break }
+            report.items[i].running = jobs[report.items[i].label]?.running ?? false
+            report.items[i].lastExit = jobs[report.items[i].label]?.exit
+        }
         return report
+    }
+
+    /// Rows of `launchctl list`: process number or "-", last exit status, label. Nil when the listing is unusable.
+    static func jobs(_ result: CommandRunner.Result) -> [String: (running: Bool, exit: Int?)]? {
+        let lines = result.output.split(whereSeparator: \.isNewline)
+        guard result.status == 0, !result.timedOut, !result.cancelled, !result.truncated, lines.first?.hasPrefix("PID") == true else { return nil }
+        var jobs: [String: (running: Bool, exit: Int?)] = [:]
+        for line in lines.dropFirst() {
+            let columns = line.split(separator: "\t", maxSplits: 2)
+            guard columns.count == 3 else { continue }
+            jobs[String(columns[2])] = (Int(columns[0]) != nil, Int(columns[1]))
+        }
+        return jobs
     }
 
     static func scan(home: String, locations: [Location], runner: Runner?) -> StartupReport {

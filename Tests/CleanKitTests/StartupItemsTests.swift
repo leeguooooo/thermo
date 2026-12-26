@@ -32,6 +32,19 @@ final class StartupItemsTests: XCTestCase {
         XCTAssertEqual(try StartupItems.overrides(state("\"test.fixture\" => true"))["test.fixture"], false)
     }
 
+    func testRunStateTellsRunningStoppedAndFailedApart() throws {
+        for name in ["up", "done", "error", "crash", "quit", "unloaded"] { try write(name, label: "test." + name) }
+        let list = result("PID\tStatus\tLabel\n42\t1\ttest.up\n-\t0\ttest.done\n-\t78\ttest.error\n-\t-11\ttest.crash\n-\t-15\ttest.quit\n")
+        let items = StartupItems.scan(home: home, includeSystem: false, runner: { $0 == ["list"] ? list : self.state() }).items
+        func item(_ name: String) throws -> StartupItem { try XCTUnwrap(items.first { $0.label == "test." + name }) }
+        XCTAssertEqual(items.filter { $0.running == true }.map(\.label), ["test.up"])
+        XCTAssertEqual(Set(items.filter(\.failed).map(\.label)), ["test.error", "test.crash"])
+        XCTAssertEqual(try item("error").lastExit, 78)
+        XCTAssertNil(try item("unloaded").lastExit)
+        let unknown = StartupItems.scan(home: home, includeSystem: false, runner: { $0 == ["list"] ? self.result("", status: 1) : self.state() }).items
+        XCTAssertTrue(unknown.allSatisfy { $0.running == nil && !$0.failed })
+    }
+
     func testUnreadableOrUnrecognizedStateNeverPretendsEnabled() throws {
         try write()
         for answer in [result("unrecognized output"), result("", status: 1), state("unknown line"), state("\"test.fixture\" => maybe")] {
@@ -91,7 +104,7 @@ final class StartupItemsTests: XCTestCase {
         XCTAssertEqual(off.enabled, false)
         let on = try StartupItems.setEnabled(true, item: off, home: home, includeSystem: false, runner: runner)
         XCTAssertEqual(on.enabled, true)
-        XCTAssertEqual(commands.filter { $0.first != "print-disabled" }.map { $0.first! }, ["disable", "enable"])
+        XCTAssertEqual(commands.filter { !["print-disabled", "list"].contains($0.first) }.map { $0.first! }, ["disable", "enable"])
         let records = OperationJournal.read(home: home)
         XCTAssertEqual(records.count, 2)
         XCTAssertTrue(records.allSatisfy { $0.outcome == "succeeded" && $0.undo?.kind == "startup" })

@@ -179,7 +179,7 @@ struct AppsCommand {
             guard rest.count <= 1 else { throw CLIError("usage: thermo apps startup [list]") }
             if args.has("authorize-background") { report.background = BackgroundStartupItems.readAuthorized() }
             if args.has("json") { print(Export.json(report)); return }
-            out(report.items.map { "\($0.enabled.map { $0 ? "on " : "off" } ?? "?  ")  \($0.label)  [\($0.effectiveScope.title)]  \($0.path)" + ($0.blocked.map { " · " + tr($0) } ?? "") }
+            out(report.items.map { "\($0.enabled.map { $0 ? "on " : "off" } ?? "?  ")  \($0.label)  [\($0.effectiveScope.title)]  \($0.path)" + ($0.runNote.map { " · " + $0 } ?? "") + ($0.blocked.map { " · " + tr($0) } ?? "") }
                 + report.issues.map { tr($0) }
                 + (report.background.map { background in
                     [tr(background.status == .requiresAuthorization ? "Read modern registrations with --authorize-background or open System Settings." : "Login and background registrations")]
