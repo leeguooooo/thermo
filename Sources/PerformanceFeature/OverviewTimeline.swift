@@ -34,6 +34,7 @@ final class TimelineEvents: ObservableObject {
     /// The name a program had when it got busy; once it has calmed down it may be gone from the hogs,
     /// and rebuilding a name from its id gives a path ("/Applications/LarkSuite.app").
     private var busyNames: [String: String] = [:]
+    private var lastObserved = Date.distantPast
     private var lastJournal = Date.distantPast
     private var journal: [Event] = []
 
@@ -45,12 +46,24 @@ final class TimelineEvents: ObservableObject {
         guard available() else { return }
         var live: [Event] = events.filter { $0.kind != .operation }
         let byID = Dictionary(pulse.hogs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // Nobody watched during a pause: what ended in it is forgotten rather than timed, and what is
+        // still busy is timed from now, without announcing it a second time.
+        if now.timeIntervalSince(lastObserved) > HistoryChartSample.maximumInterval {
+            for id in busy.keys {
+                if (byID[id]?.cpu ?? 0) >= Self.busyCPU { busy[id] = now } else { busy[id] = nil; busyNames[id] = nil }
+            }
+        }
+        lastObserved = now
+        // A full list hides programs up to its lowest busiest entry, so a missing one may still be busy.
+        // Rows added for their memory come after those and do not count.
+        let listed = pulse.hogs.map(\.cpu).sorted(by: >)
+        let unlistedCPU = listed.count >= MachinePulse.busiestLimit ? listed[MachinePulse.busiestLimit - 1] : 0
         for hog in pulse.hogs where hog.cpu >= Self.busyCPU && busy[hog.id] == nil {
             busy[hog.id] = now
             busyNames[hog.id] = Self.label(hog)
             live.append(Event(time: now, kind: .busy, text: tr("%1$@ became busy", Self.label(hog))))
         }
-        for (id, since) in busy where (byID[id]?.cpu ?? 0) < Self.calmCPU {
+        for (id, since) in busy where (byID[id]?.cpu ?? unlistedCPU) < Self.calmCPU {
             busy[id] = nil
             let name = busyNames.removeValue(forKey: id) ?? byID[id].map(Self.label) ?? Self.name(fromID: id)
             live.append(Event(time: now, kind: .calm, text: tr("%1$@ calmed down after %2$@", name, Self.duration(now.timeIntervalSince(since)))))
@@ -73,7 +86,7 @@ final class TimelineEvents: ObservableObject {
         events = Array(merged.suffix(40))
     }
 
-    func retire() { events=[];busy=[:];busyNames=[:];journal=[];lastJournal = .distantPast }
+    func retire() { events=[];busy=[:];busyNames=[:];journal=[];lastObserved = .distantPast;lastJournal = .distantPast }
     /// "swift-build (thermo · Claude Code)" or "Google Chrome".
     static func label(_ hog: MachinePulse.Hog) -> String {
         let folder = hog.project.map { ($0 as NSString).lastPathComponent }.flatMap { $0.isEmpty || $0 == "~" ? nil : $0 }

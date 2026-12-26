@@ -319,10 +319,13 @@ public struct MachinePulse: Codable, Sendable, Equatable {
                             diskAvailableBytes: volume?.volumeAvailableCapacityForImportantUsage)
     }
 
+    /// How many of the busiest programs a reading lists.
+    public static let busiestLimit = 4
+
     /// Folds helper processes into their app and returns the busiest programs (plus the biggest
     /// ones when memory is short).
     /// `limit: nil` returns every program of this user, idle ones included (for `thermo pulse quit`).
-    public static func group(_ procs: [AgentProcess], byMemory: Bool = false, me: pid_t = getpid(), limit: Int? = 4,
+    public static func group(_ procs: [AgentProcess], byMemory: Bool = false, me: pid_t = getpid(), limit: Int? = busiestLimit,
                              owner: (AgentProcess) -> String? = { _ in nil }) -> [Hog] {
         group(procs.map { p in
             let reading = p.memoryReading ?? ProcessMemoryReading(footprintKB: p.footprintKB > 0 ? p.footprintKB : nil,
@@ -352,7 +355,7 @@ public struct MachinePulse: Codable, Sendable, Equatable {
         var starterExited = false
     }
 
-    static func group(_ procs: [Candidate], byMemory: Bool, me: pid_t, limit: Int? = 4) -> [Hog] {
+    static func group(_ procs: [Candidate], byMemory: Bool, me: pid_t, limit: Int? = busiestLimit) -> [Hog] {
         var byKey: [String: Hog] = [:]
         // Every process given is counted; the size threshold applies to whole programs, so a row
         // never sums only its bigger processes.
