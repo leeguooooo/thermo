@@ -68,6 +68,7 @@ private struct NormalOverlayTools:View {
 
 struct CaptureNormalSettings:View {
     @ObservedObject var model:CaptureRecordingModel
+    private var hasClicks:Bool { model.normalSource?.pointers.contains { $0.sample.buttons != 0 && $0.sample.x != nil } ?? false }
     var body:some View {
         VStack(alignment:.leading,spacing:8) {
             CaptureAVLayerSettings(model:model)
@@ -84,6 +85,11 @@ struct CaptureNormalSettings:View {
                     Text(tr("Elapsed time")).tag(CaptureNormalEdits.Progress.elapsed)
                     Text(tr("Countdown")).tag(CaptureNormalEdits.Progress.remaining)
                 }.fixedSize()
+                Picker(tr("Zoom in on clicks"),selection:Binding(get:{ model.normalEdits.clickZoom ?? 1 },set:{ model.normalEdits.clickZoom=$0 > 1 ? $0 : nil })) {
+                    Text(tr("Off")).tag(1.0)
+                    ForEach([1.5,2,2.5],id:\.self) { Text(String(format:"%g×",$0)).tag($0) }
+                }.fixedSize().disabled(!hasClicks)
+                    .help(tr(hasClicks ? "Moves in shortly before each click and back out once clicking stops." : "No clicks were recorded."))
             }
             HStack {
                 TextField(tr("Watermark"),text:$model.normalEdits.watermark).textFieldStyle(.roundedBorder)

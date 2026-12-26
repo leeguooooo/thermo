@@ -13,6 +13,7 @@ public final class CaptureNormalRenderer {
     private var cacheIndex = -1
     private var cached:CGImage?
     private var camera:CaptureNormalRenderer?
+    private let zoom:CaptureAutoZoom?
     public init(source:CaptureFrameArchiveSource,edits:CaptureNormalEdits,maxDimension:Int = 4096) throws {
         guard edits.valid, (32...4096).contains(maxDimension) else { throw CaptureMovieFailure.invalidConfiguration }
         self.source=source; self.edits=edits
@@ -22,6 +23,7 @@ public final class CaptureNormalRenderer {
         crop=rect
         let scale=min(1,Double(maxDimension)/max(rect.width,rect.height))
         width=max(2,Int(rect.width*scale)/2*2); height=max(2,Int(rect.height*scale)/2*2)
+        zoom=edits.clickZoom.flatMap { $0 > 1 ? CaptureAutoZoom(pointers:source.pointers,size:CGSize(width:w,height:h),crop:rect,level:$0) : nil }
         if (edits.camera ?? CaptureCameraEdits()).enabled,let camera=try source.cameraSource {
             var plain=CaptureNormalEdits();plain.showCursor=false;plain.showClicks=false
             var hidden=CaptureCameraEdits();hidden.enabled=false;plain.camera=hidden
@@ -55,10 +57,15 @@ public final class CaptureNormalRenderer {
         context.saveGState(); defer { context.restoreGState() }
         context.clip(to:CGRect(x:0,y:0,width:width,height:height))
         context.clear(CGRect(x:0,y:0,width:width,height:height))
-        context.scaleBy(x:Double(width)/crop.width,y:Double(height)/crop.height)
-        context.translateBy(x:-crop.minX,y:-crop.minY)
+        func show(_ part:CGRect) {
+            context.scaleBy(x:Double(width)/part.width,y:Double(height)/part.height)
+            context.translateBy(x:-part.minX,y:-part.minY)
+        }
+        // The picture, its annotations and the pointer move in together; camera, keys and labels stay where they are.
+        context.saveGState()
+        show(zoom?.view(at:time,crop:crop) ?? crop)
         context.draw(image,in:canvas)
-        try drawCamera(at:time,in:context)
+        if zoom == nil { try drawCamera(at:time,in:context) }
         let annotationBase=context.makeImage()
         for annotation in edits.annotations where time >= annotation.start && time < annotation.end {
             if let item=annotation.annotation { try CaptureDocument.draw(item,in:context,base:annotationBase) }
@@ -75,6 +82,9 @@ public final class CaptureNormalRenderer {
                 context.setFillColor(NSColor.white.cgColor);context.setStrokeColor(NSColor.black.cgColor);context.setLineWidth(max(1,source.header.pixelScale));context.drawPath(using:.fillStroke)
             }
         }
+        context.restoreGState()
+        show(crop)
+        if zoom != nil { try drawCamera(at:time,in:context) }
         drawKeys(at:time,in:context)
         let fontSize=max(12,20*source.header.pixelScale)
         if !edits.watermark.isEmpty { drawText(edits.watermark,at:CGPoint(x:crop.minX+12,y:crop.maxY-fontSize*1.8),size:fontSize,in:context) }
