@@ -252,4 +252,51 @@ final class SlowdownDiagnosisTests: XCTestCase {
         let d = SlowdownDiagnosis.diagnose(incident(), system: incidentSystem, me: 99_999)
         try JSONEncoder().encode(d).write(to: URL(fileURLWithPath: path))
     }
+
+    /// Issue #145: three `lockf -s 9` spinning for three minutes were hidden behind three memory findings.
+    private func lockQueue(elapsed: TimeInterval = 180, name: String = "lockf") -> [SlowdownProcess] {
+        var ps: [SlowdownProcess] = [
+            .init(pid: 700, ppid: 1, name: "Terminal", executable: "/Applications/Example.app/Contents/MacOS/Example", elapsed: 90_000),
+            .init(pid: 701, ppid: 700, name: "claude", executable: "\(home)/.local/share/claude/versions/2.1.0/claude", argv: ["claude"],
+                  cwd: "\(home)/github.com/example", cpu: 1, footprintKB: 400 * mb, elapsed: 30_000),
+        ]
+        for i in 0..<3 {
+            ps.append(.init(pid: Int32(710 + i), ppid: 701, name: "bash", executable: "/bin/bash", argv: ["/bin/bash", "/tmp/queue.sh", "build"], elapsed: elapsed))
+            ps.append(.init(pid: Int32(720 + i), ppid: Int32(710 + i), name: name, executable: "/usr/bin/\(name)", argv: ["/usr/bin/\(name)", "-s", "9"],
+                            cwd: "\(home)/github.com/example", cpu: 95, cpuLifetime: 92, footprintKB: 1 * mb, elapsed: elapsed))
+        }
+        return ps
+    }
+    private func diagnose(_ ps: [SlowdownProcess], _ system: SlowdownSystem? = nil) -> SlowdownDiagnosis {
+        SlowdownDiagnosis.diagnose(ps, system: system ?? incidentSystem, me: 1, launchdLabel: { _ in nil }, packageVersion: { _ in nil }, lastActivity: { _ in nil })
+    }
+
+    func testSeveralSpinningCopiesAreReportedNextToTheMemoryFindings() throws {
+        let heavy: [SlowdownProcess] = (0..<4).map { i in
+            .init(pid: Int32(800 + i), ppid: 1, name: "Big\(i)", executable: "/Applications/Big\(i).app/Contents/MacOS/Big\(i)", cpu: 3, footprintKB: (8 + i) * gb, elapsed: 50_000)
+        }
+        let before = diagnose(heavy), d = diagnose(heavy + lockQueue())
+        XCTAssertEqual(before.culprits.count, 3)
+        XCTAssertTrue(before.culprits.allSatisfy { c in d.culprits.contains { $0.id == c.id } }, "the memory findings stay")
+        let c = try XCTUnwrap(d.culprits.first { $0.kind == .busyGroup })
+        XCTAssertEqual(c.name, "lockf"); XCTAssertEqual(c.cpu, 285); XCTAssertEqual(c.pids, [720, 721, 722])
+        XCTAssertTrue(c.launcher?.contains("Claude Code") == true && c.launcher?.contains("example") == true, c.launcher ?? "")
+        XCTAssertTrue(c.evidence.contains("queue.sh"), c.evidence)
+        XCTAssertTrue(c.guidance.contains("-t 0 9"), c.guidance)
+        XCTAssertEqual(c.action, .review); XCTAssertNil(c.command, "ending lockf breaks the script waiting on it")
+    }
+    func testLockWaitKeepsItsAdviceHoweverLongItRuns() {
+        let d = diagnose(lockQueue(elapsed: 3600))
+        XCTAssertEqual(d.culprits.filter { $0.name == "lockf" }.map(\.kind), [.busyGroup])
+    }
+    func testAShortPeakIsNotReportedAndAGroupDoesNotNotify() {
+        XCTAssertFalse(diagnose(lockQueue(elapsed: 20)).culprits.contains { $0.kind == .busyGroup })
+        let calm = SlowdownSystem(memoryBytes: 16 << 30, swapUsed: 0, swapTotal: 0, pressure: .normal, load1: 5, cores: 10)
+        let build = diagnose(lockQueue(name: "compiler"), calm)
+        XCTAssertEqual(build.culprits.map(\.kind), [.busyGroup])
+        XCTAssertFalse(build.isReal, "a build is the person's own work")
+        var alerts = SlowdownAlerts()
+        XCTAssertTrue(alerts.evaluate(build).isEmpty)
+    }
+
 }

@@ -111,6 +111,9 @@ public struct SlowdownCulprit: Codable, Sendable, Equatable, Identifiable {
         case respawnChurn
         /// The same MCP server idle in many sessions, some of them already ended.
         case idleMCP
+        /// Several processes of one program that add up to a lot of CPU, though none has run long enough
+        /// to be called stuck by itself; or `lockf` spinning while it waits. Pointed out, never ended.
+        case busyGroup
         /// A process of root or another user holding far more than it should. Only pointed out, never ended.
         case systemDaemon
     }
@@ -165,7 +168,8 @@ public struct SlowdownDiagnosis: Codable, Sendable {
     public var memoryStrain: SlowdownSystem.Strain
     public var cpuStrain: SlowdownSystem.Strain
     public var headline: String
-    /// The 1–3 programs that explain the slowdown, biggest effect first.
+    /// The 1–3 programs that explain the slowdown, biggest effect first; a fourth when those are all
+    /// about memory and something else is keeping whole cores busy.
     public var culprits: [SlowdownCulprit]
     /// Worth knowing, not the main cause.
     public var also: [SlowdownCulprit]
@@ -309,16 +313,66 @@ public struct SlowdownDiagnosis: Codable, Sendable {
             }
         }
 
+        // One program running several times: each copy looks short-lived or modest, together they hold
+        // several cores (issue #145). A minute at this rate, so the first seconds of a build do not count.
+        let shellNames: Set<String> = ["zsh", "bash", "sh", "dash", "fish"]
+        /// The script file the nearest shell above `p` is running.
+        func script(_ p: SlowdownProcess) -> String? {
+            var current = byPID[p.ppid], hops = 0
+            while let c = current, hops < 6, !isAgentSession(c), c.app == nil {
+                if shellNames.contains(c.name), let file = c.argv.dropFirst().first, !file.hasPrefix("-"), !file.contains(" ") {
+                    return (file as NSString).lastPathComponent
+                }
+                current = byPID[c.ppid]; hops += 1
+            }
+            return nil
+        }
+        func sustained(_ p: SlowdownProcess) -> Bool {
+            (p.busyFor ?? 0) >= busyFor || ((p.cpuLifetime ?? 0) >= 50 && p.elapsed >= 10 * 60)
+        }
+        let spinning = mine.filter {
+            $0.app == nil && !isAgentSession($0) && !isAppServer($0) && $0.ppid != 1
+                && $0.cpu >= 50 && ($0.cpuLifetime ?? 0) >= 50 && $0.elapsed >= 60
+        }
+        for (name, members) in Dictionary(grouping: spinning, by: friendlyName) {
+            let waiting = members.allSatisfy { $0.name == "lockf" }
+            let cpu = members.reduce(0) { $0 + $1.cpu }
+            // Copies that have been busy long enough are reported one by one below, each with its own action.
+            guard waiting || (members.count >= 2 && cpu >= 150 && !members.contains(where: sustained)) else { continue }
+            let sorted = members.sorted { $0.cpu == $1.cpu ? $0.pid < $1.pid : $0.cpu > $1.cpu }
+            func distinct(_ values: [String]) -> String? {
+                let unique = values.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+                return unique.isEmpty ? nil : unique.prefix(3).joined(separator: ", ")
+            }
+            let kb = members.reduce(0) { $0 + $1.footprintKB }
+            let longest = members.map(\.elapsed).max() ?? 0
+            var evidence = trCount(members.count, "%1$@ %2$@ process uses %3$@ of a core; it has run for %4$@.",
+                                   "%1$@ %2$@ processes use %3$@ of a core together; the longest has run for %4$@.",
+                                   name, String(format: "%.0f%%", cpu), MemorySuspects.duration(longest))
+            if let scripts = distinct(sorted.compactMap(script)) {
+                evidence = MachinePulse.sentences(evidence, tr("Started by the script %1$@.", scripts))
+            }
+            found.append(SlowdownCulprit(
+                kind: .busyGroup, action: .review, name: name, launcher: distinct(sorted.compactMap { launcher($0).text }),
+                project: distinct(sorted.compactMap { tilde($0.cwd) }), pids: sorted.map(\.pid), identities: nil, app: nil,
+                cpu: cpu, memoryKB: kb, freesKB: 0, children: members.count, elapsed: longest, evidence: evidence,
+                guidance: waiting
+                    ? tr("lockf keeps a core busy while it waits for a lock on a file descriptor. Do not end it: the script waiting on it would carry on or fail as if it had no lock. Change the script to: until /usr/bin/lockf -s -t 0 9; do sleep 2; done")
+                    : tr("If this is a build or test you started, it ends by itself; run fewer at once if the Mac is too slow meanwhile."),
+                command: waiting ? nil : "thermo pulse inspect \(name)", sessions: nil,
+                score: score(cpu: cpu, freesKB: 0, certain: waiting), covered: []))
+            claimed.formUnion(members.map(\.pid))
+        }
+
         for p in mine where !claimed.contains(p.pid) && !isAgentSession(p) && !isAppServer(p) {
             let isGUI = p.app != nil && p.executable?.contains(".app/Contents/MacOS/") == true
             let (launchedBy, root) = launcher(p)
             let tree = isGUI ? [] : descendants(p.pid)
             let treeKB = p.footprintKB + tree.reduce(0) { $0 + $1.footprintKB }
             let pids = [p.pid] + tree.map(\.pid)
-            let sustained = (p.busyFor ?? 0) >= busyFor || ((p.cpuLifetime ?? 0) >= 50 && p.elapsed >= 10 * 60)
             let orphan = p.ppid == 1 && p.app == nil
             let name = friendlyName(p)
-            if !isGUI, p.cpu >= busyCPU, sustained {
+            if !isGUI, p.cpu >= busyCPU, sustained(p) {
                 let since = MemorySuspects.duration((p.busyFor ?? 0) >= busyFor ? p.busyFor! : p.elapsed)
                 var evidence = tr("%1$@ has used %2$@ of a core for %3$@.", name, String(format: "%.0f%%", p.cpu), since)
                 if orphan { evidence = MachinePulse.sentences(evidence, tr("Its parent has exited, so nothing is waiting for it.")) }
@@ -586,7 +640,13 @@ public struct SlowdownDiagnosis: Codable, Sendable {
         func sideNote(_ c: SlowdownCulprit) -> Bool {
             [.heavyApp, .idleMCP, .agentSessions].contains(c.kind) && c.memoryKB < daemonKB / 2
         }
-        let main = Array(ranked.filter { !sideNote($0) }.filter { $0.score >= 1 || $0.kind == .runaway || $0.kind == .orphan || $0.kind == .stuck }.prefix(3))
+        var main = Array(ranked.filter { !sideNote($0) }.filter { $0.score >= 1 || $0.kind == .runaway || $0.kind == .orphan || $0.kind == .stuck }.prefix(3))
+        // Memory and CPU can both be the problem: three memory findings must not hide what holds whole cores.
+        let cpuKinds: Set<SlowdownCulprit.Kind> = [.runaway, .orphan, .respawnChurn, .busyGroup]
+        if main.count == 3, !main.contains(where: { cpuKinds.contains($0.kind) && $0.cpu >= 100 }),
+           let busiest = ranked.filter({ cpuKinds.contains($0.kind) && $0.cpu >= 100 }).max(by: { $0.cpu < $1.cpu }) {
+            main.append(busiest)
+        }
         let rest = ranked.filter { r in !main.contains { $0.id == r.id } }
         let uncounted = memoryStrain != .none && systemMemory?.available == false
         let summary = headline(system, memoryStrain, cpuStrain, main, frees: freed(main))
