@@ -43,9 +43,9 @@ struct CaptureAnnotationControls:View {
                         Button { model.deleteSelected() } label: { Label(tr("Delete selected annotations"), systemImage: "trash") }
                             .buttonStyle(.borderless).disabled(model.locked)
                     }
-                }.controlSize(.small)
+                }.controlSize(.small).padding(.top,6)
             }
-            HStack {
+            if [.mosaic,.blur,.spotlight,.magnifier,.watermark].contains(tool) { HStack {
                 if tool == .mosaic || tool == .blur {
                     Text(tr(tool == .mosaic ? "Mosaic block size" : "Blur radius"))
                     Slider(value:$model.annotationOptions.strength,in:1...128).frame(width:160)
@@ -59,7 +59,7 @@ struct CaptureAnnotationControls:View {
                 }
                 if tool == .watermark { Text(tr("Watermark angle"));Slider(value:$model.annotationOptions.angle,in:-90...90).frame(width:100) }
                 Spacer()
-            }
+            } }
             if [.line,.arrow,.number].contains(tool) {CaptureAnnotationStyleControls(model:model,tool:tool)}
             if model.tool == .line,model.connectedLine {
                 Text(tr("Click to add vertices. Double-click, right-click or Return finishes; Backspace removes a vertex; Esc cancels. Hold Shift for 45° directions.")).font(.caption).foregroundStyle(.secondary)

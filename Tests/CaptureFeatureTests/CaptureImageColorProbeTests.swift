@@ -4,6 +4,12 @@ import XCTest
 @testable import CaptureFeature
 
 @MainActor final class CaptureImageColorProbeTests:XCTestCase {
+    func testToolbarToggleForgetsTheLastSample() throws {
+        let (m,c,b)=try fixture();defer{b.releaseGlobally()}
+        m.togglePickingImageColor();XCTAssertTrue(m.pickingImageColor)
+        _ = c.sampleImageColor(at:CGPoint(x:70,y:60));XCTAssertNotNil(m.pickedImagePixel)
+        m.togglePickingImageColor();XCTAssertFalse(m.pickingImageColor);XCTAssertNil(m.pickedImagePixel)
+    }
     private func fixture(cache:CaptureRenderCache = .shared,render:((CaptureDocument,CaptureAnnotation?,[Int:CaptureAnnotation])throws->CGImage)?=nil) throws -> (CaptureEditorModel,CaptureCanvas.Canvas,NSPasteboard) {
         _=NSApplication.shared
         let ctx=try XCTUnwrap(CGContext(data:nil,width:100,height:80,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))

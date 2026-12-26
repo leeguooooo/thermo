@@ -121,6 +121,8 @@ let zhHans: [String: String] = [
     "Cancel export": "取消导出",
     "Pin groups and history": "贴图分组与历史",
     "Pin groups": "贴图分组",
+    "Pin options": "贴图选项",
+    "Adjust image colors": "调整图像颜色",
     "Pin title": "贴图标题",
     "Lock pin": "锁定贴图",
     "Pin shadow": "贴图阴影",

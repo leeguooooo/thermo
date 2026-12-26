@@ -4,6 +4,10 @@ import SwiftUI
 import ThermoL10n
 
 @MainActor extension CaptureEditorModel {
+    func togglePickingImageColor() {
+        pickingImageColor.toggle()
+        if !pickingImageColor {pickedImagePixel=nil}
+    }
     func copyPixelColor() {
         guard let pickedImagePixel else{return}
         let board=copyPasteboard ?? .general,value=pickedImagePixel.color.formatted(pixelColorFormat)
@@ -19,9 +23,6 @@ struct CaptureImageColorProbeControls:View {
     var body:some View {
         VStack(alignment:.leading,spacing:2) {
             ScrollView(.horizontal,showsIndicators:false) {HStack {
-            Toggle(tr("Pick image color"),isOn:$model.pickingImageColor)
-                .help(tr("Hover or click to sample. C copies; Shift changes format; Option temporarily picks; Esc exits."))
-            Divider().frame(height: 14)
             Text(tr("Pixel color format")).font(.caption).foregroundStyle(.secondary)
             Menu {
                 Picker(tr("Pixel color format"), selection: $model.pixelColorFormat) {
@@ -37,11 +38,9 @@ struct CaptureImageColorProbeControls:View {
                 Button(tr("Copy pixel color")){model.copyPixelColor()}
             }
             }}.frame(height:28)
-            if model.pickingImageColor || model.pickedImagePixel != nil {
-                Text(tr("Hover or click to sample. C copies; Shift changes format; Option temporarily picks; Esc exits."))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }.padding(.horizontal,10).padding(.vertical,4)
+            Text(tr("Hover or click to sample. C copies; Shift changes format; Option temporarily picks; Esc exits."))
+                .font(.caption).foregroundStyle(.secondary)
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,10).padding(.vertical,4)
     }
 }
 

@@ -723,16 +723,8 @@ private struct CaptureEditorView: View {
         VStack(spacing: 0) {
             CaptureEditorToolbar(model: model)
             Divider()
-            HStack {
-                TextField(tr("Pin title"),text:$model.pinTitle).textFieldStyle(.roundedBorder)
-                Toggle(tr("Lock pin"),isOn:$model.locked)
-                Toggle(tr("Mouse passthrough"),isOn:$model.mousePassthrough)
-                    .help(tr("Temporary mode. Restore interaction from the capture menu or Pin groups and history."))
-                Toggle(tr("Pin shadow"),isOn:$model.shadow)
-                if let show=model.showPinLibrary { Button(tr("Pin groups and history"),action:show) }
-            }.padding(.horizontal,10).padding(.top, 6)
-            CaptureImageColorProbeControls(model:model)
-            CaptureImageAdjustmentControls(model:model).disabled(model.locked)
+            // Holding Option only samples while it is down: a row coming and going would move the picture under the pointer.
+            if model.pickingImageColor { CaptureImageColorProbeControls(model:model) }
             CaptureAnnotationControls(model:model).disabled(model.locked)
             if model.tool == .crop {CaptureCropControls(model:model).disabled(model.locked)}
             if model.tool == .text || model.tool == .watermark {
@@ -766,7 +758,9 @@ private struct CaptureEditorView: View {
     }
     @ViewBuilder private var displayControls: some View {
         Toggle(tr("Keep on top"), isOn: $model.pinned).onChange(of: model.pinned) { _ in model.changeWindow?() }
+        Image(systemName: "circle.lefthalf.filled").foregroundStyle(.secondary).help(tr("Pin opacity")).accessibilityHidden(true)
         Slider(value: $model.opacity, in: 0.2...1).disabled(model.locked).frame(width: 80).help(tr("Pin opacity")).accessibilityLabel(tr("Pin opacity")).onChange(of: model.opacity) { _ in model.changeWindow?() }
+        Image(systemName: "magnifyingglass").foregroundStyle(.secondary).help(tr("Zoom")).accessibilityHidden(true)
         Slider(value: $model.zoom, in: 0.25...4).disabled(model.locked).frame(width: 70).help(tr("Zoom")).accessibilityLabel(tr("Zoom"))
         Text("\(model.document.image.width) × \(model.document.image.height)").font(.caption).foregroundStyle(.secondary)
     }
@@ -805,8 +799,29 @@ private struct CaptureEditorView: View {
 private struct CaptureEditorToolbar: View {
     @ObservedObject var model: CaptureEditorModel
     private let frequent: [CaptureTool] = [.move, .select, .rectangle, .arrow, .pencil, .text, .crop]
+    @State private var adjusting = false
+    @State private var showingPin = false
 
     var body: some View {
+        HStack(spacing: 8) {
+            tools.disabled(model.locked)
+            // These two stay usable on a locked pin: sampling changes nothing, and this is where it is unlocked.
+            Button { model.togglePickingImageColor() } label: { Image(systemName: "eyedropper").frame(width: 24, height: 24) }
+                .buttonStyle(CaptureToolbarButtonStyle(selected: model.pickingImageColor))
+                .help(tr("Pick image color")).accessibilityLabel(tr("Pick image color"))
+                .accessibilityAddTraits(model.pickingImageColor ? .isSelected : [])
+            Button { showingPin.toggle() } label: {
+                Image(systemName: model.locked ? "lock.fill" : "pin").frame(width: 24, height: 24)
+            }
+            .buttonStyle(CaptureToolbarButtonStyle(selected: model.locked))
+            .help(tr("Pin options")).accessibilityLabel(tr("Pin options")).accessibilityValue(model.locked ? tr("Lock pin") : "")
+            .popover(isPresented: $showingPin, arrowEdge: .bottom) { CapturePinOptions(model: model) }
+        }
+        .buttonStyle(.borderless).controlSize(.small)
+        .padding(.horizontal, 10).padding(.vertical, 4)
+    }
+
+    private var tools: some View {
         HStack(spacing: 8) {
             HStack(spacing: 1) {
                 ForEach(frequent) { tool in
@@ -846,6 +861,12 @@ private struct CaptureEditorToolbar: View {
             Button { model.redoAnnotation() } label: { Image(systemName: "arrow.uturn.forward").frame(width: 22, height: 24) }
                 .disabled(!model.document.canRedo).help(tr("Redo")).accessibilityLabel(tr("Redo"))
             Divider().frame(height: 18)
+            Button { adjusting.toggle() } label: { Image(systemName: "slider.horizontal.3").frame(width: 24, height: 24) }
+                .buttonStyle(CaptureToolbarButtonStyle(selected: !model.document.imageAdjustments.isDefault))
+                .help(tr("Adjust image colors")).accessibilityLabel(tr("Adjust image colors"))
+                .popover(isPresented: $adjusting, arrowEdge: .bottom) {
+                    CaptureImageAdjustmentControls(model: model).disabled(model.locked).padding(Theme.Space.s).fixedSize()
+                }
             Menu {
                 transform(.rotateClockwise, "Rotate clockwise", "rotate.right")
                 transform(.rotateCounterclockwise, "Rotate counterclockwise", "rotate.left")
@@ -857,14 +878,29 @@ private struct CaptureEditorToolbar: View {
             .help(tr("Rotate clockwise") + " / " + tr("Flip horizontally"))
             .accessibilityLabel(tr("Rotate clockwise") + " / " + tr("Flip horizontally"))
         }
-        .buttonStyle(.borderless).controlSize(.small).disabled(model.locked)
-        .padding(.horizontal, 10).padding(.vertical, 4)
     }
 
     private func transform(_ operation: CaptureImageTransform, _ title: String, _ symbol: String) -> some View {
         Button {
             do { try model.transformImage(operation) } catch { model.error = tr(error.localizedDescription) }
         } label: { Label(tr(title), systemImage: symbol) }
+    }
+}
+
+/// What belongs to the floating pin rather than to the picture in it.
+struct CapturePinOptions: View {
+    @ObservedObject var model: CaptureEditorModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            TextField(tr("Pin title"), text: $model.pinTitle).textFieldStyle(.roundedBorder)
+            Toggle(tr("Lock pin"), isOn: $model.locked)
+            Toggle(tr("Pin shadow"), isOn: $model.shadow)
+            Toggle(tr("Mouse passthrough"), isOn: $model.mousePassthrough)
+            Text(tr("Temporary mode. Restore interaction from the capture menu or Pin groups and history."))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let show = model.showPinLibrary { Button(tr("Pin groups and history"), action: show) }
+        }
+        .padding(Theme.Space.m).frame(width: 250, alignment: .leading)
     }
 }
 
