@@ -34,7 +34,7 @@ enum WorkspaceArea: String, CaseIterable, Identifiable {
     init(module id: String) {
         let m = BuiltinModuleManifests.self
         switch id {
-        case m.performance.id, m.connections.id, m.checkup.id: self = .monitor
+        case m.performance.id, m.connections.id, m.displays.id, m.checkup.id: self = .monitor
         case m.disk.id, m.space.id, m.apps.id, m.history.id: self = .maintenance
         case m.search.id, m.capture.id, m.browser.id, m.download.id, m.pdf.id, m.photoStudio.id, m.timeTracking.id: self = .workspace
         case m.agents.id, m.claude.id, m.plugins.id: self = .agents

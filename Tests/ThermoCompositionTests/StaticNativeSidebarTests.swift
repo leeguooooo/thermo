@@ -10,7 +10,7 @@ import XCTest
     func testMigratedSidebarRowsAppearWithoutLoadingTheirPageModels()async throws {
         _=NSApplication.shared
         let locations:[String:NativeSidebarLocation]=[
-            BuiltinModuleManifests.connections.id:.machine,BuiltinModuleManifests.history.id:.footer,
+            BuiltinModuleManifests.connections.id:.machine,BuiltinModuleManifests.displays.id:.machine,BuiltinModuleManifests.history.id:.footer,
             BuiltinModuleManifests.download.id:.software,BuiltinModuleManifests.checkup.id:.overview,
             BuiltinModuleManifests.plugins.id:.software,BuiltinModuleManifests.claude.id:.agents,
             BuiltinModuleManifests.apps.id:.software,BuiltinModuleManifests.space.id:.storage,BuiltinModuleManifests.browser.id:.resources]

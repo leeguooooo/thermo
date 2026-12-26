@@ -388,9 +388,18 @@ enum AudioOutputs {
             var name: Unmanaged<CFString>?
             var nameSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
             guard AudioObjectGetPropertyData(id, &nameAddress, 0, nil, &nameSize, &name) == noErr,
-                  let text = name?.takeRetainedValue() as String? else { return nil }
+                  let text = name?.takeRetainedValue() as String?, !isPrivate(id) else { return nil }
             return AudioOutput(id: id, name: text, transport: transport(value(id, kAudioDevicePropertyTransportType, initial: UInt32(0))))
         }
+    }
+
+    /// The devices Displays & sound makes to replay one app's sound are visible to Thermo alone and are no place to send sound.
+    private static func isPrivate(_ id: AudioObjectID) -> Bool {
+        var a = address(kAudioDevicePropertyDeviceUID)
+        var uid: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(id, &a, 0, nil, &size, &uid) == noErr else { return false }
+        return (uid?.takeRetainedValue() as String?)?.hasPrefix("dev.thermo.private.") ?? false
     }
 
     static func transport(_ t: UInt32?) -> AudioOutput.Transport {

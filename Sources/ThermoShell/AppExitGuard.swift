@@ -65,6 +65,7 @@ final class MainOnlyDelegate: NSObject, NSApplicationDelegate {
         ShellState.shared.nativeFeatures.shutdown(BuiltinModuleManifests.search.id)
         CaptureControlBridge.cancelActive()
         ShellState.shared.nativeFeatures.shutdown(BuiltinModuleManifests.capture.id)
+        ShellState.shared.nativeFeatures.shutdown(BuiltinModuleManifests.displays.id)
     }
     private let nativeTermination=NativeTerminationCoordinator()
     var showExitBlocker: @MainActor (MainPage) -> Void = { MainWindow.show($0) }

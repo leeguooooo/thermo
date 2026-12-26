@@ -325,6 +325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         CaptureControlBridge.cancelActive()
         ShellState.shared.nativeFeatures.shutdown(BuiltinModuleManifests.capture.id)
         ShellState.shared.nativeFeatures.shutdown(BuiltinModuleManifests.download.id)
+        ShellState.shared.nativeFeatures.shutdown(BuiltinModuleManifests.displays.id)
         // Fan policies live in the helper and intentionally survive the app quitting.
     }
 
