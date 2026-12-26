@@ -312,18 +312,23 @@ public final class SearchStore: @unchecked Sendable {
             sqlite3_finalize(state)
             let columns = "e.path,e.name,e.kind,e.alternate,e.modified,p.alias,coalesce(p.favorite,0),coalesce(p.visits,0),coalesce(p.opened,0)"
             let join = " LEFT JOIN item_preferences p ON p.path=e.path LEFT JOIN roots r ON r.path=e.root "
-            var sql = "SELECT \(columns) FROM entries e\(join)WHERE (e.root='@applications' OR r.available=1)"
-            if let filter = scope.predicate { sql += " AND " + filter }
+            let visible = "WHERE (e.root='@applications' OR r.available=1)" + (scope.predicate.map { " AND " + $0 } ?? "")
+            var sql: String
             var bindings: [String?] = []
             if browsing {
+                sql = "SELECT \(columns) FROM entries e\(join)\(visible)"
                 // The requested subset is ordered by SQLite before its display limit. Empty file
                 // and folder scopes can therefore browse even items that have never been opened.
                 sql += " ORDER BY " + scope.browseOrder + " LIMIT \(limit + 1)"
             } else {
+                // Collect candidates from an index each. An OR across these tables reads every entry,
+                // and CROSS JOIN fixes the order so the planner cannot return to that.
+                var candidates = "SELECT rowid AS id FROM entries WHERE kind='application' UNION SELECT a.rowid FROM item_preferences q CROSS JOIN entries a ON a.path=q.path WHERE "
                 if let expression = SearchText.matchExpression(q) {
-                    sql += " AND (e.kind='application' OR e.path IN (SELECT path FROM filenames WHERE filenames MATCH ?) OR p.alias IS NOT NULL)"
+                    candidates += "q.alias IS NOT NULL UNION SELECT rowid FROM filenames WHERE filenames MATCH ?"
                     bindings.append(expression)
-                } else { sql += " AND (e.kind='application' OR p.favorite=1 OR p.visits>0)" }
+                } else { candidates += "q.favorite=1 OR q.visits>0" }
+                sql = "SELECT \(columns) FROM (\(candidates)) c CROSS JOIN entries e ON e.rowid=c.id\(join)\(visible)"
                 sql += " ORDER BY CASE WHEN p.alias=? COLLATE NOCASE THEN 0 WHEN e.name_key=? THEN 1 WHEN e.name_key>=? AND e.name_key<? THEN 2 WHEN p.alias IS NOT NULL THEN 3 WHEN e.kind='application' THEN 4 ELSE 5 END,p.favorite DESC,p.opened DESC,e.modified DESC,e.path LIMIT 20001"
                 let key = SearchText.normalized(q); bindings += [key, key, key, key + "\u{10ffff}"]
             }

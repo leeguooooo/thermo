@@ -254,6 +254,45 @@ final class SearchCoreTests: XCTestCase {
         try store.markRoot(root.path, count: 1, issue: "Offline", available: false, completed: false)
         XCTAssertTrue(try store.query("Portable Tools").items.isEmpty)
     }
+    func testPinyinWithoutSpacesRanksTheAppAboveNamesStartingWithIt() throws {
+        let store = try SearchStore(directory: directory())
+        let wechat = SearchItem(path: "/Applications/WeChat.app", name: "微信", kind: .application)
+        let notes = SearchItem(path: "/sample/weixin-notes.txt", name: "weixin-notes.txt", kind: .file)
+        try store.replaceApplications([wechat], complete: true)
+        try store.upsert([notes], root: "/sample", generation: "one")
+        try store.markRoot("/sample", count: 1, issue: nil, available: true, completed: true)
+        XCTAssertEqual(try store.query("weixin").items.map(\.path), [wechat.path, notes.path])
+        let exact = SearchItem(path: "/sample/weixin", name: "weixin", kind: .file)
+        XCTAssertEqual(SearchRanking.sorted([notes, wechat, exact], query: "weixin").map(\.path), [exact.path, wechat.path, notes.path])
+        // The Chinese name may only be an alternate, on an English system.
+        let english = SearchItem(path: wechat.path, name: "WeChat", kind: .application, alternateNames: ["微信"])
+        XCTAssertEqual(SearchRanking.sorted([notes, english], query: "weixin").first?.path, wechat.path)
+    }
+    func testCommonPolyphonicWordsUseTheirReadingInRankingAndTheIndex() throws {
+        XCTAssertEqual(SearchText.latin("QQ音乐"), "qq yin yue")
+        XCTAssertEqual(SearchText.latin("音乐.mp3"), "yin yue.mp3")
+        XCTAssertEqual(SearchText.initials("重庆银行"), "cqyh")
+        let store = try SearchStore(directory: directory())
+        let items = ["音乐", "银行流水", "重庆"].map { SearchItem(path: "/sample/" + $0, name: $0, kind: .folder) }
+        try store.upsert(items, root: "/sample", generation: "one")
+        try store.markRoot("/sample", count: 3, issue: nil, available: true, completed: true)
+        XCTAssertEqual(try store.query("yinyue").items.first?.name, "音乐")
+        XCTAssertEqual(try store.query("yinhang").items.first?.name, "银行流水")
+        XCTAssertEqual(try store.query("chongqing").items.first?.name, "重庆")
+    }
+    func testShortQueriesLookOnlyInNames() throws {
+        XCTAssertFalse(try XCTUnwrap(SearchText.matchExpression("us")).contains("words"))
+        XCTAssertFalse(try XCTUnwrap(SearchText.matchExpression("u")).contains("words"))
+        XCTAssertTrue(try XCTUnwrap(SearchText.matchExpression("my report")).contains("words"))
+        let store = try SearchStore(directory: directory())
+        let items = [SearchItem(path: "/Users/x/plan.txt", name: "plan.txt", kind: .file), SearchItem(path: "/Users/x/usage.txt", name: "usage.txt", kind: .file)]
+        try store.upsert(items, root: "/Users/x", generation: "one")
+        try store.markRoot("/Users/x", count: 2, issue: nil, available: true, completed: true)
+        XCTAssertEqual(try store.query("us").items.map(\.name), ["usage.txt"])
+        XCTAssertEqual(try store.query("p").items.map(\.name), ["plan.txt"])
+        try store.setAlias("zz", for: items[0].path)
+        XCTAssertEqual(try store.query("zz").items.map(\.name), ["plan.txt"])
+    }
     func testRescanningUnchangedFilesWritesNothing() throws {
         let dir = try directory(), store = try SearchStore(directory: dir)
         let items = (0..<300).map { SearchItem(path: "/sample/file-\($0).txt", name: "file-\($0).txt", kind: .file, modified: 1_700_000_000.123456 + Double($0)) }
@@ -348,5 +387,18 @@ final class SearchCoreTests: XCTestCase {
         let loaded = try XCTUnwrap(Bundle(url: bundle))
         XCTAssertEqual(ApplicationCatalog.localizedNames(of: loaded, languages: ["zh-Hans-CN", "ja-JP"]), ["中文名", "日本語名"])
         XCTAssertEqual(ApplicationCatalog.localizedNames(of: loaded, languages: ["de-DE"]), [])
+    }
+    func testKeysFromAnOlderVersionAreDerivedAgainForUnchangedFiles() throws {
+        let dir = try directory(), items = [SearchItem(path: "/sample/音乐", name: "音乐", kind: .folder, modified: 1)]
+        func scan(_ store: SearchStore) throws { try store.upsert(items, root: "/sample", generation: "scan"); try store.finishScan(root: "/sample", generation: "scan", complete: true) }
+        try scan(SearchStore(directory: dir))
+        let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        process.arguments = [dir.appendingPathComponent("index.sqlite").path, "UPDATE entries SET words='old',grams='old'; UPDATE filenames SET words='old',grams='old'; PRAGMA user_version=1;"]
+        try process.run(); process.waitUntilExit(); XCTAssertEqual(process.terminationStatus, 0)
+        let store = try SearchStore(directory: dir)
+        try store.markRoot("/sample", count: 1, issue: nil, available: true, completed: true)
+        XCTAssertTrue(try store.query("yinyue").items.isEmpty)
+        try scan(store)
+        XCTAssertEqual(try store.query("yinyue").items.first?.name, "音乐")
     }
 }
