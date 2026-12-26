@@ -27,4 +27,37 @@ final class SearchAnswerTests: XCTestCase {
         }
         XCTAssertNil(value("-300 c to f"))
     }
+    /// 27 December 2026, 06:05 in Tokyo.
+    private func dated(_ text: String, _ locale: String = "zh_CN") -> SearchAnswer? {
+        SearchAnswer.answer(text, now: Date(timeIntervalSince1970: 1_798_319_100), zone: TimeZone(identifier: "Asia/Tokyo")!, locale: Locale(identifier: locale))
+    }
+    func testDaysAwayAndBetween() {
+        for (text, expected) in [("today + 45 days", "2027-02-10"), ("今天+45天", "2027-02-10"), ("45天后", "2027-02-10"), ("in 2 weeks", "2027-01-10"), ("3 weeks ago", "2026-12-06"),
+                                 ("3个月前", "2026-09-27"), ("2027-01-31 + 1 month", "2027-02-28"), ("2026/12/1 - 1 day", "2026-11-30"), ("12月1日+1年", "2027-12-01"),
+                                 ("days until 2027-02-17", "52"), ("距离2027年2月17日还有几天", "52"), ("到2月17日还有多少天？", "52"), ("距离12月27日还有几天", "0"), ("days since 2026-12-01", "26"),
+                                 ("2026-12-01 to 2027-02-17", "78"), ("2026-12-01到2027-02-17", "78"), ("2027-02-17 - today", "52"), ("2026-12-25到现在多少天", "2")] {
+            XCTAssertEqual(dated(text)?.copy, expected, text)
+        }
+        XCTAssertEqual(dated("days until 2027-02-17")?.display, "52天"); XCTAssertEqual(dated("days until 2027-02-17", "en_US")?.display, "52 days")
+        XCTAssertEqual(dated("days until 2027-02-17")?.question, "2026-12-27 → 2027-02-17")
+        XCTAssertEqual(dated("in 45 days", "en_US")?.display, "Wed, Feb 10, 2027")
+    }
+    func testClocksElsewhere() {
+        for (text, expected) in [("time in london", "21:05"), ("London time", "21:05"), ("伦敦时间", "21:05"), ("纽约现在几点", "16:05"), ("time in utc", "21:05"), ("3pm london", "00:00"),
+                                 ("3:30 pm in london to new york", "10:30"), ("伦敦下午3点", "00:00"), ("伦敦下午3点半", "00:30"), ("伦敦15:00", "00:00"), ("纽约时间上午9点是北京几点", "22:00"),
+                                 ("15:00 utc", "00:00"), ("12am pst to utc", "08:00"), ("12pm pst to utc", "20:00")] {
+            XCTAssertEqual(dated(text)?.copy, expected, text)
+        }
+        // London is still on the 26th, so its 3 pm is midnight here at the start of the 27th.
+        // The exact wording is the system's and differs between macOS versions.
+        let answer = dated("3pm london", "en_US"), shown = answer?.display ?? "", asked = answer?.question ?? ""
+        for part in ["Sun", "Dec 27", "12:00 AM"] { XCTAssertTrue(shown.contains(part), shown) }
+        for part in ["Dec 26", "3:00 PM", " → "] { XCTAssertTrue(asked.contains(part), asked) }
+    }
+    func testNamesThatOnlyMentionADateOrAPlaceStaySearches() {
+        for text in ["today", "今天", "tokyo", "东京", "screen time", "时间", "real time", "london 3", "3 london", "2026-02-30 + 1 day", "2026-13-01 to 2026-12-01", "2027年", "12月27日",
+                     "3月前", "25:00 london", "13pm london", "report to 2026-12-01", "today - notes", "3 days", "几天", "time in", "time in nowhere", "a to b", "3pm"] {
+            XCTAssertNil(dated(text), text)
+        }
+    }
 }

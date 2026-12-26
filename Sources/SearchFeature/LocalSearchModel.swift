@@ -182,7 +182,7 @@ import UniformTypeIdentifiers
     func submit(continuingAfter anchor: String? = nil) {
         guard featureOn, !suspended else { return }
         featureChoices = scope == .all ? discovery.matches(query) : []
-        answer = scope == .all ? SearchAnswer.answer(query) : nil
+        answer = scope == .all ? SearchAnswer.answer(query, locale: L10n.locale) : nil
         updateCommands()
         // Ready before the file results are, so Return acts at once.
         if userSelection == nil, let ready { selection = ready }

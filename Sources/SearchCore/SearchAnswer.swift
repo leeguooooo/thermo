@@ -1,7 +1,7 @@
 import Foundation
 
 /// The answer to something typed as a sum ("15% of 240", "(3+4)*2") or a conversion ("72 f to c",
-/// "5 斤换kg", "0xff"). Everything is computed here; nothing leaves the Mac. Anything that does not
+/// "5 斤换kg", "0xff"), or a date or a clock elsewhere (`SearchDates`). Everything is computed here; nothing leaves the Mac. Anything that does not
 /// read entirely as one of those gives nil, so names, dates and versions stay ordinary searches.
 public struct SearchAnswer: Sendable, Equatable {
     /// What was understood, for example "72 °F".
@@ -11,9 +11,11 @@ public struct SearchAnswer: Sendable, Equatable {
     /// The bare number, for pasting into a sheet or code.
     public let copy: String
 
-    public static func answer(_ raw: String) -> SearchAnswer? {
+    public static func answer(_ raw: String, now: Date = Date(), zone: TimeZone = .current, locale: Locale = .current) -> SearchAnswer? {
         let text = normalized(raw)
-        guard !text.isEmpty, text.utf8.count <= 200, text.contains(where: \.isNumber) || text.contains("pi") else { return nil }
+        guard !text.isEmpty, text.utf8.count <= 200 else { return nil }
+        if let dated = SearchDates.answer(text, .init(now: now, zone: zone, locale: locale)) { return dated }
+        guard text.contains(where: \.isNumber) || text.contains("pi") else { return nil }
         return conversion(text) ?? radix(text) ?? sum(text)
     }
 
