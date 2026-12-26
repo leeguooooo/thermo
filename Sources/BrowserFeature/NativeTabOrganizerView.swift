@@ -7,6 +7,8 @@ import ThermoL10n
 struct NativeTabOrganizerView: View {
     let app: String
     let pages: [TabWorkspace.Page]
+    /// No list has been read yet, so an empty one says nothing about the browser.
+    var unread = false
     var nativeGroups: [TabWorkspace.NativeGroup] = []
     var renameProfiles: [String] = []
     @Binding var working: Bool
@@ -33,7 +35,7 @@ struct NativeTabOrganizerView: View {
                 HStack(alignment: .center, spacing: Theme.Space.l) {
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
                         if pages.isEmpty && !working {
-                            Label(tr("No tabs in this scope. Choose another window or refresh."), systemImage: "rectangle.stack")
+                            Label(unread ? tr("Tabs appear here once they can be read.") : tr("No tabs in this scope. Choose another window or refresh."), systemImage: "rectangle.stack")
                                 .font(Theme.body).foregroundStyle(Theme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         } else if pages.isEmpty {

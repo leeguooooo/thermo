@@ -51,6 +51,27 @@ final class TabWorkspaceUXTests: XCTestCase {
         XCTAssertEqual(TabWorkspaceView.filter(model.pages, search: "  Page 1\n").map(\.id), [remaining.id])
     }
 
+    @MainActor func testOnlyAPermissionFailureOffersAutomationSettings() async {
+        final class Answer: @unchecked Sendable { var error: TabWorkspace.WorkspaceError? = TabWorkspace.unreadable }
+        let answer = Answer()
+        let model = TabWorkspaceModel(app: "Fixture", actions: .init(inventory: { app in
+            if let error = answer.error { throw error }
+            return .init(app: app, generated: Date(), pages: [])
+        }, archives: { [] }))
+        model.refresh(); await model.work.finish()
+        XCTAssertTrue(model.needsAutomation)
+        XCTAssertNil(model.inventory)
+        answer.error = .init("The browser is not running. Open it, then refresh tabs.")
+        model.refresh(); await model.work.finish()
+        XCTAssertFalse(model.needsAutomation)
+        XCTAssertNotNil(model.error)
+        answer.error = nil
+        model.refresh(); await model.work.finish()
+        XCTAssertFalse(model.needsAutomation)
+        XCTAssertNil(model.error)
+        XCTAssertNotNil(model.inventory)
+    }
+
     /// With nothing ticked, the review button offers only what the search shows (it once offered every closable tab).
     @MainActor func testUntickedArchiveFollowsSearch() {
         let pages = [page(1), page(2), page(3, protected: "Current tab"), page(12)]

@@ -423,9 +423,11 @@ extension SectionHeader where Trailing == EmptyView {
 
 /// A neutral status line: results may mix successes and failures, so none of them is drawn as success.
 package struct NoticeBanner: View {
-    package init(text:String,busy:Bool = false,dismiss:(()->Void)? = nil) {self.text=text;self.busy=busy;self.dismiss=dismiss}
+    package init(text:String,busy:Bool = false,action:(title:String,run:()->Void)? = nil,dismiss:(()->Void)? = nil) {self.text=text;self.busy=busy;self.action=action;self.dismiss=dismiss}
     let text: String
     var busy = false
+    /// The one step that resolves what the text describes.
+    var action: (title: String, run: () -> Void)?
     var dismiss: (() -> Void)?
     package var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -435,6 +437,7 @@ package struct NoticeBanner: View {
             Text(text).font(.system(size: 12)).foregroundStyle(Theme.textPrimary.opacity(0.9)).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if let action { Button(action.title, action: action.run).buttonStyle(PillButtonStyle(.inline)).controlSize(.small) }
             if let dismiss {
                 Button(action: dismiss) { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).glyphTarget() }
                     .buttonStyle(.plain).foregroundStyle(Theme.textTertiary)

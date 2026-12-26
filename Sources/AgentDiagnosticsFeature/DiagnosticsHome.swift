@@ -290,7 +290,8 @@ struct AreaPage: View {
                     SectionHeader(title: tr("Analysis")).padding(.top, Theme.Space.s)
                     if area == .skills || area == .mcp { tools }
                     if area == .skills, let report = scanner.report { SkillContextCard(items: report.items.filter { $0.area == .skills }) }
-                    if area == .mcp {
+                    // With no server configured there is nothing to measure or to connect to.
+                    if area == .mcp, scanner.report?.items.contains(where: { $0.area == .mcp }) == true || !scanner.mcpDefinitions.entries.isEmpty {
                         MCPDefinitionSummaryPanel(store: scanner.mcpDefinitions, items: scanner.report?.items ?? [], encoding: scanner.tokenEncoding, busy: scanner.mcpBatchRunning)
                     }
                     if area == .mcp || area == .skills { ToolUsagePanel(model: scanner.toolUsage, kind: area == .mcp ? "mcp" : "skill", encoding: scanner.tokenEncoding) }

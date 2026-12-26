@@ -4856,6 +4856,8 @@ let zhHans: [String: String] = [
     "Cannot flush saved tab record.": "无法写入暂存标签记录。",
     "Cannot lock tab workspace.": "无法锁定标签工作区。",
     "Cannot open saved tab record.": "无法打开暂存标签记录。",
+    "The browser is not running. Open it, then refresh tabs.": "浏览器没有打开。打开后再刷新标签页。",
+    "Tabs appear here once they can be read.": "读到标签页后会显示在这里。",
     "Cannot read browser tabs. Check Thermo's Automation permission.": "读不到浏览器标签。请检查 Thermo 的「自动化」权限。",
     "Cannot recheck tab protection status.": "无法重新检查标签的保护状态。",
     "Cannot verify saved tab record. Nothing closed.": "无法确认暂存记录已写好，没有关闭任何标签。",

@@ -73,11 +73,13 @@ public enum TabWorkspace {
         public var assignments: [String: String] = [:]
         public init() {}
     }
-    public struct WorkspaceError: Error, LocalizedError, CustomStringConvertible {
+    public struct WorkspaceError: Error, LocalizedError, CustomStringConvertible, Equatable {
         public var description: String
         public var errorDescription: String? { description }
         public init(_ message: String) { description = message }
     }
+    /// The browser runs but does not answer: nearly always the Automation permission.
+    public static let unreadable = WorkspaceError("Cannot read browser tabs. Check Thermo's Automation permission.")
     public static func directory(home: String = NSHomeDirectory()) -> URL {
         URL(fileURLWithPath: home + "/Library/Application Support/Thermo/TabWorkspace", isDirectory: true)
     }
@@ -99,9 +101,10 @@ public enum TabWorkspace {
     /// No renderer attachments. AppleScript supplies native identities, the relay supplies
     /// protection flags where available. Unknown protection metadata stays out of quick archive.
     public static func inventory(app: String = "Google Chrome", home: String = NSHomeDirectory()) async throws -> Inventory {
-        guard ChromeInspector.isBrowser(app), let tabs = ChromeInspector.tabs(app: app) else {
-            throw WorkspaceError("Cannot read browser tabs. Check Thermo's Automation permission.")
+        guard ChromeInspector.isBrowser(app), ChromeInspector.browserIdentity(app: app) != nil else {
+            throw WorkspaceError("The browser is not running. Open it, then refresh tabs.")
         }
+        guard let tabs = ChromeInspector.tabs(app: app) else { throw unreadable }
         let assignments = try groups(home: home).assignments
         var records: [String: [String: Any]] = [:]
         var recordProfiles: [String: String] = [:]

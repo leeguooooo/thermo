@@ -319,7 +319,10 @@ struct PluginsPage: View {
                 if let description = record.plugin.description {
                     Text(verbatim: description).font(Theme.caption).foregroundStyle(Theme.textSecondary).lineLimit(3)
                 }
-                Text(status(record)).font(Theme.caption).foregroundStyle(statusColor(record))
+                // The Install button already says that it is not installed.
+                if record.state != .notInstalled || record.install != nil {
+                    Text(status(record)).font(Theme.caption).foregroundStyle(statusColor(record))
+                }
             }
             Spacer(minLength: 8)
             actions(record)

@@ -31,6 +31,8 @@ final class TabWorkspaceModel: ObservableObject {
     @Published var selected: Set<String> = []
     @Published var busy = false
     @Published var error: String?
+    /// The last failure was the Automation permission, which only System Settings can change.
+    @Published private(set) var needsAutomation = false
     @Published var notice: String?
     @Published var allWindows = false
     @Published var window: Int?
@@ -92,7 +94,7 @@ final class TabWorkspaceModel: ObservableObject {
                 guard self.work.acceptsWork else{self.finishRefresh();return}
                 let records = try await Task.detached { try actions.archives() }.value
                 guard self.work.acceptsWork,self.generation==token else{self.finishRefresh();return}
-                didLoad=true
+                didLoad=true; needsAutomation = false
                 inventory = inv
                 if let window, !inv.pages.contains(where: { $0.tab.window == window }) {
                     self.window = nil
@@ -102,6 +104,7 @@ final class TabWorkspaceModel: ObservableObject {
                 selected.formIntersection(Set(inv.pages.map(\.id)))
             } catch {
                 guard self.work.acceptsWork,self.generation==token else{self.finishRefresh();return}
+                needsAutomation = (error as? TabWorkspace.WorkspaceError) == TabWorkspace.unreadable
                 // A failed reload keeps the old list on screen; say so, since it may be out of date.
                 self.error = tr(error.localizedDescription) + (inventory != nil ? "\n" + tr("This is the previous list. Refresh before taking action.") : "")
                 didLoad=true
@@ -245,7 +248,9 @@ struct TabWorkspaceView: View {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 if task != .saved { scopePicker } else { savedToolbar }
                 if let error = model.error {
-                    NoticeBanner(text: error, dismiss: { model.error = nil })
+                    NoticeBanner(text: error, action: model.needsAutomation ? (tr("Open System Settings"), {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
+                    }) : nil, dismiss: { model.error = nil })
                 }
                 if let notice = model.notice { NoticeBanner(text: notice, dismiss: { model.notice = nil }) }
                 if task != .saved, let hint = model.inventory?.hint {
@@ -265,7 +270,7 @@ struct TabWorkspaceView: View {
             case .saved: savedGroups
             case .organize:
                 ScrollView {
-                    NativeTabOrganizerView(app: model.app, pages: model.pages, nativeGroups: model.inventory?.nativeGroups ?? [],
+                    NativeTabOrganizerView(app: model.app, pages: model.pages, unread: model.inventory == nil, nativeGroups: model.inventory?.nativeGroups ?? [],
                                            renameProfiles: model.inventory?.renameProfiles ?? [],
                                            working: $model.busy,
                                            previewOnly: model.isPreview, scope:model.work, refresh: { model.refresh() })
@@ -362,10 +367,13 @@ struct TabWorkspaceView: View {
             }
         }
     }
-    var scopeCount: some View {
-        Text(tr("%1$@ tabs · %2$@ protected", String(model.pages.count), String(model.pages.filter { !$0.canArchive }.count)))
-            .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary)
-            .contentTransition(.numericText())
+    @ViewBuilder var scopeCount: some View {
+        // Nothing read is not the same as no tabs.
+        if model.inventory != nil {
+            Text(tr("%1$@ tabs · %2$@ protected", String(model.pages.count), String(model.pages.filter { !$0.canArchive }.count)))
+                .font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary)
+                .contentTransition(.numericText())
+        }
     }
     static func archivePlan(_ selection: [TabWorkspace.Page], name: String) -> Plan? {
         let pages = selection.filter(\.canArchive)
@@ -395,7 +403,7 @@ struct TabWorkspaceView: View {
                         ThermoTabs(selection: $onlySelected, options: [(false, tr("All pages")), (true, tr("Selected"))],
                                    size: .small, label: tr("Pages"))
                     }
-                    if model.candidates.isEmpty && !model.busy {
+                    if model.candidates.isEmpty && !model.busy && model.inventory != nil {
                         Text(tr("No tabs can be safely closed in this scope. Protected tabs are kept."))
                             .font(Theme.caption).foregroundStyle(Theme.textTertiary)
                     }
@@ -405,7 +413,7 @@ struct TabWorkspaceView: View {
                     }
                     if visiblePages.isEmpty && !(model.busy && model.inventory == nil) {
                         InspectorPanel {
-                            EmptyState(symbol: "rectangle.stack", title: search.isEmpty ? tr("No tabs in this scope. Choose another window or refresh.") : tr("No matching pages."))
+                            EmptyState(symbol: "rectangle.stack", title: model.inventory == nil ? tr("Tabs appear here once they can be read.") : search.isEmpty ? tr("No tabs in this scope. Choose another window or refresh.") : tr("No matching pages."))
                         }
                     }
                     DisclosureGroup(isExpanded: $categorizing) {
