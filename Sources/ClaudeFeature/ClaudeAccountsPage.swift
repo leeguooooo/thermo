@@ -112,6 +112,8 @@ struct ClaudeAccountsPage: View {
                 .font(Theme.caption).foregroundStyle(Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
         }
         .onAppear { model.refresh() }
+        // Signing in happens in Terminal; coming back must not still say "Not signed in".
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.refresh() }
         .sheet(isPresented: $creating) { NewClaudeAccountSheet(model: model, done: { creating = false }) }
     }
 }

@@ -1,4 +1,6 @@
 import AgentDoctor
+import AppKit
+import SwiftUI
 @testable import CleanKit
 import ModuleKit
 import NativeFeatureAPI
@@ -67,6 +69,36 @@ import XCTest
         XCTAssertEqual(calls.count, 2)
         XCTAssertEqual(model.profiles.first?.signedIn, true)
         XCTAssertFalse(model.refreshing)
+    }
+    func testReturningFromTerminalRereadsSignIns() async throws {
+        _ = NSApplication.shared
+        let calls = Calls(), read = expectation(description: "first read"), reread = expectation(description: "read again")
+        let service = ClaudeProfiles(home: try root(), keychainHasItem: { _ in
+            calls.hit()
+            if calls.count == 1 { read.fulfill() } else if calls.count == 2 { reread.fulfill() }
+            return calls.count > 1
+        }, alive: { _ in false })
+        let model = ClaudeAccountsModel(profiles: service)
+        let window = NSWindow(contentRect: .init(x: -6000, y: -6000, width: 700, height: 500), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.contentViewController = nil; window.orderOut(nil) }
+        window.contentViewController = NSHostingController(rootView: ClaudeAccountsPage(model: model))
+        window.orderBack(nil)
+        await fulfillment(of: [read], timeout: 5)
+        await model.work.finish()
+        XCTAssertEqual(model.profiles.first?.signedIn, false)
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        await fulfillment(of: [reread], timeout: 5)
+        await model.work.finish()
+        XCTAssertEqual(model.profiles.first?.signedIn, true)
+    }
+    func testBrowserScanThatFindsNothingSaysSo() async throws {
+        L10n.override = .english
+        defer { L10n.override = nil }
+        let model = PrivacyToolsModel(service: .init(home: try root()), inspect: { [] })
+        model.inspect(); await model.work.finish()
+        XCTAssertEqual(model.result, "No supported browser profiles were found.")
+        XCTAssertFalse(model.busy)
     }
     func testStopDrainsAccountScanAndDropsLateProfiles() async throws {
         let root=try root(),entered=expectation(description:"account read"),release=DispatchSemaphore(value:0)
