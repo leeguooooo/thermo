@@ -382,8 +382,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         guard let button = statusItem.button else { return }
         if !ModuleCenter.shared.isOn(BuiltinModuleManifests.performance.id) {
             let marker = ShellTools.access.keepAwakeMarker
-            button.title = marker.isEmpty ? "" : " " + marker
-            lastTitle = nil
+            let cacheKey = "off:\(L10n.current.rawValue):\(marker)"
+            if cacheKey != lastTitle { lastTitle = cacheKey; Self.showWithoutReadings(button, marker: marker) }
             return
         }
         let d = UserDefaults.standard
@@ -404,18 +404,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
                 button.imageScaling = .scaleNone
                 button.image = MenuStackImage.make(text: display.text, showIcon: display.showIcon, height: imageHeight)
             } else {
-                button.imageScaling = .scaleProportionallyDown
-                button.image = display.showIcon ? NSImage(systemSymbolName: "thermometer.medium", accessibilityDescription: "Thermo") : nil
-                button.image?.isTemplate = true
-                button.attributedTitle = NSAttributedString(string: title, attributes: [
-                    .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
-                ])
+                Self.showLine(button, icon: display.showIcon, title: title)
             }
         }
         button.cell?.wraps = false
         button.cell?.usesSingleLineMode = true
         button.setAccessibilityLabel(display.tooltip)
         if button.toolTip != display.tooltip { button.toolTip = display.tooltip }
+    }
+
+    static func showLine(_ button: NSButton, icon: Bool, title: String) {
+        button.imageScaling = .scaleProportionallyDown
+        button.image = icon ? NSImage(systemSymbolName: "thermometer.medium", accessibilityDescription: "Thermo") : nil
+        button.image?.isTemplate = true
+        button.attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
+        ])
+    }
+
+    /// With Performance off there are no readings: whatever the layout showed (numbers without an icon,
+    /// or a drawn image of two rows) gives way to the plain thermometer, so the item stays clickable.
+    static func showWithoutReadings(_ button: NSButton, marker: String) {
+        showLine(button, icon: true, title: marker.isEmpty ? "" : " " + marker)
+        let tip = marker.isEmpty ? "Thermo" : "Thermo · " + tr("%1$@: %2$@", tr("Keep awake"), marker)
+        button.setAccessibilityLabel(tip)
+        button.toolTip = tip
     }
 }
 
