@@ -1,8 +1,8 @@
 import AppKit
 
 /// A coloured surround for a screenshot that goes into a document or a post.
-public struct CaptureBackdrop:Equatable,Sendable {
-    public enum Fill:CaseIterable,Sendable { case white,gray,dark,sea,dusk,leaf,sand
+public struct CaptureBackdrop:Codable,Equatable,Sendable {
+    public enum Fill:String,Codable,CaseIterable,Sendable { case white,gray,dark,sea,dusk,leaf,sand
         /// Top left to bottom right; the same colour twice is a plain fill.
         public var colors:(NSColor,NSColor) {
             func rgb(_ value:Int) -> NSColor { NSColor(deviceRed:CGFloat(value >> 16 & 255)/255,green:CGFloat(value >> 8 & 255)/255,blue:CGFloat(value & 255)/255,alpha:1) }
@@ -17,7 +17,7 @@ public struct CaptureBackdrop:Equatable,Sendable {
             }
         }
     }
-    public enum Margin:CaseIterable,Sendable { case small,medium,large
+    public enum Margin:String,Codable,CaseIterable,Sendable { case small,medium,large
         var share:Double { switch self { case .small:return 0.05;case .medium:return 0.09;case .large:return 0.15 } }
     }
     public var fill:Fill

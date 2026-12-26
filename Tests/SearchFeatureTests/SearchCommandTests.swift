@@ -66,6 +66,18 @@ import XCTest
         XCTAssertTrue(model.commands.isEmpty)
         model.stop(); await model.finishStopping()
     }
+    func testAWindowThatIsListedAfterTheResultsCanBeOpenedWithReturn() async throws {
+        let runs = Runs(), model = try await search("forum", items: [], runs: runs), forum = window(1, "Safari", "Swift forum")
+        XCTAssertNil(model.selection)
+        model.listWindows = { _ in [forum] }; model.listBookmarks = { [] }; model.listShortcuts = { [] }
+        model.refreshWindows()
+        for _ in 0..<200 where model.commands.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(model.selection, model.commands.first?.id)
+        model.openSelected()
+        for _ in 0..<100 where runs.all.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(runs.all, [.window(forum)])
+        model.stop(); await model.finishStopping()
+    }
     func testShortcutListIsReadWithAndWithoutIdentifiers() {
         let id = "6F0B8E3C-5D1C-4F5E-9B0A-0C6B0E3B7A11"
         XCTAssertEqual(AppleShortcut.parse("整理下载 (\(id))\nResize (half) (\(id))\n\nOld (mac)\n"),

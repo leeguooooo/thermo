@@ -18,6 +18,8 @@ final class ChipPowerTests: XCTestCase {
             channel("DIE_0_CPU Energy", "mJ", 1_000), channel("DIE_1_CPU Energy", "mJ", 3_000), channel("ANE", "ticks", 5), channel("GPU", "mJ", 0),
         ], seconds: 1))
         XCTAssertEqual(power, ChipPower(cpu: 4, gpu: 0))
+        let dies = try XCTUnwrap(ChipPower(channels: [channel("ANE0_0", "mJ", 1_000), channel("ANE0_1", "mJ", 2_000), channel("DIE_1_DRAM0", "mJ", 500), channel("DRAM0_1", "mJ", 500), channel("DRAM_SRAM", "mJ", 9_000)], seconds: 1))
+        XCTAssertEqual(dies, ChipPower(neuralEngine: 3, memory: 1))
         XCTAssertNil(ChipPower(channels: [channel("CPU Energy", "mJ", 1)], seconds: 0))
         XCTAssertNil(ChipPower(channels: [], seconds: 1))
     }

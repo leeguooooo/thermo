@@ -36,7 +36,7 @@ enum SearchDates {
         let start: Date, sign: Int, amount: String, name: String
         if let part = match(text, #"^(.+?) ?([+-]) ?([0-9]{1,5}) ?\#(unit)$"#), let from = day(part[1], context) {
             (start, sign, amount, name) = (from, part[2] == "-" ? -1 : 1, part[3], part[4])
-        } else if let part = match(text, #"^(?:in )([0-9]{1,5}) ?\#(unit)$"#) ?? match(text, #"^([0-9]{1,5}) ?\#(unit) ?(?:from now|from today|later|后|以后|之后)$"#) {
+        } else if let part = match(text, #"^(?:in )([0-9]{1,5}) ?\#(unit)$"#) ?? match(text, #"^([0-9]{1,5}) ?\#(unit) ?(?:from now|from today|后|以后|之后)$"#) {
             (start, sign, amount, name) = (context.now, 1, part[1], part[2])
         } else if let part = match(text, #"^([0-9]{1,5}) ?\#(unit) ?(?:ago|前|以前|之前)$"#) {
             (start, sign, amount, name) = (context.now, -1, part[1], part[2])
@@ -65,7 +65,10 @@ enum SearchDates {
             (first, last) = (from, to)
         } else { return nil }
         let from = calendar.startOfDay(for: first), to = calendar.startOfDay(for: last)
-        guard let days = calendar.dateComponents([.day], from: from, to: to).day else { return nil }
+        // Counted without a time zone: where clocks change at midnight, a day can begin at 01:00.
+        var counting = Calendar(identifier: .gregorian); counting.timeZone = .gmt
+        func bare(_ date: Date) -> Date? { counting.date(from: calendar.dateComponents([.year, .month, .day], from: date)) }
+        guard let start = bare(from), let end = bare(to), let days = counting.dateComponents([.day], from: start, to: end).day else { return nil }
         let names = DateComponentsFormatter()
         names.allowedUnits = [.day]; names.unitsStyle = .full; names.calendar = calendar
         return .init(question: plain(from, context) + " → " + plain(to, context), display: names.string(from: DateComponents(day: days)) ?? String(days), copy: String(days))
@@ -134,13 +137,19 @@ enum SearchDates {
         // "london 3" says no time of day.
         guard var hours = Int(hit[2]), !hit[1].isEmpty || !hit[3].isEmpty || !hit[6].isEmpty || text.contains("点"),
               let source = place(from), let target = hit[8].isEmpty ? context.zone : place(hit[8]) else { return nil }
+        let spoken = hours
         let minutes = hit[5].isEmpty ? Int(hit[3]) ?? Int(hit[4]) ?? 0 : 30
         if hit[6].isEmpty == false || ["下午", "晚上", "中午"].contains(hit[1]) {
             if !hit[6].isEmpty { guard (1...12).contains(hours) else { return nil } }
             if hit[6] == "am" { hours %= 12 }
             else if hit[6] == "pm" || hit[1] == "下午" || hit[1] == "晚上" || (hit[1] == "中午" && hours < 11) { if hours < 12 { hours += 12 } }
         }
-        guard (0...23).contains(hours), (0...59).contains(minutes) else { return nil }
+        if hit[6].isEmpty, hit[1] == "凌晨", hours == 12 { hours = 0 }
+        // Midnight at the end of the evening is the next day; "晚上1点" could be meant either way.
+        let night = hit[6].isEmpty && hit[1] == "晚上"
+        if night, (1...4).contains(spoken) { return nil }
+        if night, spoken == 12 || spoken == 0 { hours = 24 }
+        guard (0...(night ? 24 : 23)).contains(hours), (0...59).contains(minutes) else { return nil }
         // The day meant is today where that clock hangs.
         var there = context.calendar; there.timeZone = source
         var parts = there.dateComponents([.year, .month, .day], from: context.now)

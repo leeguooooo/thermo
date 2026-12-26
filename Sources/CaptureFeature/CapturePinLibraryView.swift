@@ -14,7 +14,6 @@ struct CapturePinLibraryView: View {
     private enum Editing: Equatable { case new, group(UUID) }
     @State private var deletion: Deletion?
     @State private var editing: Editing?
-    @State private var exporting = false
     @State private var reload = false
     private var groupID: UUID { selected ?? session.library.currentGroupID }
     private var group: CapturePinGroup? { session.library.groups.first { $0.id == groupID } }
@@ -235,10 +234,7 @@ struct CapturePinLibraryView: View {
                 Button(tr("Close all pins")) { session.closeAll() }
             } label: { Text(tr("More actions")) }.fixedSize()
             Spacer(minLength: Theme.Space.s)
-            Button(tr("Export images…")) { exporting = true }
-                .popover(isPresented: Binding(get: { exporting || session.batchExport.running }, set: { exporting = $0 }), arrowEdge: .top) {
-                    CapturePinBatchExportView(session: session).padding(Theme.Space.l).frame(width: 340)
-                }
+            CapturePinExportButton(session: session, export: session.batchExport)
         }.padding(Theme.Space.m)
     }
 
@@ -247,6 +243,23 @@ struct CapturePinLibraryView: View {
     }
     private func selectGroup(_ id: UUID?) {
         selected = id; session.batchExport.selectedGroupID = id ?? session.library.currentGroupID
+    }
+}
+
+/// Watches the export itself: a refused quit has to bring its reason and Cancel back on screen.
+private struct CapturePinExportButton: View {
+    let session: CapturePinSession
+    @ObservedObject var export: CaptureBatchImageExportModel
+    @State private var exporting = false
+    var body: some View {
+        Button(tr("Export images…")) { exporting = true }
+            .popover(isPresented: $exporting, arrowEdge: .top) {
+                CapturePinBatchExportView(session: session).padding(Theme.Space.l).frame(width: 340)
+            }
+            .onAppear { if export.running { exporting = true } }
+            .onChange(of: export.issue) { if $0 != nil { exporting = true } }
+            .onChange(of: export.refusedQuits) { _ in exporting = true }
+            .onChange(of: export.running) { if !$0, export.result != nil { exporting = true } }
     }
 }
 

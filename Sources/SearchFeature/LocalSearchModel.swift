@@ -250,18 +250,25 @@ import UniformTypeIdentifiers
         Task { [weak self] in
             let found = await Task.detached(priority: .userInitiated) { listShortcuts() }.value
             guard let self, self.enabled, self.windowRequest == request else { return }
-            self.shortcuts = found; self.updateCommands()
+            self.shortcuts = found; self.listArrived()
         }
         Task { [weak self] in
             let found = await Task.detached(priority: .userInitiated) { listBookmarks() }.value
             guard let self, self.enabled, self.windowRequest == request else { return }
-            self.bookmarks = found; self.updateCommands()
+            self.bookmarks = found; self.listArrived()
         }
         Task { [weak self] in
             let found = await Task.detached(priority: .userInitiated) { list(apps) }.value
             guard let self, self.enabled, self.windowRequest == request else { return }
-            self.openWindows = found; self.updateCommands()
+            self.openWindows = found; self.listArrived()
         }
+    }
+    /// The rows of a list that came after the results still need something for Return to act on.
+    private func listArrived() {
+        updateCommands()
+        guard !searching, userSelection == nil else { return }
+        let choices = choiceIDs
+        if selection.map({ !choices.contains($0) }) ?? true { selection = ready ?? choices.first }
     }
     func forgetWindows() { windowRequest = nil; openWindows = []; shortcuts = []; bookmarks = []; featurePages = [] }
     func run(_ command: SearchCommand) {

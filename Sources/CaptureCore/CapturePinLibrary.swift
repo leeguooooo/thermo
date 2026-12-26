@@ -16,6 +16,8 @@ public struct CaptureSavedPin:Codable,Identifiable,Sendable {
     public var title=""
     public var contentKind:String?
     public var imageAdjustments:CaptureImageAdjustments?
+    /// The surround; the stored picture is the one without it.
+    public var backdrop:CaptureBackdrop?
     /// Absent for pins saved at 1x and by versions that did not record it.
     public var imageScale:Double?
     public var closedAt:Date?
@@ -127,7 +129,7 @@ public final class CapturePinLibraryStore {
             if case .text(let text)=content,text.rtf != nil { _=try text.attributed() }
             if case .latex(let formula)=content { _=try formula.render() }
         }
-        return CapturePinSnapshot(document:CaptureDocument(image:image,annotations:annotations.compactMap(\.annotation),imageAdjustments:pin.imageAdjustments ?? .init(),captureScale:CGFloat(pin.imageScale ?? 1)),content:content)
+        return CapturePinSnapshot(document:try CaptureDocument(plain:image,backdrop:pin.backdrop,annotations:annotations.compactMap(\.annotation),imageAdjustments:pin.imageAdjustments ?? .init(),captureScale:CGFloat(pin.imageScale ?? 1)),content:content)
     }
     /// Safe on any thread; the caller can encode a large image before saving.
     public static func encodedImage(_ image:CGImage) -> Data? {
@@ -154,6 +156,7 @@ public final class CapturePinLibraryStore {
             if let doc=documents[committed.pins[index].id] {
                 guard doc.imageAdjustments.valid else {throw CapturePinFailure.invalidLibrary}
                 committed.pins[index].imageAdjustments=doc.imageAdjustments.isDefault ? nil : doc.imageAdjustments
+                committed.pins[index].backdrop=doc.backdrop
                 committed.pins[index].imageScale=doc.captureScale == 1 ? nil : Double(doc.captureScale)
             }
         }
@@ -174,7 +177,7 @@ public final class CapturePinLibraryStore {
                     reused=(try? checkRegular(source,limit:128*1024*1024)) != nil && (try? FileManager.default.copyItem(at:source,to:imageURL)) != nil
                 }
                 if !reused {
-                    guard let png=encodedImages[id] ?? Self.encodedImage(doc.image),png.count <= 128*1024*1024 else { throw CapturePinFailure.invalidLibrary }
+                    guard let png=encodedImages[id] ?? Self.encodedImage(doc.plainImage),png.count <= 128*1024*1024 else { throw CapturePinFailure.invalidLibrary }
                     try png.write(to:imageURL,options:.atomic)
                 }
                 try metadata.write(to:folder.appendingPathComponent("annotations.json"),options:.atomic)

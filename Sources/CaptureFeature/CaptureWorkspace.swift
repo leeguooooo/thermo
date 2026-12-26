@@ -1095,7 +1095,7 @@ struct CaptureCanvas: NSViewRepresentable {
                   let first=selectionPreview.keys.min(),marks.indices.contains(first),
                   !marks[first...].contains(where:{Self.readsPixelsBelow($0.tool)}) else {return nil}
             if dragBase?.revision != model.revision || dragBase?.first != first {
-                let below=CaptureDocument(image:model.document.image,annotations:Array(marks[..<first]),imageAdjustments:model.document.imageAdjustments)
+                let below=model.document.replacingAnnotations(Array(marks[..<first]))
                 dragBase=(model.revision,first,try render(below,nil,[:]))
             }
             guard let base=dragBase?.image else {return nil}

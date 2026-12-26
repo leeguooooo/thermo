@@ -13,7 +13,7 @@ public struct ChipPower: Sendable, Equatable {
 
     struct Channel { let name: String, unit: String, value: Int64 }
 
-    /// Chips made of two dies prefix their channels ("DIE_1_CPU Energy") or number them ("ANE1").
+    /// Chips made of two dies prefix their channels ("DIE_1_CPU Energy") or number them ("ANE1", "DRAM0_1").
     init?(channels: [Channel], seconds: Double) {
         guard seconds > 0 else { return nil }
         func total(_ belongs: (String) -> Bool) -> Double? {
@@ -36,8 +36,9 @@ public struct ChipPower: Sendable, Equatable {
         if cpu == nil && gpu == nil && neuralEngine == nil && memory == nil { return nil }
     }
     private static func numbered(_ name: String, _ prefix: String) -> Bool {
-        let base = name.split(separator: "_").last.map(String.init) ?? name
-        return base.hasPrefix(prefix) && base.dropFirst(prefix.count).allSatisfy(\.isNumber)
+        let parts = name.split(separator: "_").filter { $0 != "DIE" && !$0.allSatisfy(\.isNumber) }
+        guard parts.count == 1, let part = parts.first else { return false }
+        return part.hasPrefix(prefix) && part.dropFirst(prefix.count).allSatisfy(\.isNumber)
     }
 }
 

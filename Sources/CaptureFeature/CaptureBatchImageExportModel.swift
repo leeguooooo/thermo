@@ -18,7 +18,9 @@ import ThermoL10n
     private var task:Task<Void,Never>?
     private var operationID:UUID?
     deinit {task?.cancel()}
-    func noteQuitBlocked() {issue=tr("Wait for the batch image export to finish, or cancel it before quitting.")}
+    /// Counts refused quits, each of which has to be seen.
+    @Published private(set) var refusedQuits=0
+    func noteQuitBlocked() {refusedQuits += 1;issue=tr("Wait for the batch image export to finish, or cancel it before quitting.")}
     func itemsForExport(from session:CapturePinSession) throws -> [CaptureBatchImageItem] {
         try session.batchImageItems(group:allGroups ? nil : selectedGroupID ?? session.library.currentGroupID)
     }

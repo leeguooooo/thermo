@@ -62,10 +62,10 @@ import ThermoL10n
     }
     private func persist(_ next:CapturePinLibrary,documents:[UUID:CaptureDocument]=[:],contents:[UUID:CapturePinContent]=[:])throws{
         try checkLoaded()
-        let unchanged=Set(documents.filter { savedImages[$0.key] === $0.value.image }.keys)
-        let encoded=encodedImages.filter { documents[$0.key]?.image === $0.value.image }.mapValues(\.data)
+        let unchanged=Set(documents.filter { savedImages[$0.key] === $0.value.plainImage }.keys)
+        let encoded=encodedImages.filter { documents[$0.key]?.plainImage === $0.value.image }.mapValues(\.data)
         let saved=try store.save(next,documents:documents,contents:contents,unchangedImages:unchanged,encodedImages:encoded)
-        for (id,document) in documents { savedImages[id]=document.image;encodedImages[id]=nil }
+        for (id,document) in documents { savedImages[id]=document.plainImage;encodedImages[id]=nil }
         library=saved;onCountChange?(count)
     }
     func flush() throws {
@@ -97,9 +97,9 @@ import ThermoL10n
     private func encodeChangedImages() async {
         for id in dirty {
             guard !Task.isCancelled else { return }
-            guard let image=windows[id]?.model.document.image,savedImages[id] !== image,encodedImages[id]?.image !== image else { continue }
+            guard let image=windows[id]?.model.document.plainImage,savedImages[id] !== image,encodedImages[id]?.image !== image else { continue }
             let data=await Task.detached(priority:.userInitiated) { CapturePinLibraryStore.encodedImage(image) }.value
-            if let data,windows[id]?.model.document.image === image,savedImages[id] !== image { encodedImages[id]=(image,data) }
+            if let data,windows[id]?.model.document.plainImage === image,savedImages[id] !== image { encodedImages[id]=(image,data) }
         }
     }
     private func changed(_ id:UUID,document:Bool) {
@@ -133,7 +133,7 @@ import ThermoL10n
             ensureVisible(window);model.changeWindow?()
         }
         configureEditor?(model)
-        windows[pin.id]=editor;savedImages[pin.id]=document.image
+        windows[pin.id]=editor;savedImages[pin.id]=document.plainImage
     }
     private func prepareWindows(for group:UUID,in value:CapturePinLibrary? = nil) throws {
         // Decode all missing documents first; a damaged member cannot cause a partial switch.
@@ -264,7 +264,7 @@ import ThermoL10n
                 let annotations=model.document.annotations.map {item -> CaptureAnnotation in
                     var frozen=item;frozen.color=item.color.usingColorSpace(.deviceRGB) ?? .red;return frozen
                 }
-                source = .document(CaptureDocument(image:model.document.image,annotations:annotations,imageAdjustments:model.document.imageAdjustments,captureScale:model.document.captureScale))
+                source = .document(model.document.replacingAnnotations(annotations))
             } else {
                 guard pin.contentKind==nil else{return nil};source = .saved(root:store.root,pin:pin)
             }

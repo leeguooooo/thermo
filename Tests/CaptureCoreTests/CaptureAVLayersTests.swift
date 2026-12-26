@@ -32,6 +32,12 @@ final class CaptureAVLayersTests:XCTestCase {
         XCTAssertGreaterThan(try fixtures.color(plain.image(at:0.8),x:130,y:105).redComponent,0.9)
         settings.mirrored=true;edits.camera=settings
         XCTAssertGreaterThan(try fixtures.color(CaptureNormalRenderer(source:source,edits:edits).image(at:0.8),x:130,y:105).greenComponent,0.9)
+        // A covered camera stays covered when the picture below it moves in on clicks.
+        var covered=edits;covered.annotations=[CaptureVectorAnnotation(.init(tool:.redact,points:[CGPoint(x:80,y:0),CGPoint(x:160,y:60)]),start:0,end:3)]
+        for zoom in [nil,2.0] {
+            covered.clickZoom=zoom;let face=try fixtures.color(CaptureNormalRenderer(source:source,edits:covered).image(at:0.8),x:130,y:105)
+            XCTAssertLessThan(max(face.redComponent,face.greenComponent,face.blueComponent),0.02,"zoom \(zoom ?? 1)")
+        }
         settings.corner = .topLeft;settings.mirrored=false;edits.camera=settings
         XCTAssertGreaterThan(try fixtures.color(CaptureNormalRenderer(source:source,edits:edits).image(at:0.8),x:10,y:15).redComponent,0.9)
         edits.crop=CGRect(x:0,y:0,width:0.5,height:1);settings.corner = .bottomRight;edits.camera=settings

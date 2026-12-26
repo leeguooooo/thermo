@@ -62,6 +62,19 @@ public struct CaptureDocument {
         guard next != imageAdjustments else{return}
         checkpoint();imageAdjustments=next
     }
+    /// The picture without its surround: what is stored, so that the surround can still be changed later.
+    public var plainImage:CGImage {surround?.plain ?? image}
+    /// A stored document: `image` is the plain picture, the marks already sit where the surround puts them.
+    public init(plain image:CGImage,backdrop:CaptureBackdrop?,annotations:[CaptureAnnotation],imageAdjustments:CaptureImageAdjustments,captureScale:CGFloat) throws {
+        self.init(image:image,annotations:annotations,imageAdjustments:imageAdjustments,captureScale:captureScale)
+        guard let backdrop else {return}
+        self.image=try backdrop.rendered(image,scale:self.captureScale)
+        surround=Surround(style:backdrop,plain:image,inset:backdrop.inset(for:CGSize(width:image.width,height:image.height)))
+    }
+    /// The same picture with other marks and no history.
+    public func replacingAnnotations(_ next:[CaptureAnnotation]) -> CaptureDocument {
+        var copy=self;copy.annotations=next;copy.history=[];copy.undone=[];copy.choosingBackdrop=false;return copy
+    }
     /// Marks stay on the spot they were drawn on and stay editable.
     public mutating func applyBackdrop(_ next:CaptureBackdrop?) throws {
         guard next != backdrop else{return}
@@ -102,12 +115,17 @@ public struct CaptureDocument {
         guard let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
                                   bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw CaptureFailure.invalidImage }
-        let adjusted=try imageAdjustments.rendered(image)
+        let adjusted=try adjustedImage()
         ctx.draw(adjusted, in: CGRect(origin: .zero, size: size))
         for (i,item) in annotations.enumerated() { try Self.draw(replacements[i] ?? (index == i ? draft ?? item : item),in:ctx,base:adjusted) }
         if index == nil,let draft { try Self.draw(draft,in:ctx,base:adjusted) }
         guard let output = ctx.makeImage() else { throw CaptureFailure.invalidImage }
         return output
+    }
+    /// The base image with its colours adjusted; a surround keeps the colours it was chosen in.
+    private func adjustedImage() throws -> CGImage {
+        guard let surround,!imageAdjustments.isDefault else {return try imageAdjustments.rendered(image)}
+        return try surround.style.rendered(imageAdjustments.rendered(surround.plain),scale:captureScale)
     }
     public static func draw(_ item: CaptureAnnotation, in ctx: CGContext,base:CGImage? = nil) throws {
         guard item.options.valid,item.width.isFinite,item.width >= 1,item.points.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { throw CaptureFailure.invalidImage }

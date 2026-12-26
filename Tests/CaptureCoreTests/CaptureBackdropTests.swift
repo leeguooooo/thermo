@@ -36,6 +36,21 @@ final class CaptureBackdropTests:XCTestCase {
         XCTAssertNil(doc.backdrop);try doc.applyBackdrop(.init(fill:.white));try doc.applyBackdrop(nil);XCTAssertEqual(doc.size,CGSize(width:100,height:100))
         doc.undo();doc.undo();XCTAssertEqual(doc.backdrop?.fill,.dark)
     }
+    func testColourAdjustmentsLeaveTheSurroundAlone() throws {
+        var doc=try document();try doc.applyBackdrop(.init(fill:.white,shadow:false));try doc.applyImageAdjustments(.init(inverted:true))
+        XCTAssertGreaterThan(try pixel(doc,4,118).redComponent,0.98);let inner=try pixel(doc,118,118);XCTAssertLessThan(inner.redComponent,0.02);XCTAssertGreaterThan(inner.greenComponent,0.98)
+        let copy=doc.replacingAnnotations([]);XCTAssertEqual(try copy.data(),try doc.data());XCTAssertFalse(copy.canUndo)
+    }
+    func testASavedPinKeepsItsSurroundChangeable() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent("thermo-backdrop-"+UUID().uuidString);defer{try? FileManager.default.removeItem(at:root)}
+        let store=CapturePinLibraryStore(root:root);var library=try store.load();let pin=CaptureSavedPin(groupID:library.currentGroupID);library.pins=[pin]
+        var doc=try document(scale:2);doc.append(.init(tool:.redact,points:[CGPoint(x:50,y:50),CGPoint(x:100,y:100)]))
+        let bare=try doc.data();try doc.applyBackdrop(.init(fill:.dusk,margin:.large));try doc.applyImageAdjustments(.init(grayscale:true))
+        try store.save(library,documents:[pin.id:doc])
+        let fresh=CapturePinLibraryStore(root:root),loaded=try fresh.load();var restored=try fresh.document(for:loaded.pins[0])
+        XCTAssertEqual(restored.backdrop,doc.backdrop);XCTAssertEqual(try restored.data(),try doc.data());XCTAssertFalse(restored.canUndo)
+        try restored.applyImageAdjustments(.init());try restored.applyBackdrop(nil);XCTAssertEqual(try restored.data(),bare)
+    }
     func testMarginsSuitStripsAndLongCaptures() throws {
         let margin=CaptureBackdrop(margin:.medium)
         XCTAssertEqual(margin.inset(for:CGSize(width:1000,height:40)),18);XCTAssertEqual(margin.inset(for:CGSize(width:1200,height:12000)),342);XCTAssertEqual(margin.inset(for:CGSize(width:10,height:10)),8)

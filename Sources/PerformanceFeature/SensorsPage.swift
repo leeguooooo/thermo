@@ -17,6 +17,7 @@ struct SensorsPage: View {
     @State private var drives: [DriveHealth] = []
     @State private var chip: ChipPower?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.windowSamplingActive) private var visible
 
     var body: some View {
         WindowPage(title: tr("Sensors"), subtitle: Sampler.machineName) {
@@ -61,8 +62,8 @@ struct SensorsPage: View {
         .onAppear { monitor.showUnnamedSensors(includeUnnamed) }
         .onChange(of: includeUnnamed) { monitor.showUnnamedSensors($0) }
         .onDisappear { monitor.showUnnamedSensors(false) }
-        .task { await PortsSection.watch { if ports != $0 { ports = $0 } } }
-        .task { await ChipPowerSection.watch { chip = $0 } }
+        .task(id: visible) { guard visible else { return }; await PortsSection.watch { if ports != $0 { ports = $0 } } }
+        .task(id: visible) { guard visible else { return }; await ChipPowerSection.watch { chip = $0 } }
         // Wear changes over weeks: once per visit is enough.
         .task { drives = await Task.detached(priority: .utility) { DriveHealth.read() }.value }
     }

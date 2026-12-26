@@ -67,9 +67,7 @@ public final class CaptureNormalRenderer {
         context.draw(image,in:canvas)
         if zoom == nil { try drawCamera(at:time,in:context) }
         let annotationBase=context.makeImage()
-        for annotation in edits.annotations where time >= annotation.start && time < annotation.end {
-            if let item=annotation.annotation { try CaptureDocument.draw(item,in:context,base:annotationBase) }
-        }
+        try drawAnnotations(at:time,in:context,base:annotationBase)
         if let record=pointer(at:time),let x=record.sample.x,let y=record.sample.y {
             let p=CGPoint(x:x*canvas.width,y:y*canvas.height),size=20*source.header.pixelScale*edits.cursorScale
             if edits.showClicks,record.sample.buttons != 0 || record.sample.scroll != 0 && time-record.time < 0.4 {
@@ -84,7 +82,12 @@ public final class CaptureNormalRenderer {
         }
         context.restoreGState()
         show(crop)
-        if zoom != nil { try drawCamera(at:time,in:context) }
+        if zoom != nil,let covered=try drawCamera(at:time,in:context) {
+            // What was drawn over the camera, such as a covered face, stays over it.
+            context.saveGState();context.clip(to:covered)
+            try drawAnnotations(at:time,in:context,base:context.makeImage())
+            context.restoreGState()
+        }
         drawKeys(at:time,in:context)
         let fontSize=max(12,20*source.header.pixelScale)
         if !edits.watermark.isEmpty { drawText(edits.watermark,at:CGPoint(x:crop.minX+12,y:crop.maxY-fontSize*1.8),size:fontSize,in:context) }
@@ -98,8 +101,14 @@ public final class CaptureNormalRenderer {
             drawText(text,at:CGPoint(x:crop.minX+12,y:crop.minY+fontSize*0.3),size:fontSize,in:context)
         }
     }
-    private func drawCamera(at time:Double,in context:CGContext) throws {
-        guard let camera,time >= camera.source.frames.first!.time else { return }
+    private func drawAnnotations(at time:Double,in context:CGContext,base:CGImage?) throws {
+        for annotation in edits.annotations where time >= annotation.start && time < annotation.end {
+            if let item=annotation.annotation { try CaptureDocument.draw(item,in:context,base:base) }
+        }
+    }
+    /// Where the camera picture was put; nil when there is none at this time.
+    @discardableResult private func drawCamera(at time:Double,in context:CGContext) throws -> CGRect? {
+        guard let camera,time >= camera.source.frames.first!.time else { return nil }
         let settings=edits.camera ?? CaptureCameraEdits(),image=try camera.image(at:min(time,camera.source.duration))
         var w=crop.width*settings.width,h=crop.width*settings.width*Double(image.height)/Double(image.width)
         if settings.shape == .circle { h=w }
@@ -116,6 +125,7 @@ public final class CaptureNormalRenderer {
         let rect=CGRect(x:target.midX-Double(image.width)*scale/2,y:target.midY-Double(image.height)*scale/2,width:Double(image.width)*scale,height:Double(image.height)*scale)
         if settings.mirrored { context.translateBy(x:2*target.midX,y:0);context.scaleBy(x:-1,y:1) }
         context.draw(image,in:rect)
+        return target
     }
     private func drawKeys(at time:Double,in context:CGContext) {
         let settings=edits.keyboard ?? CaptureKeyboardEdits()
