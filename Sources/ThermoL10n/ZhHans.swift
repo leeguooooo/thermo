@@ -272,7 +272,7 @@ let zhHans: [String: String] = [
     "Add action": "添加动作",
     "Remove action": "移除动作",
     "Select an action to configure.": "请选择要配置的动作。",
-    "Pin shortcuts override the same global gesture while a pin is focused. Plain typing in text fields is preserved.": "贴图获得焦点时，局部绑定优先于同手势的全局绑定；文本输入框保留普通文字输入。",
+    "Pin shortcuts override the same global gesture while a pin is focused. Plain typing in text fields is preserved.": "选中贴图时，同一个快捷键优先执行贴图的动作；在输入框里打字不受影响。",
     "Discard shortcut changes": "放弃快捷键修改",
     "Apply shortcut settings": "应用快捷键设置",
     "Action name (optional)": "动作名称（可选）",

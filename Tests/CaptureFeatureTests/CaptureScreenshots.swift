@@ -78,6 +78,8 @@ import XCTest
         try window("pin-library", 800, 560, CapturePinLibraryView(session: session))
         try window("save-settings", 820, 760, CaptureSaveSettingsView(model: CaptureSaveModel(read: { nil }, write: { _ in })))
         session.closeAll()
+        let shortcuts = CaptureShortcutModel(backend: CaptureShortcutModelTests.Backend(), read: { nil }, write: { _ in }, pinFocused: { false }, execute: { _ in })
+        try window("shortcuts", 940, 620, CaptureActionSettingsView(model: shortcuts))
         let region = CaptureRegionSelector.Region(displayID: 1, rect: CGRect(x: 0, y: 0, width: 640, height: 400), scale: 2)
         let store = CaptureRecordingDraftStore(root: root.appendingPathComponent("drafts"))
         let recording = CaptureRecordingModel(region: region, store: store)
@@ -85,6 +87,21 @@ import XCTest
         recording.mode = .normal; recording.recordKeyboard = true
         try window("record-normal", 660, 620, CaptureRecordingView(model: recording, hasRegion: true))
         try panel("record-live", CaptureRecordingLive(phase: .recording, seconds: 83.4, dropped: 0, devicePreview: nil, togglePause: {}, stop: {}).frame(width: 600))
+        if #available(macOS 14, *), let screen = NSScreen.screens.first {
+            let size = CGSize(width: 900, height: 570)
+            let view = SelectorView(frame: CGRect(origin: .zero, size: size), frozen: .init(screen: screen, displayID: 0, image: try picture(), windows: []),
+                                    purpose: .screenshot(confirm: nil), work: FeatureTasks())
+            let host = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: size.width, height: size.height), styleMask: [.borderless], backing: .buffered, defer: false)
+            host.isReleasedWhenClosed = false; host.appearance = NSAppearance(named: .darkAqua); host.contentView = view
+            func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: size.height - y), modifierFlags: [], timestamp: 0,
+                                                 windowNumber: host.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            }
+            view.mouseDown(with: try mouse(.leftMouseDown, 80, 90)); view.mouseDragged(with: try mouse(.leftMouseDragged, 640, 400)); view.mouseUp(with: try mouse(.leftMouseUp, 640, 400))
+            try write(view, "selector", dir)
+            host.close()
+        }
+        try window("record-edit", 624, 260, CaptureNormalSettings(model: recording))
         if #available(macOS 14, *) {
             let scroll = ScrollCaptureModel(region: region)
             try window("scroll-setup", 340, 420, ScrollCaptureView(model: scroll, open: { _ in }))

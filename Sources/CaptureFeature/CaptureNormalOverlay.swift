@@ -75,12 +75,15 @@ struct CaptureNormalSettings:View {
             HStack {
                 Toggle(tr("Show cursor"),isOn:$model.normalEdits.showCursor)
                 Toggle(tr("Show mouse actions"),isOn:$model.normalEdits.showClicks)
-                Slider(value:$model.normalEdits.cursorScale,in:0.25...4).frame(width:80).help(tr("Cursor size"))
+                Text(tr("Cursor size"))
+                Slider(value:$model.normalEdits.cursorScale,in:0.25...4).frame(width:80).accessibilityLabel(tr("Cursor size"))
+            }
+            HStack {
                 Picker(tr("Progress display"),selection:$model.normalEdits.progress) {
                     Text(tr("No progress overlay")).tag(CaptureNormalEdits.Progress.none)
                     Text(tr("Elapsed time")).tag(CaptureNormalEdits.Progress.elapsed)
                     Text(tr("Countdown")).tag(CaptureNormalEdits.Progress.remaining)
-                }
+                }.fixedSize()
             }
             HStack {
                 TextField(tr("Watermark"),text:$model.normalEdits.watermark).textFieldStyle(.roundedBorder)

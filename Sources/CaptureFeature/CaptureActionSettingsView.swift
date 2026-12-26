@@ -67,15 +67,18 @@ private struct CaptureActionEntryEditor:View {
     @Binding var entry:CaptureShortcutEntry
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
-            TextField(tr("Action name (optional)"),text:$entry.title).textFieldStyle(.roundedBorder)
             Picker(tr("Action"),selection:$entry.action) { ForEach(CaptureAction.allCases) { Text(tr($0.title)).tag($0) } }
             .onChange(of:entry.action) { value in if value == .script,entry.script == nil {entry.script="thermo.perform(\"showPins\");"} }
+            TextField(tr("Action name (optional)"),text:$entry.title).textFieldStyle(.roundedBorder)
             Picker(tr("Shortcut scope"),selection:$entry.scope) { Text(tr("Global")).tag(CaptureShortcutEntry.Scope.global);Text(tr("Pin window only")).tag(CaptureShortcutEntry.Scope.pin) }
             Toggle(tr("Action enabled"),isOn:$entry.enabled)
             Toggle(tr("Show in capture actions menu"),isOn:Binding(get:{ entry.showInMenu ?? true },set:{ entry.showInMenu=$0 }))
-            CaptureShortcutRecorder(model:model,value:$entry.shortcut).frame(height:32)
             HStack {
-                Button(tr("Remove shortcut")) { entry.shortcut=nil }
+                CaptureShortcutRecorder(model:model,value:$entry.shortcut).frame(height:32)
+                if entry.shortcut != nil {
+                    Button { entry.shortcut=nil } label:{ Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary) }
+                        .buttonStyle(.plain).help(tr("Remove shortcut")).accessibilityLabel(tr("Remove shortcut"))
+                }
                 if entry.scope == .pin { Menu(tr("Key presets")) { Button("Esc") { entry.shortcut = .init(keyCode:53,modifiers:0,keyLabel:"Esc") };Button(tr("Space")) { entry.shortcut = .init(keyCode:49,modifiers:0,keyLabel:"Space") };Button(tr("Delete")) { entry.shortcut = .init(keyCode:51,modifiers:0,keyLabel:"⌫") } } }
             }
             Text(tr("Global shortcuts need Command, Control, Option or a function key. Pin-window shortcuts can use ordinary keys.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
