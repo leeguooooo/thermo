@@ -17,10 +17,10 @@ import XCTest
         let language = L10n.override; L10n.override = .simplifiedChinese; defer { L10n.override = language }
         let apps = [("com.apple.Safari", "Safari"), ("com.apple.Music", "音乐"), ("com.apple.mail", "邮件"), ("com.example.vpn", "Example VPN"),
                     ("com.example.sync", "Example Sync"), ("com.example.clock", "A menu bar app with a rather long name")].map { ManagedMenuBarApp(id: $0.0, name: $0.1) }
-        func shot(_ name: String, trusted: Bool = true, apps: [ManagedMenuBarApp] = apps, width: CGFloat = 940, _ prepare: (MenuBarManager) -> Void) throws {
+        func shot(_ name: String, trusted: Bool = true, available: Bool = true, apps: [ManagedMenuBarApp] = apps, width: CGFloat = 940, _ prepare: (MenuBarManager) -> Void) throws {
             let suite = "MenuBarShots." + UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
             let model = MenuBarManager(defaults: defaults, initialApps: apps, accessibilityTrusted: { trusted }, shortcutBackend: MenuBarShortcutTests.Backend(),
-                                       controller: MenuBarSessionController { _ in Session() }, capabilityAvailable: { true },
+                                       controller: MenuBarSessionController { _ in Session() }, capabilityAvailable: { available },
                                        runningBundles: { Set(apps.dropLast().map(\.id)) }, discover: { [] })
             defer { model.shutdown(); defaults.removePersistentDomain(forName: suite) }
             prepare(model)
@@ -32,6 +32,7 @@ import XCTest
             try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/" + name + ".png"))
         }
         try shot("menubar-first", trusted: false, apps: []) { _ in }
+        try shot("menubar-unsupported", available: false, width: 760) { _ in }
         try shot("menubar-off") { _ in }
         func arrange(_ model: MenuBarManager) {
             model.setEnabled(true)

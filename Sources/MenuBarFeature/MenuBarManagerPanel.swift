@@ -53,6 +53,7 @@ struct MenuBarManagerView: View {
                     .accessibilityAddTraits(.isHeader)
                 Label(tr("Menu bar management currently requires macOS 27 and its native visibility interface."), systemImage: "info.circle")
                     .font(Theme.body).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                if MenuBarSpacing.supported() { MenuBarSpacingCard() }
             }
             .padding(Theme.Space.xl).frame(minWidth: 720, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Theme.canvas).foregroundStyle(Theme.textPrimary)

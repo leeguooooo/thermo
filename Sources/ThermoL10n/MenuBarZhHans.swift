@@ -15,7 +15,7 @@ let zhHansWithMenuBar = zhHans.merging([
     "Enable menu bar management (experimental)": "启用菜单栏管理（实验功能）",
     "Some apps may stay hidden even when assigned to Visible. Restore all icons if an app is missing.": "部分应用即使在显示组也可能被隐藏。若图标缺失，请点“恢复全部图标”。",
     "On macOS 27 this uses a private system interface. Some system icons, including Focus, may disappear while items are hidden. Restore all icons ends the session.": "macOS 27 上使用私有系统接口。隐藏期间，专注模式等系统图标也可能消失。点“恢复全部图标”可结束本次隐藏。",
-    "Menu bar management currently requires macOS 27 and its native visibility interface.": "菜单栏管理目前需要 macOS 27 及其原生显示控制接口。",
+    "Menu bar management currently requires macOS 27 and its native visibility interface.": "隐藏菜单栏图标需要 macOS 27。",
     "Accessibility access is required to discover menu bar apps.": "需要辅助功能权限才能识别菜单栏应用。",
     "Open Accessibility settings": "打开辅助功能设置",
     "Reset section settings and keep a backup": "备份并重置分组设置",
