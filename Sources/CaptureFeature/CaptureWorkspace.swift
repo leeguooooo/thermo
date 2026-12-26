@@ -627,6 +627,30 @@ func captureFailureMessage(_ error:Error) -> String {
         try Task.checkCancellation();guard featureEnabled() else{throw CaptureScriptFailure.unavailable};guard initial == revision else {throw CaptureScriptFailure.execution("The image changed. Run recognition again.")}
         let value=([result.text]+result.codes).filter{!$0.isEmpty}.joined(separator:"\n");guard !value.isEmpty else {throw CaptureSaveFailure.noText};recognition=value;error=nil;return value
     }
+    /// Covers e-mail addresses, numbers and keys with opaque boxes, left selected so each can be checked or deleted.
+    func redactSensitiveText() {
+        guard featureEnabled(),work.acceptsWork,!recognizing,!locked else{return}
+        do {
+            let image=try document.rendered(),revision=self.revision,execute=recognizeImage,size=document.size
+            recognizing=true;error=nil
+            work.runOnMain {
+                defer{self.recognizing=false}
+                do {
+                    let found=try await Task.detached(priority:.userInitiated){CaptureSensitiveText.areas(in:try execute(image,true),size:size)}.value
+                    guard self.featureEnabled(),!Task.isCancelled else{return}
+                    guard self.revision == revision,!self.locked else{self.error=tr("The image changed. Run recognition again.");return}
+                    guard !found.rects.isEmpty else {
+                        self.error=found.unplaced > 0 ? tr("Some sensitive text could not be located. Cover it by hand.") : tr("No sensitive text recognized. Check the picture yourself before sharing.")
+                        return
+                    }
+                    let first=self.document.annotations.count
+                    self.document.append(contentsOf:found.rects.map{CaptureAnnotation(tool:.redact,points:[CGPoint(x:$0.minX,y:$0.minY),CGPoint(x:$0.maxX,y:$0.maxY)])})
+                    self.chooseTool(.select);self.selectAnnotations(Set(first..<self.document.annotations.count))
+                    if found.unplaced > 0 {self.error=tr("Some sensitive text could not be located. Cover it by hand.")}
+                } catch {if self.featureEnabled(),!Task.isCancelled{self.error=tr(error.localizedDescription)}}
+            }
+        } catch {self.error=tr(error.localizedDescription)}
+    }
     func recognize() {
         guard featureEnabled(),work.acceptsWork,!recognizing else{return}
         do {
@@ -747,6 +771,11 @@ private struct CaptureEditorView: View {
             Label(tr("Text / QR"), systemImage: "text.viewfinder").padding(.horizontal, 4).frame(height: 24)
         }
         .buttonStyle(CaptureToolbarButtonStyle()).disabled(model.recognizing)
+        Button { model.redactSensitiveText() } label: {
+            Label(tr("Hide sensitive text"), systemImage: "eye.slash").padding(.horizontal, 4).frame(height: 24)
+        }
+        .buttonStyle(CaptureToolbarButtonStyle()).disabled(model.recognizing || model.locked)
+        .help(tr("Covers e-mail addresses, phone, ID and card numbers, IP addresses, keys and passwords. Recognized on this Mac; check the result before sharing."))
         Divider().frame(height: 14)
         Button { model.copy() } label: {
             Label(tr("Copy image"), systemImage: "doc.on.doc").padding(.horizontal, 4).frame(height: 24)

@@ -58,6 +58,12 @@ public struct CaptureDocument {
         guard !item.points.isEmpty else { return }
         checkpoint(); annotations.append(item)
     }
+    /// Several marks added by one action, undone together.
+    public mutating func append(contentsOf items: [CaptureAnnotation]) {
+        let items=items.filter{!$0.points.isEmpty}
+        guard !items.isEmpty else { return }
+        checkpoint(); annotations += items
+    }
     private mutating func checkpoint() {
         history.append(State(image: image, annotations: annotations,adjustments:imageAdjustments)); undone.removeAll()
         if history.count > 100 { history.removeFirst() }
