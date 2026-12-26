@@ -34,6 +34,7 @@ public enum BuiltinModuleFootprints {
         ]),
         BuiltinModuleManifests.menuBar.id: .init(globalShortcuts: true),
         BuiltinModuleManifests.cleanScreen.id: .init(globalShortcuts: true),
+        BuiltinModuleManifests.windowLayouts.id: .init(globalShortcuts: true),
         BuiltinModuleManifests.performance.id: .init(data: [
             .init(support + "pulse-history.jsonl", "Performance history"),
             .init(support + "memory-history.jsonl", "Memory history"),

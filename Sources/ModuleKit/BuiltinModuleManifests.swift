@@ -145,6 +145,11 @@ public enum BuiltinModuleManifests {
         id:"dev.thermo.download",name:"YunX Download",summary:"Cloud and media downloads, account sign-in and reviewed media tool installation.",
         symbol:"arrow.down.circle",version:"1.0.0",launch:.prewarm,enabledByDefault:true,
         entries:[.init(id:"home",kind:.page,title:"YunX Download",symbol:"arrow.down.circle",scene:"yunx")])
+    public static let windowLayouts=ModuleManifest(
+        id:"dev.thermo.window-layouts",name:"Window layouts",summary:"Moves and resizes the front window to halves, quarters, thirds or another display.",
+        symbol:"rectangle.split.2x1",version:"1.0.0",launch:.prewarm,enabledByDefault:false,
+        entries:[.init(id:"home",kind:.page,title:"Window layouts",symbol:"rectangle.split.2x1",scene:"windows"),
+                 .init(id:"tools",kind:.menuBarItem,title:"Window layouts",symbol:"rectangle.split.2x1",scene:"window-layouts-menu")])
     // The menu bar tools. Each is its own switch; their one entry is the row that opens the tool's panel.
     private static func tool(_ id:String,_ name:String,_ summary:String,_ symbol:String,_ scene:String)->ModuleManifest {
         ModuleManifest(id:id,name:name,summary:summary,symbol:symbol,version:"1.0.0",launch:.always,enabledByDefault:true,
@@ -165,7 +170,7 @@ public enum BuiltinModuleManifests {
     public static let photoStudio=webApp("dev.thermo.photo-studio","Photo Studio","Layered image editing on this Mac; nothing is uploaded.","paintbrush","webapp:photo-studio")
     public static let timeTracking=webApp("dev.thermo.time-tracking","Time Tracking","Timesheets by client, project and task, stored on this Mac.","clock.badge.checkmark","webapp:time-tracking")
     public static let webApps=[pdf, photoStudio, timeTracking]
-    public static let all = [disk, search, capture, menuBar, performance, apps, space, browser, connections, displays, history, agents, checkup, plugins, claude, download] + tools + webApps
+    public static let all = [disk, search, capture, menuBar, performance, apps, space, browser, connections, displays, history, agents, checkup, plugins, claude, download, windowLayouts] + tools + webApps
 }
 
 public enum ModulePreferences {

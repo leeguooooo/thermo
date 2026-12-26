@@ -25,7 +25,7 @@ final class FeatureLaunchDefaultsTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: domain); try? FileManager.default.removeItem(at: home) }
         try FileManager.default.createDirectory(at: home.appendingPathComponent("Library/Application Support/Thermo"), withIntermediateDirectories: true)
         let cli = try ModuleCLI.defaults(domain: domain, home: home.path)
-        XCTAssertTrue(BuiltinModuleManifests.all.allSatisfy { ModulePreferences.isEnabled($0, in: cli) })
+        XCTAssertTrue(BuiltinModuleManifests.all.allSatisfy { ModulePreferences.isEnabled($0, in: cli) == $0.enabledByDefault })
         XCTAssertTrue(defaults.persistentDomain(forName: domain)?.isEmpty ?? true)
     }
 }

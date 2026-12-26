@@ -49,7 +49,7 @@ final class FeatureLaunchPolicyTests: XCTestCase {
             for feature in BuiltinModuleManifests.all {
                 XCTAssertFalse(ModulePreferences.isEnabled(feature, in: defaults), feature.id)
                 defaults.removeObject(forKey: ModulePreferences.key(feature.id))
-                XCTAssertTrue(ModulePreferences.isEnabled(feature, in: defaults), feature.id)
+                XCTAssertEqual(ModulePreferences.isEnabled(feature, in: defaults), feature.enabledByDefault, feature.id)
             }
         }
     }
@@ -63,7 +63,7 @@ final class FeatureLaunchPolicyTests: XCTestCase {
             XCTAssertEqual(state.cohort, .legacy)
             XCTAssertFalse(state.needsSelection)
             FeatureLaunchPolicy.install(state, in: defaults, persist: true)
-            XCTAssertTrue(BuiltinModuleManifests.all.allSatisfy { ModulePreferences.isEnabled($0, in: defaults) })
+            XCTAssertTrue(BuiltinModuleManifests.all.allSatisfy { ModulePreferences.isEnabled($0, in: defaults) == $0.enabledByDefault })
         }
     }
 
@@ -141,7 +141,7 @@ final class FeatureLaunchPolicyTests: XCTestCase {
                 XCTAssertEqual(state.cohort, .legacy, path)
                 XCTAssertFalse(state.needsSelection, path)
                 FeatureLaunchPolicy.install(state, in: defaults, persist: true)
-                XCTAssertTrue(BuiltinModuleManifests.all.allSatisfy { ModulePreferences.isEnabled($0, in: defaults) }, path)
+                XCTAssertTrue(BuiltinModuleManifests.all.allSatisfy { ModulePreferences.isEnabled($0, in: defaults) == $0.enabledByDefault }, path)
             }
         }
     }
