@@ -35,6 +35,10 @@ final class AgentScanner: ObservableObject {
     private let diagnose: (@Sendable () -> DoctorReport)?
     private let scanDiagnosis: @Sendable (DoctorCancellation, URL?, TextEncoding) -> DoctorReport
     private var scanCancellation: DoctorCancellation?
+    /// The window closed mid-check: that is not the user stopping it, so the next visit checks again.
+    private var pausedByClosing = false
+    /// The page came back while the paused check was still winding down.
+    private var rescanAfterPause = false
     private var operationLanguage: String?
     private var needsLanguageRefresh = false
 
@@ -105,6 +109,7 @@ final class AgentScanner: ObservableObject {
         guard work.acceptsWork else{return}
         if stopped && age > 0 { return }
         if busy {
+            if scanning && pausedByClosing { rescanAfterPause = true }
             if let language = operationLanguage, language != L10n.current.rawValue { needsLanguageRefresh = true }
             return
         }
@@ -115,6 +120,8 @@ final class AgentScanner: ObservableObject {
         scanning = true
         stopped = false
         stopRequested = false
+        pausedByClosing = false
+        rescanAfterPause = false
         operationLanguage = L10n.current.rawValue
         needsLanguageRefresh = false
         let diagnose = scanDiagnosis
@@ -125,14 +132,17 @@ final class AgentScanner: ObservableObject {
             let r = diagnose(cancellation, project, encoding)
             await MainActor.run {
                 guard self.work.acceptsWork,self.scanCancellation === cancellation else { return }
+                let paused = self.pausedByClosing, rescan = self.rescanAfterPause
+                self.pausedByClosing = false
+                self.rescanAfterPause = false
                 if cancellation.isCancelled || r.cancelled == true {
-                    self.stopped = true
+                    self.stopped = !paused
                     self.needsLanguageRefresh = false
                 } else { self.acceptReport(r) }
                 self.scanCancellation = nil
                 self.stopRequested = false
                 self.scanning = false
-                self.resumeLanguageRefresh()
+                if paused && rescan { self.scan() } else { self.resumeLanguageRefresh() }
             }
             },onCancel:{cancellation.cancel()})
         }
@@ -141,8 +151,18 @@ final class AgentScanner: ObservableObject {
     func stopScan() {
         guard scanning, let cancellation = scanCancellation else { return }
         stopRequested = true
+        pausedByClosing = false
+        rescanAfterPause = false
         needsLanguageRefresh = false
         cancellation.cancel()
+    }
+
+    /// Ends the check because nobody can see it; a stop the user already asked for stays a stop.
+    func pauseScan() {
+        guard scanning else { return }
+        let userStopped = stopRequested && !pausedByClosing
+        stopScan()
+        pausedByClosing = !userStopped
     }
 
     func perform(_ action: Action, on item: AgentItem) {
@@ -200,7 +220,7 @@ final class AgentScanner: ObservableObject {
                 self.acceptReport(r)
                 self.batch?.done = plans.count
                 self.batch?.failed = failures
-                self.batch?.after = r.items.filter(\.isProblem).count
+                self.batch?.after = r.problemCount
                 self.batch?.finished = true
                 self.batching = false
                 self.resumeLanguageRefresh()
@@ -208,6 +228,8 @@ final class AgentScanner: ObservableObject {
         }
     }
     private func acceptReport(_ result: DoctorReport) {
+        // A complete report after a repair replaces the "check stopped" state as well.
+        stopped = false
         if let language = result.language, language != L10n.current.rawValue {
             report = nil
             needsLanguageRefresh = true

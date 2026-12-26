@@ -237,6 +237,11 @@ struct AreaPage: View {
                 notes.filter(matchesFinding))
     }
 
+    /// "Nothing to fix here" speaks for the whole area, so a search that merely hides the problems must not show it.
+    static func showsVerdict(items: [AgentItem], notes: [Finding], query: String) -> Bool {
+        items.isEmpty ? notes.isEmpty : query.isEmpty
+    }
+
     var body: some View {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let (items, notes) = Self.matches(in: scanner.report, area: area, query: query)
@@ -251,7 +256,7 @@ struct AreaPage: View {
                     let empty = items.isEmpty && notes.isEmpty
                     if checking {
                         SkeletonList(rows: 4)
-                    } else if !items.isEmpty || notes.isEmpty {
+                    } else if Self.showsVerdict(items: items, notes: notes, query: query) {
                         HStack(spacing: Theme.Space.m) {
                             Image(systemName: empty ? "magnifyingglass" : area == .mcp ? "info.circle" : "checkmark.seal.fill")
                                 .font(.system(size: 18)).foregroundStyle(empty || area == .mcp ? Theme.textTertiary : Theme.good)

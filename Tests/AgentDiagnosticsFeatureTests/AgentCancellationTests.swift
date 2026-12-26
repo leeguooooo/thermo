@@ -54,6 +54,75 @@ final class AgentCancellationTests: XCTestCase {
         XCTAssertEqual(scanner.report?.generated, newer.generated)
     }
 
+    @MainActor func testClosingTheWindowMidCheckIsNotAStopAndTheNextVisitChecksAgain() async throws {
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let fresh = DoctorReport(generated: Date(), inventory: Inventory(), findings: [], items: [], processes: [], sessions: 0)
+        let scanner = AgentScanner(diagnose: { _ = release.wait(timeout: .now() + 3); return fresh })
+        scanner.scan()
+        scanner.pauseScan()
+        release.signal()
+        try await waitForIdle(scanner)
+        XCTAssertFalse(scanner.stopped, "nobody pressed Stop")
+        XCTAssertNil(scanner.report)
+        scanner.scan(ifOlderThan: 60)
+        XCTAssertTrue(scanner.scanning)
+        release.signal()
+        try await waitForIdle(scanner)
+        XCTAssertNotNil(scanner.report)
+    }
+
+    @MainActor func testReopeningWhileTheClosedCheckWindsDownStartsAFreshOne() async throws {
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let fresh = DoctorReport(generated: Date(), inventory: Inventory(), findings: [], items: [], processes: [], sessions: 0)
+        let scanner = AgentScanner(diagnose: { _ = release.wait(timeout: .now() + 3); return fresh })
+        scanner.scan()
+        scanner.pauseScan()
+        scanner.scan(ifOlderThan: 60)
+        release.signal(); release.signal()
+        try await waitForIdle(scanner)
+        XCTAssertFalse(scanner.stopped)
+        XCTAssertNotNil(scanner.report)
+    }
+
+    @MainActor func testClosingTheWindowKeepsAStopTheUserAskedFor() async throws {
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let fresh = DoctorReport(generated: Date(), inventory: Inventory(), findings: [], items: [], processes: [], sessions: 0)
+        let scanner = AgentScanner(diagnose: { _ = release.wait(timeout: .now() + 3); return fresh })
+        scanner.scan()
+        scanner.stopScan()
+        scanner.pauseScan()
+        release.signal()
+        try await waitForIdle(scanner)
+        XCTAssertTrue(scanner.stopped)
+        scanner.scan(ifOlderThan: 60)
+        XCTAssertFalse(scanner.scanning)
+    }
+
+    @MainActor func testRepairAfterAStoppedCheckClearsTheStoppedStateAndCountsGeneralProblems() async throws {
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let old = DoctorReport(generated: Date(timeIntervalSince1970: 1), inventory: Inventory(), findings: [], items: [], processes: [], sessions: 0)
+        let unattached = Finding(.warning, .processes, agent: "codex", subject: "state.sqlite", "large log")
+        let after = DoctorReport(generated: Date(), inventory: Inventory(), findings: [unattached], items: [], processes: [], sessions: 0)
+        let scanner = AgentScanner(diagnose: { _ = release.wait(timeout: .now() + 3); return after })
+        scanner.report = old
+        scanner.scan()
+        scanner.stopScan()
+        release.signal()
+        try await waitForIdle(scanner)
+        XCTAssertTrue(scanner.stopped)
+        let item = AgentItem(id: "fixture", area: .plugins, agent: "fixture", name: "Fixture", detail: "", source: nil, enabled: true, severity: .warning)
+        let action = Action(id: "fixture", kind: .fix, title: "Fixture", summary: "", steps: [], destructive: false)
+        scanner.performAll([(item, action)], executor: { _ in ActionResult(ok: true, log: [], backups: []) }, rescan: { after })
+        try await waitForIdle(scanner)
+        XCTAssertFalse(scanner.stopped, "the report on screen is complete and new")
+        XCTAssertEqual(scanner.report?.generated, after.generated)
+        XCTAssertEqual(scanner.batch?.after, 1, "a problem without an item is still a problem left")
+    }
+
     @MainActor private func waitForIdle(_ scanner: AgentScanner) async throws {
         let deadline = Date().addingTimeInterval(3)
         while scanner.busy && Date() < deadline { try await Task.sleep(nanoseconds: 1_000_000) }
