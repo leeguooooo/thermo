@@ -121,6 +121,20 @@ public enum CaptureSelectionGeometry {
         return origin
     }
 
+    /// The magnifier sits below and right of the pointer and flips sides at the display edges.
+    public static func magnifierFrame(at point: CGPoint, side: CGFloat, infoHeight: CGFloat, bounds: CGRect) -> CGRect {
+        var frame = CGRect(x: point.x + 20, y: point.y + 20, width: side, height: side + infoHeight)
+        if frame.maxX > bounds.maxX - 4 { frame.origin.x = point.x - 20 - side }
+        if frame.maxY > bounds.maxY - 4 { frame.origin.y = point.y - 20 - frame.height }
+        return frame
+    }
+
+    /// Areas to repaint after the highlight or magnifier changed. Each rectangle already covers its
+    /// border, handles and label; an unchanged one needs nothing.
+    public static func damage(highlight: (old: CGRect?, new: CGRect?), magnifier: (old: CGRect?, new: CGRect?)) -> [CGRect] {
+        [highlight, magnifier].flatMap { $0.old == $0.new ? [] : [$0.old, $0.new].compactMap { $0 } }
+    }
+
     /// Image pixels covered by a point rectangle. `scale` is image pixels per point, so a frozen
     /// frame of any resolution maps exactly; edges are rounded outward to whole pixels.
     public static func pixelRect(_ rect: CGRect, scale: CGFloat, imageSize: CGSize) -> CGRect? {

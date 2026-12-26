@@ -118,4 +118,15 @@ final class CaptureSelectionGeometryTests: XCTestCase {
         XCTAssertFalse(try isRed(x: 60, yFromTop: 50), "inside of the box stays clear")
     }
 
+    func testMagnifierFlipsAtTheDisplayEdges() {
+        XCTAssertEqual(G.magnifierFrame(at: CGPoint(x: 100, y: 100), side: 120, infoHeight: 36, bounds: bounds), CGRect(x: 120, y: 120, width: 120, height: 156))
+        XCTAssertEqual(G.magnifierFrame(at: CGPoint(x: 990, y: 590), side: 120, infoHeight: 36, bounds: bounds), CGRect(x: 850, y: 414, width: 120, height: 156))
+    }
+
+    func testDamageCoversOldAndNewAreasAndNothingWhenNothingChanged() {
+        let a = CGRect(x: 0, y: 0, width: 10, height: 10), b = a.offsetBy(dx: 50, dy: 0)
+        XCTAssertEqual(G.damage(highlight: (a, a), magnifier: (nil, nil)), [])
+        XCTAssertEqual(G.damage(highlight: (a, a), magnifier: (a, b)), [a, b])
+        XCTAssertEqual(G.damage(highlight: (nil, b), magnifier: (a, nil)), [b, a])
+    }
 }

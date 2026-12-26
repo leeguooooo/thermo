@@ -179,7 +179,7 @@ func captureFailureMessage(_ error:Error) -> String {
                 // Escape produces no file; leave clipboard and existing pins alone.
                 guard FileManager.default.fileExists(atPath: output.path) else { self.finishCapture(.success(false));return }
                 guard task.terminationStatus == 0 else { self.failCapture(CaptureFailure.captureFailed);return }
-                do { self.runCaptured(try CaptureDocument.load(output),options:pipelineOptions,id:id) } catch {self.failCapture(error)}
+                do { self.runCaptured(try CaptureDocument.load(output),scale:CaptureDocument.captureScale(of:output),options:pipelineOptions,id:id) } catch {self.failCapture(error)}
             }
         }
         do { process = task; try task.run() }
@@ -188,7 +188,7 @@ func captureFailureMessage(_ error:Error) -> String {
     @available(macOS 14, *)
     private func selectScreenshot(id:UUID,options:CaptureSaveSettings,confirm:[CaptureAfterStep]?) {
         let selector=CaptureScreenshotSelector(purpose:.screenshot(confirm:confirm),work:captureReads);screenshotSelector=selector
-        selector.saveImage={ [weak self] image in self?.saveSelection(image,options:options) ?? .cancelled }
+        selector.saveImage={ [weak self] image,scale in self?.saveSelection(image,scale:scale,options:options) ?? .cancelled }
         selector.start { [weak self] result in
             guard let self else{return}
             if self.screenshotSelector === selector {self.screenshotSelector=nil}
@@ -197,16 +197,16 @@ func captureFailureMessage(_ error:Error) -> String {
             switch result {
             case .failure(let error): self.failCapture(error)
             case .success(.cancelled),.success(.region): self.finishCapture(.success(false))
-            case .success(.captured(let image,let after,let text)):
+            case .success(.captured(let image,let scale,let after,let text)):
                 var stepOptions=options;stepOptions.after=after
-                self.runCaptured(image,options:stepOptions,recognizedText:text,id:id)
+                self.runCaptured(image,scale:scale,options:stepOptions,recognizedText:text,id:id)
             }
         }
     }
     /// The selector's Save: the save location from basic settings when one is set, otherwise a save panel.
     @available(macOS 14, *)
-    private func saveSelection(_ image:CGImage,options:CaptureSaveSettings) -> CaptureScreenshotSelector.SaveResult {
-        let document=CaptureDocument(image:image)
+    private func saveSelection(_ image:CGImage,scale:CGFloat,options:CaptureSaveSettings) -> CaptureScreenshotSelector.SaveResult {
+        let document=CaptureDocument(image:image,captureScale:scale)
         do {
             if !options.quick.directory.isEmpty {_=try saving.quickSave(document,settings:options);return .saved(copyAfterSave:false)}
             let panel=NSSavePanel(),manual=CaptureManualImageSave()
@@ -217,10 +217,10 @@ func captureFailureMessage(_ error:Error) -> String {
         } catch {return .failed(error)}
     }
     /// Runs the configured after-capture steps for a freshly selected image.
-    private func runCaptured(_ image:CGImage,options:CaptureSaveSettings,recognizedText:String?=nil,id:UUID) {
+    private func runCaptured(_ image:CGImage,scale:CGFloat,options:CaptureSaveSettings,recognizedText:String?=nil,id:UUID) {
         afterTask=Task { @MainActor [weak self] in
             guard let self else{return};defer{if self.captureID == nil || self.captureID == id{self.afterTask=nil}}
-            let success=await self.processCaptured(image,options:options,recognizedText:recognizedText)
+            let success=await self.processCaptured(image,scale:scale,options:options,recognizedText:recognizedText)
             guard self.captureID == id else{return}
             let scripted=self.captureCompletion != nil
             if Task.isCancelled {self.finishCapture(.failure(CaptureScriptFailure.cancelled))}
@@ -253,8 +253,8 @@ func captureFailureMessage(_ error:Error) -> String {
         cancelScreenshotSelector()
     }
     /// `recognizedText` is OCR text the user already reviewed in the selector; it is copied as is.
-    @discardableResult func processCaptured(_ image:CGImage,options:CaptureSaveSettings,recognizedText:String?=nil,pasteboard:NSPasteboard = .general) async -> Bool {
-        await saving.run(image,settings:options,pin:{ [weak self] in guard let self else {throw CaptureFailure.captureFailed};try self.pinSession.open($0) },copyImage:{ data in
+    @discardableResult func processCaptured(_ image:CGImage,scale:CGFloat=1,options:CaptureSaveSettings,recognizedText:String?=nil,pasteboard:NSPasteboard = .general) async -> Bool {
+        await saving.run(image,scale:scale,settings:options,pin:{ [weak self] in guard let self else {throw CaptureFailure.captureFailed};try self.pinSession.open($0,scale:scale) },copyImage:{ data in
             pasteboard.clearContents();guard pasteboard.setData(data,forType:.png) else {throw CaptureFailure.exportFailed}
         },copyText:{ text in
             pasteboard.clearContents();guard pasteboard.setString(text,forType:.string) else {throw CaptureFailure.exportFailed}
@@ -299,7 +299,8 @@ func captureFailureMessage(_ error:Error) -> String {
     /// the older live overlay before that.
     private func selectRegion(confirmTitle:String,completion:@escaping(CaptureRegionSelector.Region?)->Void) {
         guard regionSelector == nil, screenshotSelector == nil else { return }
-        if #available(macOS 14, *), screenCaptureAccess() {
+        if #available(macOS 14, *) {
+            guard screenCaptureAccess() else {report(CaptureFailure.captureFailed);completion(nil);return}
             let selector=CaptureScreenshotSelector(purpose:.region(confirmTitle:confirmTitle),work:captureReads);screenshotSelector=selector
             selector.start { [weak self] result in
                 guard let self else{return}
@@ -346,9 +347,9 @@ func captureFailureMessage(_ error:Error) -> String {
             case .content(let content):try pinSession.open(content)
         } } catch { report(error) }
     }
-    func open(_ image: CGImage) {
+    func open(_ image: CGImage,scale:CGFloat=1) {
         guard allowUse() else { return }
-        do { try pinSession.open(image) } catch { report(error) }
+        do { try pinSession.open(image,scale:scale) } catch { report(error) }
     }
     func showPinLibrary() { guard allowUse() else { return };pinSession.showLibrary() }
     func restoreLastPin() { guard allowUse() else { return };do { try pinSession.restore() } catch { report(error) } }
@@ -416,8 +417,8 @@ func captureFailureMessage(_ error:Error) -> String {
         }
     }
     func report(_ error: Error) { issue = captureFailureMessage(error); showIssue() }
-    private func showIssue() {
-        let alert = NSAlert(); alert.messageText = tr("Screenshots and pins"); alert.informativeText = issue ?? ""; alert.runModal()
+    var presentIssue:(String)->Void={ text in
+        let alert = NSAlert(); alert.messageText = tr("Screenshots and pins"); alert.informativeText = text; alert.runModal()
     }
 }
 
@@ -430,6 +431,7 @@ func captureFailureMessage(_ error:Error) -> String {
     @Published var tool: CaptureTool = .move {didSet {if tool != .crop {cropSelection=nil}}}
     @Published var cropSelection:CGRect?
     @Published private(set) var selectedAnnotations:Set<Int> = []
+    private func showIssue() { presentIssue(issue ?? "") }
     var selectedAnnotation:Int? {
         get {selectedAnnotations.count == 1 ? selectedAnnotations.first : nil}
         set {selectAnnotations(newValue.map{[$0]} ?? [])}
@@ -446,9 +448,9 @@ func captureFailureMessage(_ error:Error) -> String {
     @Published var pixelColorFormat:CapturePinColor.Format = .rgb
     @Published var connectedLine=false
     @Published var nextSequenceNumber=1
+        lastStyleEdit=nil
     func chooseTool(_ tool:CaptureTool) {
         pickingImageColor=false;pickedImagePixel=nil;selectingOCRText=false;selectAnnotations([])
-        lastStyleEdit=nil
         if tool == .number,self.tool != .number {
             annotationOptions.numberLeader=true
             nextSequenceNumber=max(nextSequenceNumber,(document.annotations.filter{$0.tool == .number}.compactMap{$0.options.numberValue ?? Int($0.text)}.filter{(1...3999).contains($0)}.max() ?? 0)+1)
@@ -507,22 +509,6 @@ func captureFailureMessage(_ error:Error) -> String {
         if index != nil {selectingOCRText=false}
         selectedAnnotation=index
     }
-    func applySelectedStyle() {
-        guard !locked,let index=selectedAnnotation,document.annotations.indices.contains(index) else { return }
-        var item=document.annotations[index]
-        let nextColor=NSColor(color)
-        guard item.color != nextColor || item.width != lineWidth || item.text != text || item.options != annotationOptions else { return }
-        item.color=nextColor;item.width=lineWidth;item.text=text;item.options=annotationOptions
-        let field=Self.continuousField(document.annotations[index],item),now=styleClock()
-        let continuing=lastStyleEdit.map{$0.index == index && $0.field == field && $0.revision == revision && now-$0.time < Self.styleGesturePause} ?? false
-        document.replaceAnnotation(at:index,with:item,continuing:continuing)
-        lastStyleEdit=field.map{(index,$0,revision,now)}
-    }
-    var featureEnabled:()->Bool = {true}
-    var work=FeatureTasks()
-    var recognizeImage:@Sendable (CGImage,Bool)throws->CaptureRecognition = {try CaptureRecognition.recognize($0,includeGeometry:$1)}
-    func performUserAction(_ action:()throws->Void){
-        guard featureEnabled(),let ticket=work.beginOperation() else{return}
     /// Sliders, the colour panel and typing report every tick. Ticks of one control on one annotation
     /// that follow closely, with no other edit between them, share one undo step.
     private enum StyleField {case color,width,text,strength,zoom,opacity,angle,arrowComment}
@@ -555,6 +541,22 @@ func captureFailureMessage(_ error:Error) -> String {
     func transformImage(rotateClockwise:Bool=false,flipHorizontal:Bool=false) throws {
         try requireEditable();guard pinContent==nil else {throw CaptureActionFailure.imageRequired};try document.transform(rotateClockwise:rotateClockwise,flipHorizontal:flipHorizontal)
     }
+    func applySelectedStyle() {
+        guard !locked,let index=selectedAnnotation,document.annotations.indices.contains(index) else { return }
+        var item=document.annotations[index]
+        let nextColor=NSColor(color)
+        guard item.color != nextColor || item.width != lineWidth || item.text != text || item.options != annotationOptions else { return }
+        item.color=nextColor;item.width=lineWidth;item.text=text;item.options=annotationOptions
+        let field=Self.continuousField(document.annotations[index],item),now=styleClock()
+        let continuing=lastStyleEdit.map{$0.index == index && $0.field == field && $0.revision == revision && now-$0.time < Self.styleGesturePause} ?? false
+        document.replaceAnnotation(at:index,with:item,continuing:continuing)
+        lastStyleEdit=field.map{(index,$0,revision,now)}
+    }
+    var featureEnabled:()->Bool = {true}
+    var work=FeatureTasks()
+    var recognizeImage:@Sendable (CGImage,Bool)throws->CaptureRecognition = {try CaptureRecognition.recognize($0,includeGeometry:$1)}
+    func performUserAction(_ action:()throws->Void){
+        guard featureEnabled(),let ticket=work.beginOperation() else{return}
     func undoAnnotation() { guard !locked else{return};document.undo();if let selectedAnnotation {selectAnnotation(selectedAnnotation)} }
     func redoAnnotation() { guard !locked else{return};document.redo();if let selectedAnnotation {selectAnnotation(selectedAnnotation)} }
     func deleteSelected() {
@@ -1003,8 +1005,6 @@ struct CaptureCanvas: NSViewRepresentable {
                 let dy = target.minY < visible.minY || target.maxY > visible.maxY ? visible.midY - target.midY : 0
                 if dx != 0 || dy != 0 { pan = CGPoint(x: pan.x + dx, y: pan.y + dy) }
             }
-            model.imageDisplayScale={ [weak self,weak source=model] in
-                guard let self,let source,self.model === source,self.scale.isFinite,self.scale>0 else{return nil}
         /// A draft that only paints over the image can be drawn on the cached composite. Effects read
         /// the pixels below them at full size, so they still need a render.
         func overlayDraft() -> CaptureAnnotation? {
@@ -1013,6 +1013,8 @@ struct CaptureCanvas: NSViewRepresentable {
                   ![CaptureTool.mosaic,.blur,.eraser,.eraserRect,.spotlight,.magnifier,.watermark].contains(draft.tool) else {return nil}
             return draft
         }
+            model.imageDisplayScale={ [weak self,weak source=model] in
+                guard let self,let source,self.model === source,self.scale.isFinite,self.scale>0 else{return nil}
                 return self.scale
             }
         }
