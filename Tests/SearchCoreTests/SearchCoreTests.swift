@@ -254,4 +254,151 @@ final class SearchCoreTests: XCTestCase {
         try store.markRoot(root.path, count: 1, issue: "Offline", available: false, completed: false)
         XCTAssertTrue(try store.query("Portable Tools").items.isEmpty)
     }
+    func testPinyinWithoutSpacesRanksTheAppAboveNamesStartingWithIt() throws {
+        let store = try SearchStore(directory: directory())
+        let wechat = SearchItem(path: "/Applications/WeChat.app", name: "微信", kind: .application)
+        let notes = SearchItem(path: "/sample/weixin-notes.txt", name: "weixin-notes.txt", kind: .file)
+        try store.replaceApplications([wechat], complete: true)
+        try store.upsert([notes], root: "/sample", generation: "one")
+        try store.markRoot("/sample", count: 1, issue: nil, available: true, completed: true)
+        XCTAssertEqual(try store.query("weixin").items.map(\.path), [wechat.path, notes.path])
+        let exact = SearchItem(path: "/sample/weixin", name: "weixin", kind: .file)
+        XCTAssertEqual(SearchRanking.sorted([notes, wechat, exact], query: "weixin").map(\.path), [exact.path, wechat.path, notes.path])
+        // The Chinese name may only be an alternate, on an English system.
+        let english = SearchItem(path: wechat.path, name: "WeChat", kind: .application, alternateNames: ["微信"])
+        XCTAssertEqual(SearchRanking.sorted([notes, english], query: "weixin").first?.path, wechat.path)
+    }
+    func testCommonPolyphonicWordsUseTheirReadingInRankingAndTheIndex() throws {
+        XCTAssertEqual(SearchText.latin("QQ音乐"), "qq yin yue")
+        XCTAssertEqual(SearchText.latin("音乐.mp3"), "yin yue.mp3")
+        XCTAssertEqual(SearchText.initials("重庆银行"), "cqyh")
+        let store = try SearchStore(directory: directory())
+        let items = ["音乐", "银行流水", "重庆"].map { SearchItem(path: "/sample/" + $0, name: $0, kind: .folder) }
+        try store.upsert(items, root: "/sample", generation: "one")
+        try store.markRoot("/sample", count: 3, issue: nil, available: true, completed: true)
+        XCTAssertEqual(try store.query("yinyue").items.first?.name, "音乐")
+        XCTAssertEqual(try store.query("yinhang").items.first?.name, "银行流水")
+        XCTAssertEqual(try store.query("chongqing").items.first?.name, "重庆")
+    }
+    func testShortQueriesLookOnlyInNames() throws {
+        XCTAssertFalse(try XCTUnwrap(SearchText.matchExpression("us")).contains("words"))
+        XCTAssertFalse(try XCTUnwrap(SearchText.matchExpression("u")).contains("words"))
+        XCTAssertTrue(try XCTUnwrap(SearchText.matchExpression("my report")).contains("words"))
+        let store = try SearchStore(directory: directory())
+        let items = [SearchItem(path: "/Users/x/plan.txt", name: "plan.txt", kind: .file), SearchItem(path: "/Users/x/usage.txt", name: "usage.txt", kind: .file)]
+        try store.upsert(items, root: "/Users/x", generation: "one")
+        try store.markRoot("/Users/x", count: 2, issue: nil, available: true, completed: true)
+        XCTAssertEqual(try store.query("us").items.map(\.name), ["usage.txt"])
+        XCTAssertEqual(try store.query("p").items.map(\.name), ["plan.txt"])
+        try store.setAlias("zz", for: items[0].path)
+        XCTAssertEqual(try store.query("zz").items.map(\.name), ["plan.txt"])
+    }
+    func testRescanningUnchangedFilesWritesNothing() throws {
+        let dir = try directory(), store = try SearchStore(directory: dir)
+        let items = (0..<300).map { SearchItem(path: "/sample/file-\($0).txt", name: "file-\($0).txt", kind: .file, modified: 1_700_000_000.123456 + Double($0)) }
+        try store.upsert(items, root: "/sample", generation: "one")
+        try store.finishScan(root: "/sample", generation: "one", complete: true)
+        let log = dir.appendingPathComponent("index.sqlite-wal").path
+        func written() throws -> Int { try XCTUnwrap(FileManager.default.attributesOfItem(atPath: log)[.size] as? Int) }
+        let before = try written()
+        try store.upsert(items, root: "/sample", generation: "two")
+        try store.finishScan(root: "/sample", generation: "two", complete: true)
+        XCTAssertEqual(try written(), before)
+        try store.upsert(Array(items.dropLast()), root: "/sample", generation: "three")
+        try store.finishScan(root: "/sample", generation: "three", complete: true)
+        XCTAssertGreaterThan(try written(), before)
+        try store.markRoot("/sample", count: 299, issue: nil, available: true, completed: true)
+        XCTAssertTrue(try store.query("file-299").items.filter { $0.name == "file-299.txt" }.isEmpty)
+        XCTAssertEqual(try store.query("file-298").items.first?.name, "file-298.txt")
+    }
+    func testOneUnreadableFolderKeepsItsRowsButNotOtherDeletedFiles() throws {
+        let base = try directory(), root = base.appendingPathComponent("files"), locked = root.appendingPathComponent("locked")
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        for name in ["gone.txt", "kept.txt", "locked/inner.txt"] { try Data().write(to: root.appendingPathComponent(name)) }
+        let store = try SearchStore(directory: base.appendingPathComponent("db"))
+        func scan() throws -> SearchFileScanner.Report {
+            let generation = UUID().uuidString
+            let report = try SearchFileScanner.scan(root: root, preferences: SearchPreferences(), cancellation: SearchCancellation()) { try store.upsert($0, root: root.path, generation: generation) }
+            try store.finishScan(root: root.path, generation: generation, complete: report.reconcilable, unreadable: report.unreadable)
+            return report
+        }
+        XCTAssertTrue(try scan().complete)
+        try store.markRoot(root.path, count: 3, issue: nil, available: true, completed: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+        try XCTSkipIf(FileManager.default.isReadableFile(atPath: locked.path), "Permissions do not apply to this user")
+        try FileManager.default.removeItem(at: root.appendingPathComponent("gone.txt"))
+        let report = try scan()
+        XCTAssertFalse(report.complete); XCTAssertEqual(report.unreadable, [locked.path])
+        XCTAssertTrue(try store.query("gone.txt").items.isEmpty)
+        XCTAssertEqual(try store.query("inner.txt").items.first?.name, "inner.txt")
+        XCTAssertEqual(try store.query("kept.txt").items.first?.name, "kept.txt")
+        // An unreadable or missing root removes nothing.
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: root.path)
+        XCTAssertFalse(try scan().available)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path)
+        try FileManager.default.moveItem(at: root, to: base.appendingPathComponent("elsewhere"))
+        XCTAssertFalse(try scan().reconcilable)
+        XCTAssertEqual(try store.query("kept.txt").items.first?.name, "kept.txt")
+        XCTAssertEqual(try store.query("inner.txt").items.first?.name, "inner.txt")
+    }
+    func testOneBrokenApplicationDoesNotKeepUninstalledOnes() throws {
+        let root = try directory(), store = try SearchStore(directory: directory())
+        func app(_ name: String) throws -> URL {
+            let bundle = root.appendingPathComponent(name + ".app")
+            try FileManager.default.createDirectory(at: bundle.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+            try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "test." + name, "CFBundleName": name], format: .xml, options: 0)
+                .write(to: bundle.appendingPathComponent("Contents/Info.plist"))
+            return bundle
+        }
+        let removed = try app("Removed"), broken = try app("Broken")
+        try store.replaceApplications(ApplicationCatalog.scan(roots: [root]).items, complete: true)
+        let report = ApplicationCatalog.Report(items: [], issues: ["Could not read application metadata"], unreadable: [broken.path])
+        XCTAssertTrue(report.complete)
+        try store.replaceApplications(report.items, complete: report.complete, unreadable: report.unreadable)
+        XCTAssertTrue(try store.query("Removed").items.isEmpty, removed.path)
+        XCTAssertEqual(try store.query("Broken").items.first?.path, broken.path)
+        // A folder named .app without a readable bundle reports itself but not an incomplete scan.
+        try Data().write(to: root.appendingPathComponent("Empty.app"))
+        let scan = ApplicationCatalog.scan(roots: [root])
+        XCTAssertTrue(scan.complete); XCTAssertFalse(scan.issues.isEmpty)
+        XCTAssertEqual(scan.unreadable, [root.path + "/Empty.app"])
+    }
+    func testCatalogIgnoresChurnInsideBundles() {
+        for path in ["/Applications/Tool.app", "/Applications/Vendor", "/Applications/Tool.app/Contents", "/Applications/Tool.app/Contents/Info.plist"] {
+            XCTAssertTrue(ApplicationCatalog.affectsCatalog(path), path)
+        }
+        for path in ["/Applications/Tool.app/Contents/MacOS/tool", "/Applications/Tool.app/Contents/Resources/en.lproj/InfoPlist.strings", "/Applications/Tool.app/Contents/Helpers/Inner.app/Contents/Info.plist"] {
+            XCTAssertFalse(ApplicationCatalog.affectsCatalog(path), path)
+        }
+    }
+    func testLocalizedNamesComeOnlyFromPreferredLanguages() throws {
+        let bundle = try directory().appendingPathComponent("Poly.app")
+        for (language, name) in [("ja", "日本語名"), ("fr", "Nom"), ("zh_CN", "中文名")] {
+            let folder = bundle.appendingPathComponent("Contents/Resources/\(language).lproj")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("\"CFBundleDisplayName\" = \"\(name)\";\n".utf8).write(to: folder.appendingPathComponent("InfoPlist.strings"))
+        }
+        // A better match without its own table must not hide the usable one.
+        try FileManager.default.createDirectory(at: bundle.appendingPathComponent("Contents/Resources/zh-Hans.lproj"), withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "test.poly", "CFBundleName": "Poly"], format: .xml, options: 0)
+            .write(to: bundle.appendingPathComponent("Contents/Info.plist"))
+        let loaded = try XCTUnwrap(Bundle(url: bundle))
+        XCTAssertEqual(ApplicationCatalog.localizedNames(of: loaded, languages: ["zh-Hans-CN", "ja-JP"]), ["中文名", "日本語名"])
+        XCTAssertEqual(ApplicationCatalog.localizedNames(of: loaded, languages: ["de-DE"]), [])
+    }
+    func testKeysFromAnOlderVersionAreDerivedAgainForUnchangedFiles() throws {
+        let dir = try directory(), items = [SearchItem(path: "/sample/音乐", name: "音乐", kind: .folder, modified: 1)]
+        func scan(_ store: SearchStore) throws { try store.upsert(items, root: "/sample", generation: "scan"); try store.finishScan(root: "/sample", generation: "scan", complete: true) }
+        try scan(SearchStore(directory: dir))
+        let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        process.arguments = [dir.appendingPathComponent("index.sqlite").path, "UPDATE entries SET words='old',grams='old'; UPDATE filenames SET words='old',grams='old'; PRAGMA user_version=1;"]
+        try process.run(); process.waitUntilExit(); XCTAssertEqual(process.terminationStatus, 0)
+        let store = try SearchStore(directory: dir)
+        try store.markRoot("/sample", count: 1, issue: nil, available: true, completed: true)
+        XCTAssertTrue(try store.query("yinyue").items.isEmpty)
+        try scan(store)
+        XCTAssertEqual(try store.query("yinyue").items.first?.name, "音乐")
+    }
 }

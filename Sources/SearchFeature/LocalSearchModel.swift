@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 
 @MainActor final class LocalSearchModel: ObservableObject {
     @Published var query = "" {
-        didSet { if query != oldValue { resultLimit = 50; error = nil; submit() } }
+        didSet { if query != oldValue { pendingOpen = false; resultLimit = 50; error = nil; submit() } }
     }
     @Published private(set) var scope: SearchScope = .all
     private(set) var resultLimit = 50
@@ -17,6 +17,7 @@ import UniformTypeIdentifiers
     func selectScope(_ newScope: SearchScope) {
         guard enabled, scope != newScope else { return }
         scope = newScope
+        pendingOpen = false
         resultLimit = 50
         selection = nil
         userSelection = nil
@@ -40,6 +41,8 @@ import UniformTypeIdentifiers
     var discovery:any FeatureDiscoveryAccess=UnavailableFeatureDiscovery()
     @Published private(set) var selection: String?
     private var userSelection: String?
+    /// Return was pressed before the results for the current query and scope arrived.
+    private var pendingOpen = false
     @Published var error: String?
     @Published var showSettings = false
     @Published var aliasTarget: SearchItem?
@@ -96,7 +99,8 @@ import UniformTypeIdentifiers
                 if !busy {
                     if let prefs = try? self.store?.preferences() { self.preferences = prefs }
                 }
-                self.submit()
+                // Opening the panel queries again, so a hidden one does not follow every index change.
+                if self.panel?.window?.isVisible != false { self.submit() }
             }
         }
         self.indexer = indexer; indexer.start()
@@ -113,7 +117,7 @@ import UniformTypeIdentifiers
         }
     }
     func stop() {
-        suspended = true; started = false; lifecycle = UUID(); generation &+= 1
+        suspended = true; started = false; lifecycle = UUID(); generation &+= 1; pendingOpen = false
         cancellation?.cancel(); queryTask?.cancel()
         for task in queries.values { task.cancel() }
         if let indexer { indexer.stop(); retiringIndexers.append(indexer); self.indexer = nil }
@@ -132,7 +136,7 @@ import UniformTypeIdentifiers
     }
     var enabled: Bool { featureOn && !suspended }
     var activeQueries: Int { queries.count }
-    func refresh() { guard featureOn, !suspended else { return };error = nil; indexer?.refresh() }
+    func refresh() { guard featureOn, !suspended else { return };error = nil; indexer?.refresh(userInitiated: true) }
     private var applicationsRefreshed: Date?
     /// Called each time the panel opens. Installs and removals are already caught by the app-folder
     /// watcher, so this safety-net rescan runs at most every five minutes.
@@ -184,10 +188,14 @@ import UniformTypeIdentifiers
                 } else {
                     self.selection = preferred.flatMap { choices.contains($0) ? $0 : nil } ?? choices.first
                 }
+                if self.pendingOpen {
+                    self.pendingOpen = false
+                    if !self.showSettings, !self.presentingDialog { self.openSelected() }
+                }
             } catch is CancellationError { }
             catch {
                 guard let self, current == self.generation else { return }
-                self.error = String(describing: error); self.searching = false
+                self.error = String(describing: error); self.searching = false; self.pendingOpen = false
             }
         }
         queries[taskID] = task; queryTask = task
@@ -195,6 +203,7 @@ import UniformTypeIdentifiers
     private var choiceIDs:[String] {featureChoices.map{"feature:"+$0.id}+visibleItems.map(\.id)}
     func select(_ id: String) {
         userSelection = id
+        pendingOpen = false
         selection = id
     }
     func move(_ delta:Int) {
@@ -284,7 +293,9 @@ import UniformTypeIdentifiers
     func openSelected() {
         if let item=featureChoices.first(where:{"feature:"+$0.id==selection}) {reviewFeature(item)}
         else if let selected {open(selected)}
+        else if searching {pendingOpen=true}
     }
+    func cancelPendingOpen() {pendingOpen=false}
     func open(_ item: SearchItem, using application: URL? = nil) {
         guard enabled else{return}
         guard response.query == query, response.items.contains(where: { $0.id == item.id }) else { return }

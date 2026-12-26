@@ -45,6 +45,22 @@ import MenuBarCore
         XCTAssertTrue(defaults.bool(forKey:MenuBarManager.enabledKey),"module switch preserves the user's management configuration")
         model.start();XCTAssertTrue(model.enabled && model.shortcuts.active)
     }
+    func testAgentAppLaunchedWhileCollapsedJoinsTheAllowedApps() throws {
+        let suite="thermo-menubar-agent-"+UUID().uuidString
+        let defaults=UserDefaults(suiteName:suite)!
+        defer { defaults.removePersistentDomain(forName:suite) }
+        defaults.set(true,forKey:MenuBarManager.enabledKey)
+        var running:Set<String>=["org.example.chat"],applied:[[String]]=[]
+        let controller=MenuBarSessionController {applied.append($0.allowedBundles);return Session()}
+        let model=MenuBarManager(defaults:defaults,accessibilityTrusted:{true},shortcutBackend:MenuBarShortcutTests.Backend(),controller:controller,capabilityAvailable:{true},runningBundles:{running},discover:{[]})
+        defer { model.shutdown() }
+        model.start();model.assign("org.example.chat",to:.hidden);model.setReveal(.collapsed)
+        XCTAssertEqual(applied.count,1)
+        model.reconcileRunningApplications();XCTAssertEqual(applied.count,1,"an unchanged set must not restart the session")
+        running.insert("org.example.agent");model.reconcileRunningApplications()
+        XCTAssertEqual(applied.count,2);XCTAssertTrue(applied.last?.contains("org.example.agent") == true)
+        running.remove("org.example.agent");model.reconcileRunningApplications();XCTAssertEqual(applied.count,2)
+    }
     func testUnconfirmedRestorationRefusesStopAndKeepsRecoveryAvailable() throws {
         let suite="thermo-menubar-recovery-"+UUID().uuidString
         let defaults=UserDefaults(suiteName:suite)!,backend=MenuBarShortcutTests.Backend(),session=Session()

@@ -26,6 +26,17 @@ public enum SearchPaths {
         path == root || (root == "/" ? path.hasPrefix("/") : path.hasPrefix(root + "/"))
     }
     static func childrenPrefix(_ path: String) -> String { path == "/" ? "/" : path + "/" }
+    static func parent(_ path: String) -> String { (path as NSString).deletingLastPathComponent }
+    /// A real folder under exactly this name: not a symlink, nor the old case of a renamed folder.
+    static func isPhysicalFolder(_ path: String) -> Bool {
+        var info = stat()
+        return lstat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR && canonical(path).utf8.elementsEqual(path.utf8)
+    }
+    /// Device and inode, to notice a volume that went away or was replaced during a scan.
+    static func identity(_ path: String) -> [UInt64]? {
+        var info = stat()
+        return stat(path, &info) == 0 ? [UInt64(bitPattern: Int64(info.st_dev)), info.st_ino] : nil
+    }
 }
 
 public struct SearchItem: Codable, Sendable, Equatable, Identifiable {
@@ -126,12 +137,39 @@ public enum SearchText {
         cacheLock.lock()
         if let cached = latinCache[text] { cacheLock.unlock(); return cached }
         cacheLock.unlock()
-        let value = normalized(text.applyingTransform(.toLatin, reverse: false) ?? text)
+        let spelled = spellingPhrases(text)
+        let value = normalized(spelled.applyingTransform(.toLatin, reverse: false) ?? spelled)
         cacheLock.lock()
         if latinCache.count > 50_000 { latinCache.removeAll(keepingCapacity: true) }
         latinCache[text] = value
         cacheLock.unlock()
         return value
+    }
+    /// The system transform reads one character at a time, so 音乐 comes out as "yin le". These common
+    /// app and folder words have a single reading; a phrase that also occurs across other words is left out.
+    /// Changing this table changes stored keys: bump `SearchStore.indexVersion`.
+    private static let phrases: [String: String] = [
+        "音乐": "yin yue", "音樂": "yin yue", "乐器": "yue qi", "乐谱": "yue pu", "银行": "yin hang", "銀行": "yin hang",
+        "行业": "hang ye", "行情": "hang qing", "重庆": "chong qing", "重慶": "chong qing", "重复": "chong fu", "重新": "chong xin",
+        "重置": "chong zhi", "重启": "chong qi", "重命名": "chong ming ming", "长度": "chang du", "长期": "chang qi", "长城": "chang cheng",
+        "长沙": "chang sha", "长春": "chang chun", "长江": "chang jiang", "校长": "xiao zhang", "增长": "zeng zhang", "调查": "diao cha",
+        "调度": "diao du", "成都": "cheng du", "首都": "shou du", "还原": "huan yuan", "地图": "di tu", "地址": "di zhi", "地铁": "di tie",
+        "弹幕": "dan mu", "西藏": "xi zang", "厦门": "xia men"
+    ]
+    private static let phraseStarts = Set(phrases.keys.compactMap(\.first))
+    private static func spellingPhrases(_ text: String) -> String {
+        guard text.contains(where: phraseStarts.contains) else { return text }
+        let chars = Array(text)
+        var result = "", i = 0
+        while i < chars.count {
+            let match = [3, 2].lazy.filter { i + $0 <= chars.count }
+                .compactMap { length in phrases[String(chars[i..<(i + length)])].map { (length, $0) } }.first
+            guard let match else { result.append(chars[i]); i += 1; continue }
+            if let last = result.last, last.isLetter || last.isNumber { result += " " }
+            result += match.1; i += match.0
+            if i < chars.count, chars[i].isLetter || chars[i].isNumber { result += " " }
+        }
+        return result
     }
     private static let cacheLock = NSLock()
     nonisolated(unsafe) private static var latinCache: [String: String] = [:]
@@ -163,13 +201,16 @@ public enum SearchText {
     static func matchExpression(_ query: String) -> String? {
         let parts = normalized(query).split(whereSeparator: { $0.isWhitespace }).map(String.init)
         guard !parts.isEmpty else { return nil }
+        // Words also hold the path. One or two letters would admit every row under a folder such as
+        // /Users, which ranking then rejects, so on their own they are looked up in names only.
+        let namesOnly = parts.allSatisfy { $0.count < 3 }
         return parts.map { part in
             let words = "words : \"" + part.replacingOccurrences(of: "\"", with: "\"\"") + "\"*"
             let keys = grams(part).split(separator: " ").map(String.init)
             let chars = keys.filter { $0.hasPrefix("c") }
             let triples = keys.filter { $0.hasPrefix("g") }
-            var alternatives = [words]
-            if part.count >= 2 || part.unicodeScalars.contains(where: { $0.value > 127 }), !chars.isEmpty { alternatives.append("grams : (" + chars.joined(separator: " AND ") + ")") }
+            var alternatives = namesOnly && !chars.isEmpty ? [] : [words]
+            if namesOnly || part.count >= 2 || part.unicodeScalars.contains(where: { $0.value > 127 }), !chars.isEmpty { alternatives.append("grams : (" + chars.joined(separator: " AND ") + ")") }
             if part.count >= 5, !triples.isEmpty { alternatives.append("grams : (" + triples.joined(separator: " OR ") + ")") }
             return "(" + alternatives.joined(separator: " OR ") + ")"
         }.joined(separator: " AND ")
@@ -187,7 +228,19 @@ public enum SearchRanking {
         if let alias = item.alias, SearchText.normalized(alias) == q { return Match(tier: 100, quality: 0) }
         var best: Match?
         var names = [item.name] + item.alternateNames
-        if !item.name.utf8.allSatisfy({ $0 < 128 }) { names.append(SearchText.latin(item.name)) }
+        let spelled = names.filter { !$0.utf8.allSatisfy { $0 < 128 } }.map(SearchText.latin)
+        names += spelled
+        // Pinyin is typed without spaces: weixin is the whole of 微信, so it sits just below an exact
+        // name and above names that merely start with it.
+        for name in spelled {
+            let compact = name.filter { !$0.isWhitespace }
+            let candidate: Match?
+            if compact == q { candidate = Match(tier: 88, quality: 0) }
+            else if compact.hasPrefix(q) { candidate = Match(tier: 79, quality: -compact.count) }
+            else if let range = compact.range(of: q) { candidate = Match(tier: 64, quality: -compact.distance(from: compact.startIndex, to: range.lowerBound)) }
+            else { candidate = q.count >= 4 && typo(q, compact) ? Match(tier: 40, quality: -compact.count) : nil }
+            if let candidate, best == nil || (candidate.tier, candidate.quality) > (best!.tier, best!.quality) { best = candidate }
+        }
         for name in names {
             let n = SearchText.normalized(name)
             let candidate: Match?
