@@ -41,59 +41,24 @@ public struct ChipPower: Sendable, Equatable {
     }
 }
 
-/// Reads the energy counters macOS keeps for the chip. They come from a private library, found at run time:
-/// where it or its functions are missing, there are simply no readings. Needs no privileges.
+/// Reads the energy counters macOS keeps for the chip. Needs no privileges.
 public actor ChipPowerReader {
-    private struct Library {
-        typealias Copy = @convention(c) (CFString?, CFString?, UInt64, UInt64, UInt64) -> Unmanaged<CFMutableDictionary>?
-        typealias Subscribe = @convention(c) (UnsafeRawPointer?, CFMutableDictionary, UnsafeMutablePointer<Unmanaged<CFMutableDictionary>?>, UInt64, CFTypeRef?) -> Unmanaged<AnyObject>?
-        typealias Sample = @convention(c) (AnyObject, CFMutableDictionary, CFTypeRef?) -> Unmanaged<CFDictionary>?
-        typealias Delta = @convention(c) (CFDictionary, CFDictionary, CFTypeRef?) -> Unmanaged<CFDictionary>?
-        typealias Text = @convention(c) (CFDictionary) -> Unmanaged<CFString>?
-        typealias Value = @convention(c) (CFDictionary, Int32) -> Int64
-        let copy: Copy, subscribe: Subscribe, sample: Sample, delta: Delta, name: Text, unit: Text, value: Value
+    private let report = ChipReport(group: "Energy Model")
+    private var previous: UInt64?
 
-        init?() {
-            guard let handle = dlopen("/usr/lib/libIOReport.dylib", RTLD_NOW) else { return nil }
-            func find<T>(_ symbol: String, _ type: T.Type) -> T? { dlsym(handle, symbol).map { unsafeBitCast($0, to: type) } }
-            guard let copy = find("IOReportCopyChannelsInGroup", Copy.self), let subscribe = find("IOReportCreateSubscription", Subscribe.self),
-                  let sample = find("IOReportCreateSamples", Sample.self), let delta = find("IOReportCreateSamplesDelta", Delta.self),
-                  let name = find("IOReportChannelGetChannelName", Text.self), let unit = find("IOReportChannelGetUnitLabel", Text.self),
-                  let value = find("IOReportSimpleGetIntegerValue", Value.self) else { return nil }
-            self.copy = copy; self.subscribe = subscribe; self.sample = sample; self.delta = delta
-            self.name = name; self.unit = unit; self.value = value
-        }
-    }
-    private let library: Library?
-    private var channels: CFMutableDictionary?
-    private var subscription: AnyObject?
-    private var previous: (sample: CFDictionary, at: UInt64)?
-
-    public init() {
-        let library = Library()
-        self.library = library
-        guard let library, let all = library.copy("Energy Model" as CFString, nil, 0, 0, 0)?.takeRetainedValue() else { return }
-        var accepted: Unmanaged<CFMutableDictionary>?
-        subscription = library.subscribe(nil, all, &accepted, 0, nil)?.takeRetainedValue()
-        channels = accepted?.takeRetainedValue() ?? all
-    }
+    public init() {}
     /// False on Intel Macs, which have no such counters.
-    public var available: Bool { subscription != nil }
+    public var available: Bool { report != nil }
 
     /// Nil the first time: a rate needs two readings.
     public func read() -> ChipPower? {
-        guard let library, let subscription, let channels,
-              let now = library.sample(subscription, channels, nil)?.takeRetainedValue() else { return nil }
+        guard let report, let list = report.change() else { return nil }
         let time = DispatchTime.now().uptimeNanoseconds
-        defer { previous = (now, time) }
-        guard let previous, time > previous.at, let difference = library.delta(previous.sample, now, nil)?.takeRetainedValue(),
-              let list = (difference as NSDictionary)["IOReportChannels"] as? [NSDictionary] else { return nil }
-        let values = list.compactMap { entry -> ChipPower.Channel? in
-            let channel = entry as CFDictionary
-            guard let name = library.name(channel)?.takeUnretainedValue() as String?,
-                  let unit = library.unit(channel)?.takeUnretainedValue() as String? else { return nil }
-            return .init(name: name, unit: unit.trimmingCharacters(in: .whitespaces), value: library.value(channel, 0))
-        }
-        return ChipPower(channels: values, seconds: Double(time - previous.at) / 1e9)
+        defer { previous = time }
+        guard let previous, time > previous else { return nil }
+        return ChipPower(channels: list.compactMap { channel in
+            guard let name = report.name(channel), let unit = report.unit(channel) else { return nil }
+            return .init(name: name, unit: unit, value: report.value(channel))
+        }, seconds: Double(time - previous) / 1e9)
     }
 }

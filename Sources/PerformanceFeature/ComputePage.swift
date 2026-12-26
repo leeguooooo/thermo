@@ -182,6 +182,7 @@ struct ComputePage: View {
             }
             if gpu { hero } else {
                 cpuReview
+                CoreSpeedSection()
                 LoadReplay()
             }
             programsSection
