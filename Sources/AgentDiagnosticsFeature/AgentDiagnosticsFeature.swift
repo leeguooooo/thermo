@@ -40,7 +40,7 @@ package enum AgentDiagnosticsFeature {
         }
     }
     var status:NativeFeatureStatus {.init(modelLoaded:true,sampling:scanner.scanning,snapshotReady:scanner.report != nil && !scanner.scanning)}
-    func retireVisibility(){scanner.stopScan();scanner.toolUsage.stop();scanner.mcpBatch.cancel()}
+    func retireVisibility(){scanner.pauseScan();scanner.toolUsage.stop();scanner.mcpBatch.cancel()}
     func quitBlocker()->NativeFeatureBlocker? {
         guard !scanner.canStopFeature else{return nil}
         return .init(reason:tr("Wait for the confirmed agent configuration changes before switching diagnostics off."),route:AgentDiagnosticsFeature.route(nil))

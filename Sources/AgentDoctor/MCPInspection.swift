@@ -105,7 +105,7 @@ extension AgentDoctor {
         }
         guard matches.count == 1, let server = matches.first else {
             return MCPInspection(generated: env.now, name: Redact.text(name), agent: agent ?? "",
-                                 message: matches.isEmpty ? "No matching MCP configuration." : "Multiple configurations match; select an exact item id from agents list mcp.")
+                                 message: matches.isEmpty ? tr("No matching MCP configuration.") : tr("Multiple configurations match; select an exact item id from agents list mcp."))
         }
         return MCPInspector.inspect(server, env: env, timeout: timeout, protocolMode: protocolMode)
     }

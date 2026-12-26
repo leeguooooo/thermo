@@ -172,7 +172,7 @@ extension ConfigChecks {
                 offer(.fix, orphans.count == 1 ? tr("End leftover process") : tr("End %1$@ leftover processes", String(orphans.count)),
                       tr("Sends SIGTERM to %1$@ (pid %2$@). The process that started them has exited; an agent that needs one again starts a fresh copy. Each pid is checked again first, so a reused pid is never hit.",
                          name, pids(orphans)),
-                      end(orphans), destructive: !leaked)
+                      end(orphans), destructive: !leaked, bulk: leaked)
             }
             // Outdated copies still attached to a live session: ending them cuts that session off from the server.
             let attachedStale = stale.filter { !$0.detached }
@@ -188,7 +188,8 @@ extension ConfigChecks {
                             tr("PID %1$@ is using %2$@%% CPU — a busy loop in a helper heats the Mac and drains battery", String(m.row.pid), String(Int(m.row.cpu))),
                             fix: tr("sample %1$@ 5   # see what it is doing; end it if it is stuck", String(m.row.pid))))
                 if killable {
-                    offer(.fix, tr("End PID %1$@", String(m.row.pid)), tr("Sends SIGTERM to PID %1$@.", String(m.row.pid)), end([m]), destructive: true)
+                    // Busy is not broken: a live session may be waiting for it, so never part of "Fix all".
+                    offer(.fix, tr("End PID %1$@", String(m.row.pid)), tr("Sends SIGTERM to PID %1$@.", String(m.row.pid)), end([m]), destructive: true, bulk: false)
                 }
             }
             // One stdio MCP server per session adds up.

@@ -53,7 +53,7 @@ final class PrivacyToolsModel: ObservableObject {
             await MainActor.run {
                 guard self.work.acceptsWork else{return}
                 switch result {
-                case let .success(profiles):self.profiles=profiles;self.result=tr("Browser profile scan completed.")
+                case let .success(profiles):self.profiles=profiles;self.result=profiles.isEmpty ? tr("No supported browser profiles were found."):tr("Browser profile scan completed.")
                 case let .failure(error):self.result=error.localizedDescription
                 }
                 self.busy=false

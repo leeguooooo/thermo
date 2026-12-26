@@ -62,6 +62,37 @@ final class ActionTests: XCTestCase {
         XCTAssertFalse(log.contains("fixture-sensitive-value"))
     }
 
+    func testFailureWithoutOutputStillSaysWhy() {
+        var environment = env
+        environment.execute = { _, _, _ in (127, "\n") }
+        let action = Action(id: "t", kind: .fix, title: "t", summary: "", steps: [.run(tool: "/x/tool", args: [], cwd: nil)], destructive: false)
+        XCTAssertTrue(ActionRunner.perform(action, env: environment).log.last?.contains("exited with status 127") ?? false)
+    }
+
+    /// codex and npx are `#!/usr/bin/env node` scripts, and an app started by Finder has no node on its PATH.
+    func testToolsFindTheirInterpreterOnTheSearchPath() throws {
+        for (name, text) in [("fixture-node", "#!/bin/sh\necho ran\n"), ("fixture-cli", "#!/usr/bin/env fixture-node\n")] {
+            try write("tools/" + name, text)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path("tools/" + name))
+        }
+        let environment = DoctorEnvironment(home: home, path: [path("tools"), "/usr/bin", "/bin"])
+        let result = environment.execute(path("tools/fixture-cli"), [], nil)
+        XCTAssertEqual(result.status, 0, result.output)
+        XCTAssertEqual(environment.run(path("tools/fixture-cli"), [])?.trimmingCharacters(in: .whitespacesAndNewlines), "ran")
+    }
+
+    func testRemovingOneHookDoesNotHandItsIdentityToTheNext() throws {
+        try write(".claude/settings.json", #"{"hooks": {"Stop": [{"hooks": [{"command": "/nope/a"}, {"command": "/nope/b"}, {"command": "/nope/b"}]}]}}"#)
+        let before = AgentDoctor.run(env).items.filter { $0.area == .hooks }
+        XCTAssertEqual(Set(before.map(\.id)).count, 3, "identical hooks stay separate items")
+        let first = try XCTUnwrap(before.first { $0.detail == "/nope/a" })
+        XCTAssertTrue(ActionRunner.perform(try XCTUnwrap(first.actions.first), env: env).ok)
+        let after = AgentDoctor.run(env).items.filter { $0.area == .hooks }
+        XCTAssertEqual(after.count, 2)
+        XCTAssertFalse(after.contains { $0.id == first.id })
+        XCTAssertTrue(Set(after.map(\.id)).isSubset(of: Set(before.map(\.id))))
+    }
+
     func testUnlinkRemovesLinkNotTarget() throws {
         try write(".agents/skills/x/SKILL.md", "---\ndescription: d\n---")
         try fm.createDirectory(at: home.appendingPathComponent(".claude/skills"), withIntermediateDirectories: true)
