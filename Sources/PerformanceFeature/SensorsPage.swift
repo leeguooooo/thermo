@@ -14,6 +14,7 @@ struct SensorsPage: View {
     @AppStorage("sensors.hottestFirst") private var hottestFirst = false
     @State private var search = ""
     @State private var ports: [PortStatus] = []
+    @State private var drives: [DriveHealth] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -31,6 +32,8 @@ struct SensorsPage: View {
                 }
                 let showPorts = !ports.isEmpty && PortsSection.matches(search)
                 if showPorts { PortsSection(ports: ports) }
+                let showDrives = !drives.isEmpty && DriveHealthSection.matches(search)
+                if showDrives { DriveHealthSection(drives: drives) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: Theme.Space.l, alignment: .top)], alignment: .leading,
                           spacing: Theme.Space.l) {
                     ForEach(SensorGroup.allCases, id: \.self) { g in
@@ -44,7 +47,7 @@ struct SensorsPage: View {
                     electrical(tr("Voltage"), voltages, "%.3f V")
                     electrical(tr("Current"), currents, "%.3f A")
                 }
-                if temperatures.matches.isEmpty && power.isEmpty && voltages.isEmpty && currents.isEmpty && !showBattery && !showPorts {
+                if temperatures.matches.isEmpty && power.isEmpty && voltages.isEmpty && currents.isEmpty && !showBattery && !showPorts && !showDrives {
                     InspectorPanel { EmptyState(symbol: "magnifyingglass", title: tr("No matching sensors")) }
                 }
             } else {
@@ -56,6 +59,8 @@ struct SensorsPage: View {
         .onChange(of: includeUnnamed) { monitor.showUnnamedSensors($0) }
         .onDisappear { monitor.showUnnamedSensors(false) }
         .task { await PortsSection.watch { if ports != $0 { ports = $0 } } }
+        // Wear changes over weeks: once per visit is enough.
+        .task { drives = await Task.detached(priority: .utility) { DriveHealth.read() }.value }
     }
 
     /// The hottest sensor in large type, then the hottest reading of each group beside it.

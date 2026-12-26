@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 #include "awdl.h"
+#include "ssd.h"
 
 /* Error codes. Negative values are thermo errors; positive values are raw kern_return_t. */
 enum {
