@@ -13,6 +13,7 @@ struct SensorsPage: View {
     @AppStorage(Settings.unnamedSensors) private var includeUnnamed = false
     @AppStorage("sensors.hottestFirst") private var hottestFirst = false
     @State private var search = ""
+    @State private var ports: [PortStatus] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -28,6 +29,8 @@ struct SensorsPage: View {
                 if let battery = s.battery, showBattery {
                     BatteryDetails(battery: battery, fahrenheit: fahrenheit)
                 }
+                let showPorts = !ports.isEmpty && PortsSection.matches(search)
+                if showPorts { PortsSection(ports: ports) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: Theme.Space.l, alignment: .top)], alignment: .leading,
                           spacing: Theme.Space.l) {
                     ForEach(SensorGroup.allCases, id: \.self) { g in
@@ -41,7 +44,7 @@ struct SensorsPage: View {
                     electrical(tr("Voltage"), voltages, "%.3f V")
                     electrical(tr("Current"), currents, "%.3f A")
                 }
-                if temperatures.matches.isEmpty && power.isEmpty && voltages.isEmpty && currents.isEmpty && !showBattery {
+                if temperatures.matches.isEmpty && power.isEmpty && voltages.isEmpty && currents.isEmpty && !showBattery && !showPorts {
                     InspectorPanel { EmptyState(symbol: "magnifyingglass", title: tr("No matching sensors")) }
                 }
             } else {
@@ -52,6 +55,7 @@ struct SensorsPage: View {
         .onAppear { monitor.showUnnamedSensors(includeUnnamed) }
         .onChange(of: includeUnnamed) { monitor.showUnnamedSensors($0) }
         .onDisappear { monitor.showUnnamedSensors(false) }
+        .task { await PortsSection.watch { if ports != $0 { ports = $0 } } }
     }
 
     /// The hottest sensor in large type, then the hottest reading of each group beside it.
