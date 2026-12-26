@@ -16,6 +16,19 @@ final class PanelSamplingTests: XCTestCase {
         XCTAssertEqual(PerformanceCompactView.statusText(pulse, hottest: nil), pulse.verdictText)
     }
 
+    @MainActor func testOverviewDoesNotCallARedTemperatureFine() {
+        var pulse = MachinePulse(load1: 0, load5: 0, cores: 8, thermal: .nominal, memory: .normal,
+                                 swapUsedMB: 0, hogs: [], sampled: Date())
+        XCTAssertTrue(OverviewPage.hotWithoutWarning(pulse, hottest: 108))
+        XCTAssertFalse(OverviewPage.hotWithoutWarning(pulse, hottest: 84))
+        XCTAssertFalse(OverviewPage.hotWithoutWarning(pulse, hottest: nil))
+        XCTAssertFalse(OverviewPage.hotWithoutWarning(pulse, hottest: .nan))
+        XCTAssertFalse(OverviewPage.hotWithoutWarning(nil, hottest: 108))
+        // A real warning keeps its own words.
+        pulse.thermal = .critical
+        XCTAssertFalse(OverviewPage.hotWithoutWarning(pulse, hottest: 108))
+    }
+
     @MainActor func testMenuSparklineKeepsMissingTimeSlotsAndIsolatedReadings() {
         let runs = Sparkline.runs([2, 4, nil, 0, .nan, -1, 7])
         XCTAssertEqual(runs.map { $0.map(\.x) }, [[0, 1], [3], [6]])

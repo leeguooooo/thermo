@@ -119,26 +119,36 @@ struct OverviewPage: View {
 
     // MARK: Headline
 
+    /// The hottest reading is red while nothing else asks for attention. A green check under it would contradict it.
+    static func hotWithoutWarning(_ pulse: MachinePulse?, hottest: Double?) -> Bool {
+        guard let pulse, pulse.verdict == .ok, let hottest, hottest.isFinite else { return false }
+        return heatColor(hottest) == Theme.danger
+    }
+
     var severityColor: Color {
         guard pulse.current != nil else { return Theme.textTertiary }
+        if hotOnly { return Theme.caution }
         if pulse.severity == .green { return Theme.good }
         if pulse.severity == .red { return Theme.danger }
         return Theme.caution
     }
 
+    private var hotOnly: Bool { Self.hotWithoutWarning(pulse.current, hottest: monitor.snapshot?.maximumKnownTemperature) }
+
     /// The verdict and, when one source explains it, who that source is: one sentence in bold,
     /// the rest quieter under it.
     var headline: some View {
-        let current = pulse.current
+        let current = pulse.current, hotOnly = hotOnly
+        let title = current.map { hotOnly ? tr("Running hot; thermal pressure: %1$@", MachinePulse.thermalName($0.thermal)) : pulse.verdict }
         return HStack(alignment: .top, spacing: Theme.Space.m) {
             ZStack {
                 Circle().fill(severityColor.opacity(0.16))
-                Image(systemName: current == nil ? "hourglass" : pulse.severity == .green ? "checkmark" : "exclamationmark")
+                Image(systemName: current == nil ? "hourglass" : hotOnly ? "thermometer.high" : pulse.severity == .green ? "checkmark" : "exclamationmark")
                     .font(.system(size: 13, weight: .bold)).foregroundStyle(severityColor)
             }
             .frame(width: 28, height: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                Text(current == nil ? tr("Checking what your Mac is busy with…") : pulse.verdict)
+                Text(title ?? tr("Checking what your Mac is busy with…"))
                     .font(Theme.heading).foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let current, let source = Self.sourceText(current) ?? current.culpritText {
@@ -155,7 +165,7 @@ struct OverviewPage: View {
         .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
         .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(severityColor.opacity(current == nil ? 0.04 : 0.07)))
         .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(severityColor.opacity(0.22)))
-        .animation(Theme.gentle.unlessReduced(reduceMotion), value: pulse.severity)
+        .animation(Theme.gentle.unlessReduced(reduceMotion), value: severityColor)
         .accessibilityElement(children: .combine)
     }
 

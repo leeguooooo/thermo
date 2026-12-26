@@ -1060,6 +1060,8 @@ let zhHans: [String: String] = [
     "Measurement stopped. Complete previous results are kept; newly measured locations may be partial.": "测量已停止，保留上次完整结果；本次测得的位置可能只覆盖部分内容。",
     "Applying…": "正在应用…",
     "Thermal pressure": "系统热压力",
+    "Running hot; thermal pressure: %1$@": "温度偏高，系统热压力：%1$@",
+    "Show the rest of the sidebar": "显示侧栏其余内容",
     "Previous results stay visible until each location is measured again.": "重新测量各位置时，会暂时保留上次结果。",
     "Load is high, but no single program stands out.": "负载较高，没有单个程序占据主要部分。",
     "%1$@ of memory has been moved to the disk, memory pressure may be contributing to slow responses. %2$@ uses the most (%3$@).": "已有 %1$@ 内存被挪到硬盘上，内存压力可能影响响应。占用最多的是 %2$@（%3$@）。",

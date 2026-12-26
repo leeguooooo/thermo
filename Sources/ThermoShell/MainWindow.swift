@@ -414,6 +414,11 @@ private struct MonitorErrorBanner: View {
 
 // MARK: - Sidebar
 
+private struct SidebarContinues: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 struct MainSidebar: View {
     @Binding var page: MainPage
     var nativeGroups: [NativeSidebarGroup] = []
@@ -422,6 +427,9 @@ struct MainSidebar: View {
 
     @Namespace private var selectionSpace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Rows continue below the visible part of the list.
+    @State private var continues = false
+    private static let listSpace = "sidebar-list", listEnd = "sidebar-end"
 
     @ViewBuilder func moduleRows(_ section: NativeSidebarLocation) -> some View {
         ForEach(nativeGroups.filter{$0.location==section}) {group in
@@ -459,6 +467,7 @@ struct MainSidebar: View {
             .help(tr("Find a page or tool") + " (⌘K)")
             .padding(.horizontal, 10).padding(.bottom, 8)
             ScrollViewReader { scroller in
+            GeometryReader { area in
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
                     if !pinned.isEmpty {
@@ -514,13 +523,21 @@ struct MainSidebar: View {
                         header(tr("AI Agent Diagnostics"))
                         moduleRows(.agents)
                     }
+                    Color.clear.frame(height: 8).id(Self.listEnd).accessibilityHidden(true)
                 }
-                .padding(.bottom, 8)
+                .background(GeometryReader { list in
+                    Color.clear.preference(key: SidebarContinues.self, value: list.frame(in: .named(Self.listSpace)).maxY > area.size.height + 12)
+                })
             }
+            .coordinateSpace(name: Self.listSpace)
+            .onPreferenceChange(SidebarContinues.self) { continues = $0 }
+            // When the lower edge falls between two rows the list looks finished, so say that it goes on.
+            .overlay(alignment: .bottom) { if continues { more(scroller) } }
             // Keep the active destination in the scrollable area above the fixed footer.
             .onAppear { DispatchQueue.main.async { scroller.scrollTo(page) } }
             .onChange(of: page) { p in
                 DispatchQueue.main.async { withAnimation(Theme.standard.unlessReduced(reduceMotion)) { scroller.scrollTo(p) } }
+            }
             }
             }
             Rectangle().fill(Theme.hairline).frame(height: 1).padding(.horizontal, 14)
@@ -532,6 +549,20 @@ struct MainSidebar: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .animation(Theme.standard.unlessReduced(reduceMotion), value: page)
+    }
+
+    private func more(_ scroller: ScrollViewProxy) -> some View {
+        ZStack(alignment: .bottom) {
+            LinearGradient(colors: [Theme.canvasDeep.opacity(0), Theme.canvasDeep], startPoint: .top, endPoint: .bottom)
+                .frame(height: 34).allowsHitTesting(false)
+            Button {
+                withAnimation(Theme.standard.unlessReduced(reduceMotion)) { scroller.scrollTo(Self.listEnd, anchor: .bottom) }
+            } label: {
+                Image(systemName: "chevron.compact.down").font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary).frame(width: 44, height: 18).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help(tr("Show the rest of the sidebar")).accessibilityLabel(tr("Show the rest of the sidebar"))
+        }
     }
 
     func header(_ title: String) -> some View {
