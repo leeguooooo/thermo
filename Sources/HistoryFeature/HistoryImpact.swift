@@ -39,6 +39,15 @@ enum HistoryRecovery: CaseIterable {
     }
 }
 
+/// What the list is narrowed to. Kept with the model, so opening a record's page and going Back finds the same list.
+struct HistoryFilters: Equatable {
+    /// Empty: every kind. Automatic tab grouping writes an entry every few minutes, so one kind can bury the rest.
+    var feature = ""
+    var query = ""
+    var outcome = HistoryOutcome.all
+    var recovery = HistoryRecovery.all
+}
+
 struct HistoryImpact: View {
     let record: OperationRecord
     let parentSearch: String

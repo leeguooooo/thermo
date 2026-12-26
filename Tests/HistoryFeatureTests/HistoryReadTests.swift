@@ -1,6 +1,8 @@
 import XCTest
 import Foundation
 import AgentCore
+import ModuleKit
+import NativeFeatureAPI
 @testable import CleanKit
 @testable import HistoryFeature
 
@@ -81,6 +83,42 @@ final class HistoryReadTests: XCTestCase {
         XCTAssertEqual(model.records.map(\.id), ["fresh"]); XCTAssertNil(model.readIssue)
         model.load(); await finish(model)
         XCTAssertTrue(model.records.isEmpty); XCTAssertNil(model.readIssue)
+    }
+
+    @MainActor func testFrequentAutomaticEntriesDoNotPushAnOlderCleanupOutOfTheList() async {
+        var records = (0..<2000).map { n in
+            OperationRecord(id: "tabs-\(n)", time: Date(timeIntervalSince1970: Double(10_000 - n)), feature: "tabs", action: "organize", items: [.init(target: "Chrome", status: "done")])
+        }
+        records.append(OperationRecord(id: "cleanup", time: Date(timeIntervalSince1970: 1), feature: "clean", action: "trash", items: [.init(target: "/fixture", status: "done")]))
+        let all = records
+        let model = HistoryModel(reader: { .init(records: all) })
+        model.load(); await finish(model)
+        XCTAssertEqual(model.records.filter { $0.feature == "tabs" }.count, 300)
+        XCTAssertEqual(model.records.first?.id, "tabs-0")
+        XCTAssertEqual(model.records.last?.id, "cleanup")
+    }
+
+    @MainActor func testFiltersSurviveLeavingThePageAndEndWithTheWindow() async throws {
+        let kept = OperationRecord(id: "kept", feature: "clean", action: "trash", items: [.init(target: "/fixture/cache", status: "failed")])
+        let other = record("other"), services = TestHistoryServices()
+        var made: [HistoryModel] = []
+        let manifest = BuiltinModuleManifests.history
+        let store = NativeFeatureStore(definitions: [.init(manifest: manifest, makeSession: { availability in
+            HistorySession(availability: availability, services: services, makeModel: { gate, _ in
+                let model = HistoryModel(enabled: gate, reader: { .init(records: [kept, other]) }); made.append(model); return model
+            })
+        })], enabled: { _ in true })
+        let route = NativeFeatureRoute(manifest.id, "home")
+        _ = store.page(route)
+        let model = try XCTUnwrap(made.first)
+        model.load(); await finish(model)
+        model.filters = .init(feature: "clean", query: "cache", outcome: .failed)
+        _ = store.page(route)
+        XCTAssertEqual(made.count, 1)
+        XCTAssertEqual(HistoryPage(model: model, services: services).days.flatMap(\.1).map(\.id), ["kept"])
+        store.retireVisibility()
+        XCTAssertEqual(model.filters, .init())
+        XCTAssertEqual(HistoryPage(model: model, services: services).days.flatMap(\.1).count, 2)
     }
 
     @MainActor func testPartialReadUpdatesKnownIDsWithoutDroppingPreviouslyVerifiedRecords() async {

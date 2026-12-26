@@ -27,7 +27,7 @@ public enum SetupShare {
         "focus.focusMinutes": .int, "focus.shortBreakMinutes": .int, "focus.longBreakMinutes": .int,
         "focus.longBreakEvery": .int, "focus.autoStartFocusAfterBreak": .bool, "focus.showProgressIcon": .bool,
         "focus.startOnLaunch": .bool,
-        "dev.thermo.search.switchToASCIIInput": .bool, "dev.thermo.cleanScreen.duration": .double,
+        "dev.thermo.search.switchToASCIIInput": .bool, "dev.thermo.cleanScreen.duration": .choice,
         "module.discovery.recommendations.enabled": .bool,
     ]
 

@@ -30,6 +30,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             searchEnabled: ModuleCenter.shared.isOn(BuiltinModuleManifests.search.id),
             appsEnabled: ModuleCenter.shared.isOn(BuiltinModuleManifests.apps.id),
             spaceEnabled: ModuleCenter.shared.isOn(BuiltinModuleManifests.space.id),
+            diskEnabled: ModuleCenter.shared.isOn(BuiltinModuleManifests.disk.id),
+            claudeEnabled: ModuleCenter.shared.isOn(BuiltinModuleManifests.claude.id),
             browserEnabled:ModuleCenter.shared.isOn(BuiltinModuleManifests.browser.id),connectionsEnabled:ModuleCenter.shared.isOn(BuiltinModuleManifests.connections.id),historyEnabled:ModuleCenter.shared.isOn(BuiltinModuleManifests.history.id),agentsEnabled:ModuleCenter.shared.isOn(BuiltinModuleManifests.agents.id),checkupEnabled:ModuleCenter.shared.isOn(BuiltinModuleManifests.checkup.id),
             hasBattery: battery,
             keepAwakeEnabled: ModuleCenter.shared.isOn(ShellTool.keepAwake.manifest.id),

@@ -15,6 +15,8 @@ struct StatusMenuLayout {
         var searchEnabled: Bool = true
         var appsEnabled: Bool = true
         var spaceEnabled: Bool = true
+        var diskEnabled: Bool = true
+        var claudeEnabled: Bool = true
         var browserEnabled:Bool = true
         var connectionsEnabled:Bool = true
         var historyEnabled:Bool = true
@@ -155,11 +157,10 @@ struct StatusMenuLayout {
             default: return true
             }
         }
-        productItems.append(.menuGroup(MenuGroup(
-            title: "System & hardware",
-            leaves: systemLeaves,
-            hasActiveHint: false
-        )))
+        // A group whose features are all off has nothing to open.
+        if !systemLeaves.isEmpty {
+            productItems.append(.menuGroup(MenuGroup(title: "System & hardware", leaves: systemLeaves, hasActiveHint: false)))
+        }
         
         // 6. Clean & storage (Menu Group)
         let cleanLeaves: [LeafAction] = [
@@ -170,14 +171,13 @@ struct StatusMenuLayout {
             switch item {
             case .software:return context.appsEnabled
             case .spaceLens:return context.spaceEnabled
+            case .smartScan:return context.diskEnabled
             default:return true
             }
         }
-        productItems.append(.menuGroup(MenuGroup(
-            title: "Clean & storage",
-            leaves: cleanLeaves,
-            hasActiveHint: false
-        )))
+        if !cleanLeaves.isEmpty {
+            productItems.append(.menuGroup(MenuGroup(title: "Clean & storage", leaves: cleanLeaves, hasActiveHint: false)))
+        }
         
         // 7. More tools (Menu Group)
         var moreToolsLeaves: [LeafAction] = [
@@ -191,6 +191,7 @@ struct StatusMenuLayout {
         }
         moreToolsLeaves.removeAll{
             switch $0 {
+            case .claudeTools:return !context.claudeEnabled
             case .smartCheck:return !context.agentsEnabled
             case .cleanScreen:return !context.cleanScreenEnabled
             case .networkLowLatency:return !context.lowLatencyEnabled
@@ -201,11 +202,9 @@ struct StatusMenuLayout {
         let moreToolsActive = (context.cleanScreenEnabled && context.moreToolsActiveStates.cleanScreenActive) ||
                                (context.lowLatencyEnabled && context.moreToolsActiveStates.lowLatencyActive) ||
                                (context.hasBattery && context.batteryProtectionEnabled && context.moreToolsActiveStates.batteryProtectionActive)
-        productItems.append(.menuGroup(MenuGroup(
-            title: "More tools",
-            leaves: moreToolsLeaves,
-            hasActiveHint: moreToolsActive
-        )))
+        if !moreToolsLeaves.isEmpty {
+            productItems.append(.menuGroup(MenuGroup(title: "More tools", leaves: moreToolsLeaves, hasActiveHint: moreToolsActive)))
+        }
         
         // 8. Keep awake (Direct Status Item)
         if context.keepAwakeEnabled {

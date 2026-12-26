@@ -41,6 +41,18 @@ import XCTest
         var c=context();c.spaceEnabled=false;let menu=StatusMenuLayout.make(context:c)
         XCTAssertFalse(leaves(menu,"Clean & storage").contains("spaceLens"));XCTAssertTrue(leaves(menu,"Clean & storage").contains("software"));XCTAssertTrue(leaves(menu,"Clean & storage").contains("smartScan"))
     }
+    func testDisabledCleanupAndClaudeToolsLeaveTheQuickMenu() {
+        var c=context();c.diskEnabled=false;c.claudeEnabled=false;let menu=StatusMenuLayout.make(context:c)
+        XCTAssertFalse(leaves(menu,"Clean & storage").contains("smartScan"));XCTAssertTrue(leaves(menu,"Clean & storage").contains("spaceLens"))
+        XCTAssertFalse(leaves(menu,"More tools").contains("claudeTools"));XCTAssertTrue(leaves(menu,"More tools").contains("smartCheck"))
+    }
+    func testAGroupWithEveryFeatureOffDisappearsInsteadOfOpeningEmpty() {
+        var c=context(battery:false)
+        c.diskEnabled=false;c.spaceEnabled=false;c.appsEnabled=false
+        c.claudeEnabled=false;c.agentsEnabled=false;c.cleanScreenEnabled=false;c.lowLatencyEnabled=false
+        c.performanceEnabled=false;c.checkupEnabled=false;c.connectionsEnabled=false;c.browserEnabled=false
+        XCTAssertFalse(StatusMenuLayout.make(context:c).productItems.contains{if case .menuGroup=$0{return true};return false})
+    }
     func testProductFirstLevelOrderMatchesSpec() {
         let menu=StatusMenuLayout.make(context:context())
         let order=menu.productItems.map{item->String in

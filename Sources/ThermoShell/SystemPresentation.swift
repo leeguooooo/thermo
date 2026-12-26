@@ -9,7 +9,13 @@ import ThermoKit
     let administration: any HelperAdministration
     private var observations=Set<AnyCancellable>()
     private var lastSnapshot:Date?
-    @Published var iconHidden=false
+    /// Read again every two seconds, so closing the notice is remembered apart from it.
+    @Published var iconHidden=false {
+        didSet {if !iconHidden,iconNoticeDismissed {iconNoticeDismissed=false}}
+    }
+    @Published private(set) var iconNoticeDismissed=false
+    var showsIconNotice:Bool {iconHidden && !iconNoticeDismissed}
+    func dismissIconNotice() {iconNoticeDismissed=true}
     @Published var popoverOpen=false
     @Published var windowOpen=false
     var onUpdate:((Snapshot)->Void)?

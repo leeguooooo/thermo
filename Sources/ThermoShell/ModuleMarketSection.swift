@@ -16,6 +16,8 @@ import ThermoUI
     @Published private(set) var loading = false
     @Published private(set) var loaded = false
     @Published private(set) var usingCachedCopy = false
+    /// The registry could not be read and there is no saved copy: not the same as an empty registry.
+    @Published private(set) var unreachable = false
     @Published private(set) var working: String?
     @Published var message: String?
     let store: ModuleMarketStore
@@ -54,10 +56,11 @@ import ThermoUI
         Task { [self] in
             let data = await fetch(Self.registryURL)
             if let data, let registry = ModuleRegistry.decode(data) {
-                cache.write(data, as: "module-registry.json"); listings = registry.modules; usingCachedCopy = false
-            } else if listings.isEmpty, let cached = cache.read("module-registry.json").flatMap(ModuleRegistry.decode) {
-                listings = cached.modules; usingCachedCopy = true
-            }
+                cache.write(data, as: "module-registry.json"); listings = registry.modules
+                usingCachedCopy = false; unreachable = false
+            } else if let cached = cache.read("module-registry.json").flatMap(ModuleRegistry.decode) {
+                listings = cached.modules; usingCachedCopy = true; unreachable = false
+            } else { unreachable = true }
             loading = false; loaded = true
         }
     }
@@ -76,7 +79,7 @@ import ThermoUI
                 let store = store
                 _ = try await Task.detached { try store.install(data, listing: listing) }.value
                 reloadInstalled()
-                message = tr("%1$@ %2$@ is installed. Switch it on above to use it.", listing.name, listing.version)
+                message = tr("%1$@ %2$@ is installed. Switch it on under Installed features to use it.", listing.name, listing.version)
             } catch {
                 message = tr("%1$@ was not installed: %2$@", listing.name, String(describing: error))
             }
@@ -142,7 +145,8 @@ struct ModuleMarketSection: View {
             if let message = model.message { NoticeBanner(text: message, dismiss: { model.message = nil }) }
             if let working = model.working { NoticeBanner(text: tr("Working on %1$@…", working), busy: true) }
             if model.usingCachedCopy { NoticeBanner(text: tr("Could not reach the module registry. Showing the last saved copy.")) }
-            if model.listings.isEmpty && model.installed.isEmpty {
+            if model.unreachable { NoticeBanner(text: tr("Could not reach the module registry. Check the network connection, then refresh.")) }
+            if model.listings.isEmpty && model.installed.isEmpty && !model.unreachable {
                 Text(model.loaded ? tr("No modules are listed right now.") : tr("Loading the module registry…"))
                     .font(Theme.secondary).foregroundStyle(Theme.textTertiary)
             }
@@ -157,7 +161,7 @@ struct ModuleMarketSection: View {
                 }
             }.glass(radius: Theme.radius)
         }
-        .onAppear { if !model.loaded { model.refresh() } }
+        .onAppear { if !model.loaded || model.unreachable { model.refresh() } }
         .sheet(item: $reviewing) { listing in
             ModuleInstallReview(listing: listing, update: model.version(of: listing.id) != nil) { go in
                 reviewing = nil

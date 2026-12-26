@@ -50,11 +50,18 @@ private final class FocusBreakWindow: NSWindow {
     private var previousOptions: NSApplication.PresentationOptions = []
     private var previousPolicy: NSApplication.ActivationPolicy?
     private weak var model: FocusTimerModel?
+    private var previousApplication: NSRunningApplication?
+
+    /// 休息前在用的应用；Thermo 自己、已退出的应用，或用户已经切走时都不必还原。
+    static func returns(to pid: pid_t, terminated: Bool, thermoActive: Bool, own: pid_t = getpid()) -> Bool {
+        thermoActive && !terminated && pid != own
+    }
 
     func show(_ model: FocusTimerModel) {
         guard self.model == nil else { return }
         self.model = model
         previousOptions = NSApp.presentationOptions
+        previousApplication = NSWorkspace.shared.frontmostApplication
         // 有 Dock 图标（.regular）时，窗口进不了其他应用的全屏空间；休息期间临时切成 .accessory，结束后还原。
         if NSApp.activationPolicy() == .regular { previousPolicy = .regular; NSApp.setActivationPolicy(.accessory) }
         present()
@@ -84,6 +91,11 @@ private final class FocusBreakWindow: NSWindow {
         NSApp.presentationOptions = previousOptions
         if let previousPolicy { NSApp.setActivationPolicy(previousPolicy) }
         previousPolicy = nil
+        // 休息画面把 Thermo 激活了；结束后把键盘焦点还给原来的应用，用户可以接着打字。
+        if let app = previousApplication, Self.returns(to: app.processIdentifier, terminated: app.isTerminated, thermoActive: NSApp.isActive) {
+            app.activate(options: .activateIgnoringOtherApps)
+        }
+        previousApplication = nil
     }
 
     private func bringToFront() {

@@ -15,7 +15,7 @@ import ThermoL10n
     private let invalidate: @MainActor ([String]) -> Void
     var journalURL: URL { OperationJournal.url() }
 
-    init(environment:ShellFeatureEnvironment? = nil,reader: @escaping @Sendable () -> OperationJournal.ReadReport = { OperationJournal.readReport(limit: 300) },
+    init(environment:ShellFeatureEnvironment? = nil,reader: @escaping @Sendable () -> OperationJournal.ReadReport = { OperationJournal.readReport() },
          reviewer: @escaping @Sendable (String) throws -> TrashRestore = { try TrashBatches.restore(id: $0, dryRun: true) },
          restore: @escaping @Sendable (String, TrashRestore) throws -> TrashRestore = { id, review in
              try TrashBatches.restore(id: id, reviewIdentity: review.reviewIdentity,

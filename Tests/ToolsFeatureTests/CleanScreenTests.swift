@@ -121,6 +121,20 @@ final class CleanScreenTests: XCTestCase {
         model.key(53,down:true,repeated:false,modified:false);time=103;model.tick();XCTAssertFalse(model.active)
         XCTAssertEqual(driver.ends,2)
     }
+    @MainActor func testGrantingAccessClearsTheRequestForItButKeepsOtherIssues() {
+        let driver=Driver();driver.hasAccessibility=false
+        let model=CleanScreenModel(driver:driver);model.start(.oneMinute)
+        model.refreshPermission();XCTAssertNotNil(model.issue)
+        driver.hasAccessibility=true;model.refreshPermission();XCTAssertNil(model.issue)
+        model.start(.oneMinute);model.stop(interruption:.focus)
+        model.refreshPermission();XCTAssertEqual(model.issue,CleanScreenModel.Interruption.focus.message)
+    }
+    @MainActor func testBreakScreenReturnsFocusOnlyToARunningAppThermoTookItFrom() {
+        XCTAssertTrue(NativeFocusBreakScreen.returns(to:20,terminated:false,thermoActive:true,own:10))
+        XCTAssertFalse(NativeFocusBreakScreen.returns(to:10,terminated:false,thermoActive:true,own:10))
+        XCTAssertFalse(NativeFocusBreakScreen.returns(to:20,terminated:true,thermoActive:true,own:10))
+        XCTAssertFalse(NativeFocusBreakScreen.returns(to:20,terminated:false,thermoActive:false,own:10))
+    }
     @MainActor func testOrdinaryCleaningInputDoesNotContinuouslyRepublishTheOverlay() {
         let model=CleanScreenModel(driver:Driver())
         model.start(.manual)

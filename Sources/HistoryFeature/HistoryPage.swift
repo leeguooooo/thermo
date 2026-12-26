@@ -16,6 +16,7 @@ final class HistoryModel: ObservableObject {
     @Published private(set) var readIssue: String?
     @Published var busy = false
     @Published var notice: String?
+    @Published var filters = HistoryFilters()
     @Published private(set) var restoreReview: TrashRestore?
     @Published private(set) var restoreReviewIssue: String?
     @Published private(set) var reviewingRestore = false
@@ -29,6 +30,13 @@ final class HistoryModel: ObservableObject {
         self.services = services
     }
 
+    /// The newest records of every kind. One limit for all of them let frequent automatic entries push
+    /// a cleanup that can still be restored out of the list, where no filter could bring it back.
+    nonisolated static func recent(_ records: [OperationRecord], perKind: Int = 300) -> [OperationRecord] {
+        var kept: [String: Int] = [:]
+        return records.filter { kept[$0.feature, default: 0] += 1; return kept[$0.feature]! <= perKind }
+    }
+
     func load() {
         guard work.acceptsWork else{return}
         guard !reading else { readAgain = true; return }
@@ -40,11 +48,11 @@ final class HistoryModel: ObservableObject {
                 self.reading = false
                 guard self.work.acceptsWork else{return}
                 if self.readAgain { self.readAgain = false; self.load(); return }
-                if report.complete { self.records = report.records }
+                if report.complete { self.records = Self.recent(report.records) }
                 else {
                     var seen = Set<String>()
-                    self.records = Array((report.records + self.records).filter { seen.insert($0.id).inserted }
-                        .sorted { $0.time > $1.time }.prefix(300))
+                    self.records = Self.recent((report.records + self.records).filter { seen.insert($0.id).inserted }
+                        .sorted { $0.time > $1.time })
                 }
                 self.readIssue = report.complete ? nil : tr("History is incomplete: %1$@", report.issues.joined(separator: "\n"))
                 self.loaded = true
@@ -127,7 +135,7 @@ final class HistoryModel: ObservableObject {
     func finishFeatureStop() async {
         await work.finish()
         // The kernel's persistent journal remains available for recovery after re-enabling.
-        records=[];loaded=false;reading=false;readIssue=nil;notice=nil
+        records=[];loaded=false;reading=false;readIssue=nil;notice=nil;filters = .init()
         restoreReviewInFlight=false;restoreReviewTarget=nil;pendingRestoreReview=nil
     }
 
@@ -140,11 +148,8 @@ struct HistoryPage: View {
     let services: any HistoryServices
     @State private var expanded: Set<String> = []
     @State private var restoring: OperationRecord?
-    /// Empty: every kind. Automatic tab grouping writes an entry every few minutes, so one kind can bury the rest.
-    @State private var feature = ""
-    @State private var query = ""
-    @State private var outcome: HistoryOutcome = .all
-    @State private var recovery: HistoryRecovery = .all
+    private var feature: String { model.filters.feature }
+    private var query: String { model.filters.query }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// `--expand-rows N` (offscreen snapshots only): open the first N rows so their details can be reviewed.
@@ -164,13 +169,13 @@ struct HistoryPage: View {
             if !model.records.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
                     HStack(spacing: Theme.Space.m) {
-                        SearchField(text: $query)
+                        SearchField(text: $model.filters.query)
                         if counts.count > 1 || !feature.isEmpty {
                             Menu {
-                                Button(tr("All kinds")) { feature = "" }
+                                Button(tr("All kinds")) { model.filters.feature = "" }
                                 Divider()
                                 ForEach(counts, id: \.0) { f, n in
-                                    Button(Self.featureName(f) + " (\(n))") { feature = f }
+                                    Button(Self.featureName(f) + " (\(n))") { model.filters.feature = f }
                                 }
                             } label: {
                                 Label(feature.isEmpty ? tr("All kinds") : Self.featureName(feature), systemImage: "line.3.horizontal.decrease")
@@ -180,15 +185,15 @@ struct HistoryPage: View {
                         if model.busy || model.reading { ProgressView().controlSize(.small) }
                     }
                     HStack(spacing: Theme.Space.m) {
-                        Picker(tr("Outcome"), selection: $outcome) {
+                        Picker(tr("Outcome"), selection: $model.filters.outcome) {
                             ForEach(HistoryOutcome.allCases, id: \.self) { option in Text(option.title).tag(option) }
                         }.labelsHidden().fixedSize().controlSize(.small).accessibilityLabel(tr("Outcome"))
-                        Picker(tr("Recovery records"), selection: $recovery) {
+                        Picker(tr("Recovery records"), selection: $model.filters.recovery) {
                             ForEach(HistoryRecovery.allCases, id: \.self) { option in Text(option.title).tag(option) }
                         }.labelsHidden().fixedSize().controlSize(.small).accessibilityLabel(tr("Recovery records"))
                         Spacer(minLength: 0)
-                        if outcome != .all || recovery != .all || !feature.isEmpty || !query.isEmpty {
-                            Button(tr("Clear filters")) { outcome = .all; recovery = .all; feature = ""; query = "" }
+                        if model.filters != .init() {
+                            Button(tr("Clear filters")) { model.filters = .init() }
                                 .buttonStyle(.link).controlSize(.small)
                         }
                     }
@@ -238,7 +243,7 @@ struct HistoryPage: View {
         let calendar = Calendar.current
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let shown = model.records.filter { record in
-            outcome.includes(record) && recovery.includes(record)
+            model.filters.outcome.includes(record) && model.filters.recovery.includes(record)
                 && (feature.isEmpty || record.feature == feature) && Self.matches(record, search: search)
         }
         let groups = Dictionary(grouping: shown) { calendar.startOfDay(for: $0.time) }
