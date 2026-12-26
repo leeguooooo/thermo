@@ -50,6 +50,9 @@ public struct MachinePulse: Codable, Sendable, Equatable {
             name == other.name && (app == nil) == (other.app == nil) && inlineInvocation == other.inlineInvocation
         }
 
+        fileprivate struct Program: Hashable { let name: String; let inline: String? }
+        fileprivate var program: Program { Program(name: name, inline: inlineInvocation) }
+
         private var inlineInvocation: String? {
             let prefix = "cmd:\(name)|inline:"
             guard id.hasPrefix(prefix) else { return nil }
@@ -406,7 +409,9 @@ public struct MachinePulse: Codable, Sendable, Equatable {
             add(&byKey[key, default: Hog(id: key, name: name, cpu: 0, memoryKB: 0, pids: [], app: app, quittable: quittable,
                                          project: project, owner: app == nil ? p.owner : nil)])
         }
-        let byName = Dictionary(grouping: byKey.values.filter { $0.app == nil }, by: \.name)
+        // Sorted once per program: dozens of copies of a shell or an agent are common.
+        let copies = Dictionary(grouping: byKey.values.filter { $0.app == nil }, by: \.program)
+            .mapValues { $0.sorted { $0.memoryKB > $1.memoryKB } }
         for (k, var h) in byKey {
             // Keep the full inventory for drill-down; presentation decides what to expand.
             if let parts = h.parts {
@@ -415,7 +420,7 @@ public struct MachinePulse: Codable, Sendable, Equatable {
                 }
             }
             h.advice = advice(for: h)
-            h.elsewhere = elsewhere(of: h, in: byName[h.name] ?? [])
+            if h.app == nil { h.elsewhere = elsewhere(of: h, in: copies[h.program] ?? []) }
             h.processCount = h.pids.count
             byKey[k] = h
         }
@@ -466,10 +471,10 @@ public struct MachinePulse: Codable, Sendable, Equatable {
         return ("cmd:\(name)|\(d.cwd ?? "")", name, nil)
     }
 
-    /// The same command-line program in other rows (other folders), summed.
-    static func elsewhere<S: Sequence>(of h: Hog, in all: S) -> Elsewhere? where S.Element == Hog {
-        guard h.app == nil else { return nil }
-        let others = all.filter { h.isSameProgram(as: $0) && $0.id != h.id }.sorted { $0.memoryKB > $1.memoryKB }
+    /// The other rows of the same command-line program (other folders), summed. `copies`: every row of it, biggest first.
+    static func elsewhere(of h: Hog, in copies: [Hog]) -> Elsewhere? {
+        guard copies.count > 1 else { return nil }
+        let others = copies.filter { $0.id != h.id }
         guard !others.isEmpty else { return nil }
         let metrics = Set(others.compactMap(\.memoryMetric))
         return Elsewhere(processes: others.reduce(0) { $0 + $1.pids.count },
