@@ -496,7 +496,8 @@ public enum SpaceLens {
               fstat(fd, &after) == 0, lstat(url.path, &visible) == 0,
               AppDataReviewIdentity.text(before) == AppDataReviewIdentity.text(after),
               visible.st_dev == before.st_dev, visible.st_ino == before.st_ino,
-              let t = try? JSONDecoder().decode(SpaceTree.self, from: data),
+              // Versions before 1.5.81 saved JSON.
+              let t = SpaceTreeArchive.decode(data) ?? (try? JSONDecoder().decode(SpaceTree.self, from: data)),
               t.root == root, validCache(t), t.language == L10n.current.rawValue else { return nil }
         return t
     }
@@ -508,7 +509,8 @@ public enum SpaceLens {
             guard existing.st_mode & S_IFMT == S_IFREG, existing.st_uid == getuid(), existing.st_nlink == 1 else { return }
         } else if errno != ENOENT { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        guard let data = try? JSONEncoder().encode(tree), data.count <= 64 * 1024 * 1024 else { return }
+        let data = SpaceTreeArchive.encode(tree)
+        guard data.count <= 64 * 1024 * 1024 else { return }
         try? data.write(to: url, options: .atomic)
     }
 
