@@ -58,6 +58,7 @@ struct WorkspaceDestination: Identifiable {
     let symbol: String
     let target: Target
     let keywords: String
+    var everyday: [String] = []
     var isDisabledFeature = false
 
     static func pageID(_ page: MainPage) -> String {
@@ -83,7 +84,8 @@ struct WorkspaceDestination: Identifiable {
             return .init(id: page.id, title: page.navigationTitle,
                          detail: page.navigationTitle == page.moduleTitle ? area.title : page.moduleTitle,
                          symbol: page.symbol, target: .page(page.target),
-                         keywords: [page.title, page.entry.title, page.module.name, page.moduleTitle, page.id, area.title].joined(separator: " "))
+                         keywords: [page.title, page.entry.title, page.module.name, page.moduleTitle, page.id, area.title].joined(separator: " "),
+                         everyday: EverydayWords.page(page.id))
         }
         for status in center.switches where !modulesWithPages.contains(status.manifest.id) {
             let manifest = status.manifest
@@ -91,24 +93,25 @@ struct WorkspaceDestination: Identifiable {
             let title = status.builtin ? tr(manifest.name) : localized.name
             let summary = status.builtin ? tr(manifest.summary) : localized.summary
             let area = WorkspaceArea(module: manifest.id)
+            let everyday = EverydayWords.module(manifest.id)
             let words = [title, manifest.name, manifest.id, summary, manifest.summary, area.title].joined(separator: " ")
             if status.enabled, let tool = ShellTool.owning(manifest.id) {
-                result.append(.init(id: manifest.id, title: title, detail: area.title, symbol: manifest.symbol, target: .tool(tool), keywords: words))
+                result.append(.init(id: manifest.id, title: title, detail: area.title, symbol: manifest.symbol, target: .tool(tool), keywords: words, everyday: everyday))
             } else if status.enabled, manifest.id == BuiltinModuleManifests.capture.id {
                 for entry in manifest.entries where entry.kind == .settingsItem {
                     result.append(.init(id: manifest.id + ":" + entry.id, title: tr(entry.title), detail: title,
                                         symbol: entry.symbol ?? manifest.symbol, target: .panel(.init(manifest.id, entry.id)),
-                                        keywords: words + " " + entry.title))
+                                        keywords: words + " " + entry.title, everyday: everyday))
                 }
             } else if status.enabled, [BuiltinModuleManifests.search.id, BuiltinModuleManifests.menuBar.id].contains(manifest.id),
                       let entry = manifest.entries.first(where: { $0.kind == .menuBarItem }) {
                 result.append(.init(id: manifest.id, title: title, detail: area.title, symbol: manifest.symbol,
-                                    target: .panel(.init(manifest.id, entry.id)), keywords: words))
+                                    target: .panel(.init(manifest.id, entry.id)), keywords: words, everyday: everyday))
             } else {
                 let entries = localized.entries.map { status.builtin ? tr($0.title) : $0.title } + manifest.entries.map(\.title)
                 result.append(.init(id: "manage:" + manifest.id, title: title,
                                     detail: status.enabled ? tr("Feature Center") : tr("Off · View feature"),
-                                    symbol: manifest.symbol, target: .manage(manifest.id), keywords: words + " " + entries.joined(separator: " "),
+                                    symbol: manifest.symbol, target: .manage(manifest.id), keywords: words + " " + entries.joined(separator: " "), everyday: everyday,
                                     isDisabledFeature: !status.enabled))
             }
         }
@@ -132,13 +135,14 @@ struct WorkspaceDestination: Identifiable {
         let phrase = terms.joined(separator: " ")
         return items.enumerated().compactMap { index, item -> (Int, Int, Self)? in
             let title = FeatureCatalogSearch.normalized(item.title)
-            let words = FeatureCatalogSearch.normalized(item.title + " " + item.detail + " " + item.keywords)
+            let words = FeatureCatalogSearch.normalized(item.title + " " + item.detail + " " + item.keywords + " " + item.everyday.joined(separator: " "))
             guard terms.allSatisfy(words.contains) else { return nil }
             let rank: Int
             if title == phrase { rank = 0 }
             else if title.hasPrefix(phrase) { rank = 1 }
             else if terms.allSatisfy(title.contains) { rank = 2 }
-            else { rank = 3 }
+            else if item.everyday.contains(where: { FeatureCatalogSearch.normalized($0) == phrase }) { rank = 3 }
+            else { rank = 4 }
             return (rank, index, item)
         }.sorted { ($0.0, $0.1) < ($1.0, $1.1) }.map(\.2)
     }

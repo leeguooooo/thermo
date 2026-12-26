@@ -66,7 +66,7 @@ enum FeatureCatalogSearch {
         guard !terms.isEmpty else { return true }
         let localized = manifest.localized(L10n.current.rawValue)
         let displayed = [localized.name, localized.summary] + localized.entries.map(\.title)
-        let original = [manifest.id, manifest.name, manifest.summary] + manifest.entries.map(\.title)
+        let original = [manifest.id, manifest.name, manifest.summary] + manifest.entries.map(\.title) + (builtin ? EverydayWords.module(manifest.id) : [])
         let words = normalized((original + (builtin ? displayed.map { tr($0) } : displayed)).joined(separator: " "))
         return terms.allSatisfy(words.contains)
     }
@@ -75,6 +75,9 @@ enum FeatureCatalogSearch {
     /// four of them must begin a word of a name, and module IDs do not count ("thermo" is in every one of them).
     static func suggests(_ manifest: ModuleManifest, terms: [String], builtin: Bool) -> Bool {
         guard !terms.isEmpty else { return false }
+        // The whole query, so that a common word inside a longer one suggests nothing.
+        let phrase = terms.joined(separator: " ")
+        if builtin, EverydayWords.module(manifest.id).contains(where: { normalized($0) == phrase }) { return true }
         let localized = manifest.localized(L10n.current.rawValue)
         func words(_ original: [String], _ displayed: [String]) -> String {
             normalized((original + (builtin ? displayed.map { tr($0) } : displayed)).joined(separator: " "))

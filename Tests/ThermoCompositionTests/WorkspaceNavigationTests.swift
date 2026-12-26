@@ -27,6 +27,29 @@ import XCTest
         XCTAssertEqual(starts, 0)
     }
 
+    func testPagesAreFoundByTheWordsPeopleUse() throws {
+        let suite = "thermo-jump-words-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for manifest in BuiltinModuleManifests.all { defaults.set(true, forKey: ModuleCenter.key(manifest.id)) }
+        var items = WorkspaceDestination.catalog(ModuleCenter(defaults: defaults, startBuiltin: { _ in }))
+        typealias M = BuiltinModuleManifests
+        for (word, id) in [("系统数据", M.disk.id + ":overview"), ("System Data", M.disk.id + ":overview"), ("亮度", M.displays.id + ":home"), ("wifi", M.connections.id + ":home"),
+                           ("开机启动", M.apps.id + ":startup"), ("卸载", M.apps.id + ":installed"), ("端口占用", M.network.id + ":ports"), ("番茄钟", M.focus.id),
+                           ("localhost", M.network.id + ":ports"), ("转速", M.performance.id + ":fans"), ("图标间距", M.menuBar.id)] {
+            XCTAssertEqual(WorkspaceDestination.matches(items, query: word).first?.id, id, word)
+        }
+        let known = Set(M.all.flatMap { manifest in manifest.entries.filter { $0.kind == .page }.map { manifest.id + ":" + $0.id } })
+        XCTAssertEqual(Set(EverydayWords.pageIDs).subtracting(known), [], "words for a page that does not exist")
+        defaults.set(false, forKey: ModuleCenter.key(M.displays.id))
+        items = WorkspaceDestination.catalog(ModuleCenter(defaults: defaults, startBuiltin: { _ in }))
+        XCTAssertEqual(WorkspaceDestination.matches(items, query: "亮度").first?.id, "manage:" + M.displays.id)
+        XCTAssertTrue(FeatureCatalogSearch.matches(M.windowLayouts, terms: ["分屏"], builtin: true))
+        XCTAssertTrue(FeatureCatalogSearch.suggests(M.windowLayouts, terms: ["split", "screen"], builtin: true))
+        XCTAssertFalse(FeatureCatalogSearch.suggests(M.windowLayouts, terms: ["sna"], builtin: true))
+        XCTAssertFalse(FeatureCatalogSearch.suggests(M.windowLayouts, terms: ["分屏"], builtin: false))
+    }
+
     func testCategoryAndStatusPartitionAllRegisteredFeatures() {
         XCTAssertFalse(BuiltinModuleManifests.all.contains { WorkspaceArea(module: $0.id) == .extensions })
         XCTAssertEqual(WorkspaceArea(module: "com.example.custom"), .extensions)
