@@ -21,6 +21,8 @@ public struct ComputeProcess: Codable, Identifiable, Sendable {
     public var name: String
     public var cpu: Double?
     public var gpu: Double?
+    /// Power its CPU work draws, in watts; the GPU, the display and radios are not in it.
+    public var watts: Double? = nil
     /// The kernel truncates process names (16 characters); the executable's own name is complete.
     public var displayName: String? = nil
     /// Owned by this user, not a system binary, an AI agent session or Thermo; same rule as the memory page.
@@ -41,6 +43,11 @@ public struct ComputeProgram: Codable, Identifiable, Sendable {
     /// The .app for GUI programs; quitting goes through the app so it can save its work.
     public var app: String? = nil
     public var cpu: Double? { Self.total(processes.map(\.cpu)) }
+    /// Processes that have not used the CPU yet have no reading and count as nothing.
+    public var watts: Double? {
+        let values = processes.compactMap(\.watts)
+        return values.isEmpty ? nil : values.reduce(0, +)
+    }
     public var quittable: Bool { !processes.isEmpty && processes.allSatisfy { $0.quittable == true } }
     public var gpu: Double? { Self.total(processes.map(\.gpu)) }
     // A partial sum must not masquerade as a complete program reading.
@@ -83,6 +90,11 @@ public final class ComputeSampler {
     static func rate(_ current: UInt64, _ previous: UInt64, elapsed: UInt64) -> Double? {
         guard elapsed > 0, elapsed <= 30_000_000_000, current >= previous else { return nil }
         return Double(current - previous) / Double(elapsed) * 100
+    }
+    /// Nanojoules over nanoseconds are watts.
+    static func watts(_ current: ProcessUsage, _ previous: ProcessUsage, elapsed: UInt64) -> Double? {
+        guard let now = current.energyNanojoules, let before = previous.energyNanojoules else { return nil }
+        return rate(now, before, elapsed: elapsed).map { $0 / 100 }
     }
     static func hostRate(_ current: [UInt32], _ previous: [UInt32]) -> Double? {
         guard current.count == 4, previous.count == 4 else { return nil }
@@ -132,13 +144,15 @@ public final class ComputeSampler {
         var candidates: [MachinePulse.Candidate] = []
         for u in usage {
             guard !cancelled() else { return cancelledReading() }
-            var cpu: Double?
+            var cpu: Double?, watts: Double?
             if valid, u.cpuAvailable, let old = baseline?.processes[u.pid], old.cpuAvailable,
                Self.sameProcess(u, old) {
                 cpu = Self.rate(u.cpuNanos, old.cpuNanos, elapsed: elapsed)
+                watts = Self.watts(u, old, elapsed: elapsed)
             }
             let details = ProcessTable.details(u.pid)
             var reading = ComputeProcess(pid: u.pid, name: u.name, cpu: cpu, gpu: gpuByPID[u.pid].flatMap(ComputeProgram.total))
+            reading.watts = watts
             if let exe = details.executable {
                 let base = (exe as NSString).lastPathComponent
                 if base.count > u.name.count, base.hasPrefix(u.name) { reading.displayName = base }

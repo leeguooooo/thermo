@@ -158,6 +158,8 @@ struct ComputePage: View {
             case .name:
                 let order = a.name.localizedStandardCompare(b.name)
                 return order == .orderedSame ? a.id < b.id : order == .orderedAscending
+            case .power where !gpu && a.watts != b.watts:
+                return (a.watts ?? -1) > (b.watts ?? -1)
             case .processes where a.processes.count != b.processes.count:
                 return a.processes.count > b.processes.count
             default:
@@ -166,6 +168,10 @@ struct ComputePage: View {
             }
         }
     }
+    /// Intel Macs do not measure it, so the column is left out there.
+    var showsPower: Bool { !gpu && (model.current?.programs.contains { $0.watts != nil } ?? false) }
+    /// Below a twentieth of a watt nothing is worth a figure.
+    static func power(_ watts: Double?) -> String { watts.flatMap { $0 >= 0.05 ? String(format: "%.1f W", $0) : nil } ?? "" }
     func percent(_ value: Double?) -> String { value.map { String(format: "%.1f%%", $0) } ?? "—" }
     var accent: Color { gpu ? Color(red: 0.70, green: 0.52, blue: 1.0) : Theme.accent }
 
@@ -405,8 +411,9 @@ struct ComputePage: View {
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
             SectionHeader(title: tr("Usage by program")) {
                 HStack(spacing: Theme.Space.s) {
-                    Picker(tr("Sort"), selection: $sort) {
-                        ForEach(ComputeSort.allCases) { Text($0.title).tag($0) }
+                    // Both pages share the choice, but only the CPU page can sort by power.
+                    Picker(tr("Sort"), selection: Binding(get: { sort == .power && !showsPower ? .usage : sort }, set: { sort = $0 })) {
+                        ForEach(ComputeSort.allCases.filter { $0 != .power || showsPower }) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.small)
                     .help(tr("Sort programs"))
@@ -486,6 +493,11 @@ struct ComputePage: View {
                     }
                 }
                 .frame(width: 64, height: 4).accessibilityHidden(true)
+                if showsPower {
+                    Text(Self.power(program.watts)).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
+                        .help(tr("Power this program's CPU work draws, as macOS measures it. The GPU, display and radios are not included."))
+                        .frame(width: 52, alignment: .trailing)
+                }
                 // Idle programs (0.0%) step back, so the ones doing work stand out in a long list.
                 Text(processPercent(v)).font(Theme.figure(.row)).foregroundStyle(v == nil || v == 0 ? Theme.textTertiary : Theme.textPrimary)
                     // Which processes the figure covers is a detail; on every row it was noise.
@@ -525,6 +537,7 @@ struct ComputePage: View {
                                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                             }
                             Spacer(minLength: Theme.Space.s)
+                            if showsPower { Text(Self.power(process.watts)).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textTertiary) }
                             Text(processPercent(gpu ? process.gpu : process.cpu)).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
                             stopButton(program.processes.count > 1 && process.quittable == true ? ComputeStopTarget(process, in: program) : nil,
                                        visible: hovered == key || previewHovered, small: true)
@@ -626,11 +639,12 @@ struct ComputePage: View {
 }
 
 enum ComputeSort: String, CaseIterable, Identifiable {
-    case usage, name, processes
+    case usage, power, name, processes
     var id: String { rawValue }
     var title: String {
         switch self {
         case .usage: tr("Usage")
+        case .power: tr("Power")
         case .name: tr("Name")
         case .processes: tr("Processes")
         }

@@ -42,6 +42,15 @@ final class ComputeActivityTests: XCTestCase {
         XCTAssertNil(ComputeSampler.rate(5, 0, elapsed: 0))
         XCTAssertNil(ComputeSampler.rate(5, 0, elapsed: 31_000_000_000))
     }
+    func testPowerIsEnergyOverTimeAndMissingReadingsStayMissing() {
+        var old = ProcessUsage(pid: 7, name: "Worker"), new = old
+        XCTAssertNil(ComputeSampler.watts(new, old, elapsed: 2_000_000_000))
+        old.energyNanojoules = 1_000_000_000; new.energyNanojoules = 10_000_000_000
+        XCTAssertEqual(try XCTUnwrap(ComputeSampler.watts(new, old, elapsed: 2_000_000_000)), 4.5, accuracy: 0.0001)
+        let idle = ComputeProcess(pid: 1, name: "a"), busy = ComputeProcess(pid: 2, name: "b", watts: 1.5)
+        XCTAssertNil(ComputeProgram(id: "x", name: "x", processes: [idle], contexts: []).watts)
+        XCTAssertEqual(ComputeProgram(id: "x", name: "x", processes: [idle, busy], contexts: []).watts, 1.5)
+    }
     func testHostCPUUsesWholeMachineCapacityAndCounterWrap() {
         XCTAssertEqual(ComputeSampler.hostRate([20, 10, 70, 0], [0, 0, 0, 0]), 30)
         XCTAssertNil(ComputeSampler.hostRate([0, 0, 0, 0], [0, 0, 0, 0]))

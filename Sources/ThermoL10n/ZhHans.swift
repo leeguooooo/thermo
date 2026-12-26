@@ -136,6 +136,7 @@ let zhHans: [String: String] = [
     "The drive could not read or write some data. Keep a current backup.": "硬盘有数据没能正常读写，请保持备份是最新的。",
     "The drive is near the end of its rated life. It may keep working; keep a current backup.": "硬盘接近额定寿命。它可能还能继续用，请保持备份是最新的。",
     "This window is no longer open.": "这个窗口已经关闭。",
+    "Power this program's CPU work draws, as macOS measures it. The GPU, display and radios are not included.": "这个程序使用 CPU 时的功率，由 macOS 测量；不包括 GPU、屏幕和无线。",
     "Pin options": "贴图选项",
     "Adjust image colors": "调整图像颜色",
     "Pin title": "贴图标题",

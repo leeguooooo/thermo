@@ -20,6 +20,8 @@ public struct ProcessUsage: Equatable, Sendable {
     /// Bytes written to disk since the process started (rusage); nil when unreadable.
     public var diskReadBytes: UInt64? = nil
     public var diskWrittenBytes: UInt64? = nil
+    /// Energy its CPU work has taken since it started; nil when unreadable or, as on Intel, not measured.
+    public var energyNanojoules: UInt64? = nil
     /// CPU time of children it has already reaped (user + system), in nanoseconds; nil when unreadable.
     public var childCPUNanos: UInt64? = nil
 
@@ -59,15 +61,20 @@ extension ProcessTable {
             let pid = k.kp_proc.p_pid
             guard pid > 0 else { continue }
             let name = withUnsafeBytes(of: k.kp_proc.p_comm) { raw in String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self) }
-            var info = rusage_info_v2()
-            let ok = withUnsafeMutablePointer(to: &info) { p in
-                p.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
-            } == 0
+            // Each version starts with the fields of the one before, so an older system fills what it knows.
+            var info = rusage_info_v6()
+            func read(_ flavor: Int32) -> Bool {
+                withUnsafeMutablePointer(to: &info) { p in
+                    p.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, flavor, $0) }
+                } == 0
+            }
+            let measured = read(RUSAGE_INFO_V6), ok = measured || read(RUSAGE_INFO_V2)
             // rusage times are mach ticks (nanoseconds on Intel, not on Apple Silicon).
             let ticks = ok ? info.ri_user_time &+ info.ri_system_time : 0
             var process = ProcessUsage(pid: pid, ppid: k.kp_eproc.e_ppid, uid: k.kp_eproc.e_ucred.cr_uid, name: name,
                                     cpuNanos: ticks &* numer / denom, footprintKB: ok ? Int(info.ri_phys_footprint / 1024) : 0)
             process.cpuAvailable = ok
+            process.energyNanojoules = measured && info.ri_energy_nj > 0 ? info.ri_energy_nj : nil
             process.diskReadBytes = ok ? info.ri_diskio_bytesread : nil
             process.diskWrittenBytes = ok ? info.ri_diskio_byteswritten : nil
             process.childCPUNanos = ok ? (info.ri_child_user_time &+ info.ri_child_system_time) &* numer / denom : nil
