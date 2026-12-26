@@ -289,6 +289,7 @@ private struct MenuBarDragCard: View {
                     }
                 } label: { Image(systemName: "ellipsis").frame(width: 14, height: 20) }
                     .menuStyle(.borderlessButton).frame(width: 24).disabled(!model.canEdit)
+                    .help(tr("Move %1$@ to a group", app.name))
                     .accessibilityLabel(tr("Move %1$@ to a group", app.name))
             }
         }

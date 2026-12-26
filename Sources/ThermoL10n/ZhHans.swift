@@ -5076,4 +5076,13 @@ let zhHans: [String: String] = [
     "Grouping reply could not be matched to the reviewed batch.": "分组结果与核对过的这一批对不上。",
     "Browser session changed; grouping skipped.": "浏览器会话已变化，已跳过分组。",
     "Some native grouping results are unconfirmed. Check Chrome before trying again.": "部分分组结果未确认，请先在 Chrome 中查看，再重试。",
+    "Choose an absolute folder path.": "请选择文件夹的完整路径。",
+    "Too many or overly long exclusion patterns.": "排除规则太多或太长。",
+    "Use an alias of at most 80 characters.": "别名最多 80 个字符。",
+    "Use a query of at most 256 characters and a limit from 1 to 200.": "搜索内容最多 256 个字符，结果数量为 1 到 200。",
+    "Could not watch the search folders. Use Refresh to reconcile changes.": "无法监听搜索文件夹的变化，请用“刷新”更新索引。",
+    "Could not read applications in %1$@": "无法读取 %1$@ 中的应用",
+    "Could not read application metadata: %1$@": "无法读取应用信息：%1$@",
+    "Search folder is unavailable: %1$@": "搜索文件夹不可用：%1$@",
+    "Could not read %1$@": "无法读取 %1$@",
 ]

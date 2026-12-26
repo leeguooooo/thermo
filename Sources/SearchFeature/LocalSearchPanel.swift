@@ -170,9 +170,9 @@ struct LocalSearchView: View {
             if let error = model.error {
                 HStack(alignment: .top) {
                     Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.caution)
-                    Text(tr(error)).font(Theme.secondary).textSelection(.enabled)
+                    Text(SearchIssueText.text(error)).font(Theme.secondary).textSelection(.enabled)
                     Spacer()
-                    Button { model.error = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel(tr("Dismiss"))
+                    Button { model.error = nil } label: { Image(systemName: "xmark").glyphTarget() }.buttonStyle(.plain).help(tr("Dismiss")).accessibilityLabel(tr("Dismiss"))
                 }.padding(12).background(Theme.surface)
             }
             if let notice=model.featureNotice {
@@ -498,7 +498,7 @@ private struct LocalSearchSettings: View {
                                         }
                                     }
                                     Spacer()
-                                    Button { model.removeFolder(root) } label: { Image(systemName: "minus.circle") }.buttonStyle(.plain).accessibilityLabel(tr("Remove folder") + " " + root)
+                                    Button { model.removeFolder(root) } label: { Image(systemName: "minus.circle").glyphTarget() }.buttonStyle(.plain).help(tr("Remove folder")).accessibilityLabel(tr("Remove folder") + " " + root)
                                 }
                             }
                         }
