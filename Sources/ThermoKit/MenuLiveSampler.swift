@@ -63,21 +63,35 @@ package final class MenuLiveSampler {
         var cursor: UnsafeMutablePointer<ifaddrs>? = first
         while let entry = cursor {
             defer { cursor = entry.pointee.ifa_next }
-            guard let address = entry.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_LINK),
-                  let data = entry.pointee.ifa_data else { continue }
+            guard let address = entry.pointee.ifa_addr, address.pointee.sa_family == UInt8(AF_LINK) else { continue }
             let flags = Int32(entry.pointee.ifa_flags)
             let name = String(cString: entry.pointee.ifa_name)
             guard flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0, name.hasPrefix("en") else { continue }
-            let stats = data.assumingMemoryBound(to: if_data.self).pointee
             let index = if_nametoindex(entry.pointee.ifa_name)
+            guard let bytes = linkBytes(index: index) else { continue }
             // Link-layer address also distinguishes replacement hardware using the same name.
             let link = UnsafeRawPointer(address).assumingMemoryBound(to: sockaddr_dl.self).pointee
             let identity = withUnsafeBytes(of: link.sdl_data) { bytes in
                 bytes.dropFirst(Int(link.sdl_nlen)).prefix(Int(link.sdl_alen)).map { String(format: "%02x", $0) }.joined()
             }
-            result["\(name):\(index):\(identity)"] = Network(received: UInt64(stats.ifi_ibytes), sent: UInt64(stats.ifi_obytes))
+            result["\(name):\(index):\(identity)"] = bytes
         }
         return result
+    }
+
+    /// The interface's 64-bit byte counters. getifaddrs, and NET_RT_IFLIST2 despite its if_data64, give
+    /// other programs only the low 32 bits, which start over every 4 GiB and blank the speed.
+    package static func linkBytes(index: UInt32) -> Network? {
+        // net/if_mib.h, which the Darwin module leaves out: NETLINK_GENERIC, IFMIB_IFDATA, IFDATA_GENERAL.
+        var mib: [Int32] = [CTL_NET, PF_LINK, 0, 2, Int32(bitPattern: index), 1]
+        // struct ifmibdata: a 16-byte name and nine 32-bit fields before the if_data64.
+        let header = 16 + 9 * 4
+        var buffer = [UInt8](repeating: 0, count: 512)
+        var size = buffer.count
+        guard index != 0, sysctl(&mib, UInt32(mib.count), &buffer, &size, nil, 0) == 0,
+              size >= header + MemoryLayout<if_data64>.size else { return nil }
+        let data = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: header, as: if_data64.self) }
+        return Network(received: data.ifi_ibytes, sent: data.ifi_obytes)
     }
 }
 

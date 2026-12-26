@@ -57,7 +57,7 @@ struct LidAwakeSwitch: View {
         if let state = monitor.lidAwake, state.armed {
             let closed = state.lidClosed == true ? tr("Lid closed, staying awake.") : tr("On.")
             if state.heatGuard == false {
-                return closed + " " + tr("Turns itself off only at 20%% battery on battery power; macOS still protects itself from heat.")
+                return closed + " " + tr("Turns itself off only at 20% battery on battery power; macOS still protects itself from heat.")
             }
             return closed + " " + tr("Turns itself off at %1$@ or at 20%% battery on battery power.", limit)
         }

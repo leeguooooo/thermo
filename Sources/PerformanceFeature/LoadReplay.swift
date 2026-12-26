@@ -12,6 +12,7 @@ struct LoadReplay: View {
     @State private var records: [PulseRecord] = []
     @State private var position = 0.0
     @State private var loading = false
+    @State private var loadedHours = 0
     @Environment(\.windowSamplingActive) private var visible
 
     var body: some View {
@@ -34,9 +35,14 @@ struct LoadReplay: View {
                     let index = min(records.count - 1, max(0, Int(position)))
                     let record = records[index]
                     Chart {
-                        ForEach(Array(records.enumerated()), id: \.offset) { _, item in
-                            LineMark(x: .value("Time", item.t), y: .value("Load", item.load1))
-                                .foregroundStyle(Theme.caution)
+                        ForEach(Self.line(records)) { item in
+                            if item.isolated {
+                                PointMark(x: .value("Time", item.time), y: .value("Load", item.value))
+                                    .symbolSize(22).foregroundStyle(Theme.caution)
+                            } else {
+                                LineMark(x: .value("Time", item.time), y: .value("Load", item.value), series: .value("Segment", item.segment))
+                                    .foregroundStyle(Theme.caution)
+                            }
                         }
                         RuleMark(x: .value("Time", record.t)).foregroundStyle(Theme.textSecondary)
                         PointMark(x: .value("Time", record.t), y: .value("Load", record.load1)).foregroundStyle(Theme.accent)
@@ -66,18 +72,34 @@ struct LoadReplay: View {
             Label(tr("Load, last %1$@ h", String(hours)), systemImage: "clock.arrow.circlepath").font(Theme.rowTitle)
         }
         .task(id: expanded && visible ? hours : 0) {
-            guard expanded, visible else { records = []; return }
-            loading = true
+            guard expanded else { records = []; return }
+            // A covered window keeps what is shown and where the slider stands.
+            guard visible else { return }
+            loading = records.isEmpty || loadedHours != hours
             let since = Date().addingTimeInterval(-Double(hours) * 3600)
             let history = await Task.detached(priority: .utility) { PulseHistory().records(since: since) }.value
             guard !Task.isCancelled else { return }
+            let index = Int(position)
+            let shown = loadedHours == hours && records.indices.contains(index) ? records[index].t : nil
             records = history
-            selectPeak()
+            position = Double(Self.position(in: history, keeping: shown))
+            loadedHours = hours
             loading = false
         }
     }
 
-    private func selectPeak() {
-        position = Double(records.indices.max { records[$0].load1 < records[$1].load1 } ?? 0)
+    private func selectPeak() { position = Double(Self.position(in: records, keeping: nil)) }
+
+    /// The record nearest to the moment being looked at while the range still covers it, else the peak.
+    static func position(in records: [PulseRecord], keeping time: Date?) -> Int {
+        if let time, let first = records.first, time >= first.t {
+            return records.indices.min { abs(records[$0].t.timeIntervalSince(time)) < abs(records[$1].t.timeIntervalSince(time)) } ?? 0
+        }
+        return records.indices.max { records[$0].load1 < records[$1].load1 } ?? 0
+    }
+
+    /// Records are at most five minutes apart (on battery); a longer silence means Thermo was not recording.
+    static func line(_ records: [PulseRecord]) -> [HistoryChartSample] {
+        HistoryChartSample.samples(records, time: \.t, maximumInterval: 360) { $0.load1 }
     }
 }

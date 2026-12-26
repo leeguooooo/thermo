@@ -52,6 +52,24 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(missing, [], "add these to the runtime simplified Chinese table")
     }
 
+    /// Without arguments the text is shown as written, so an escaped percent sign would reach the screen.
+    func testTextWithoutArgumentsHasNoEscapedPercent() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let re = try NSRegularExpression(pattern: #"\btr\("((?:[^"\\]|\\.)*)"\s*\)"#)
+        let files = FileManager.default.enumerator(at: root.appendingPathComponent("Sources"), includingPropertiesForKeys: nil)!
+        var escaped: [String] = [], count = 0
+        for case let url as URL in files where url.pathExtension == "swift" {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                let key = String(text[Range(m.range(at: 1), in: text)!])
+                count += 1
+                if key.contains("%%") { escaped.append("\(url.lastPathComponent): \(key)") }
+            }
+        }
+        XCTAssertGreaterThan(count, 100)
+        XCTAssertEqual(escaped, [])
+    }
+
     /// Translations keep the same placeholders, so String(format:) never reads a missing argument.
     func testPlaceholdersMatch() throws {
         let re = try NSRegularExpression(pattern: #"%(\d+\$)?[@%]"#)

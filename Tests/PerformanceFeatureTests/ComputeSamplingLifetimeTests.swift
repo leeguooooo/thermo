@@ -68,6 +68,34 @@ final class ComputeSamplingLifetimeTests: XCTestCase {
         withExtendedLifetime(observation) {}
     }
 
+    private final class Clock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var ages: [TimeInterval]
+        init(_ ages: [TimeInterval]) { self.ages = ages }
+        func read() -> ComputeActivity {
+            lock.lock(); defer { lock.unlock() }
+            return .init(sampled: Date().addingTimeInterval(-ages.removeFirst()), cpu: 50, cores: 8, devices: [], programs: [])
+        }
+    }
+
+    @MainActor func testCoveringTheWindowKeepsHistoryUntilItAgesOut() async {
+        let clock = Clock([3600, 60, 0])
+        let model = ComputeModel(readSample: { _ in clock.read() }, refreshInterval: 60)
+        defer { model.stop() }
+        func session(_ count: Int) async {
+            model.start()
+            for _ in 0..<300 where model.current == nil { try? await Task.sleep(nanoseconds: 10_000_000) }
+            await Task.yield()
+            XCTAssertEqual(model.history.count, count)
+            model.stop()
+        }
+        await session(1)  // read an hour ago
+        await session(1)  // that one has aged out
+        await session(2)  // a minute later: both stay
+        model.releaseReadingsIfIdle()
+        XCTAssertTrue(model.history.isEmpty, "leaving the page still lets the readings go")
+    }
+
     @MainActor func testCloseBeforeQueuedWorkStartsSkipsThePhysicalReader() async {
         let queue = DispatchQueue(label: "test.compute.queued")
         queue.suspend()

@@ -34,6 +34,7 @@ final class TimelineEvents: ObservableObject {
     /// The name a program had when it got busy; once it has calmed down it may be gone from the hogs,
     /// and rebuilding a name from its id gives a path ("/Applications/LarkSuite.app").
     private var busyNames: [String: String] = [:]
+    private var lastObserved = Date.distantPast
     private var lastJournal = Date.distantPast
     private var journal: [Event] = []
 
@@ -45,12 +46,24 @@ final class TimelineEvents: ObservableObject {
         guard available() else { return }
         var live: [Event] = events.filter { $0.kind != .operation }
         let byID = Dictionary(pulse.hogs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // Nobody watched during a pause: what ended in it is forgotten rather than timed, and what is
+        // still busy is timed from now, without announcing it a second time.
+        if now.timeIntervalSince(lastObserved) > HistoryChartSample.maximumInterval {
+            for id in busy.keys {
+                if (byID[id]?.cpu ?? 0) >= Self.busyCPU { busy[id] = now } else { busy[id] = nil; busyNames[id] = nil }
+            }
+        }
+        lastObserved = now
+        // A full list hides programs up to its lowest busiest entry, so a missing one may still be busy.
+        // Rows added for their memory come after those and do not count.
+        let listed = pulse.hogs.map(\.cpu).sorted(by: >)
+        let unlistedCPU = listed.count >= MachinePulse.busiestLimit ? listed[MachinePulse.busiestLimit - 1] : 0
         for hog in pulse.hogs where hog.cpu >= Self.busyCPU && busy[hog.id] == nil {
             busy[hog.id] = now
             busyNames[hog.id] = Self.label(hog)
             live.append(Event(time: now, kind: .busy, text: tr("%1$@ became busy", Self.label(hog))))
         }
-        for (id, since) in busy where (byID[id]?.cpu ?? 0) < Self.calmCPU {
+        for (id, since) in busy where (byID[id]?.cpu ?? unlistedCPU) < Self.calmCPU {
             busy[id] = nil
             let name = busyNames.removeValue(forKey: id) ?? byID[id].map(Self.label) ?? Self.name(fromID: id)
             live.append(Event(time: now, kind: .calm, text: tr("%1$@ calmed down after %2$@", name, Self.duration(now.timeIntervalSince(since)))))
@@ -73,7 +86,7 @@ final class TimelineEvents: ObservableObject {
         events = Array(merged.suffix(40))
     }
 
-    func retire() { events=[];busy=[:];busyNames=[:];journal=[];lastJournal = .distantPast }
+    func retire() { events=[];busy=[:];busyNames=[:];journal=[];lastObserved = .distantPast;lastJournal = .distantPast }
     /// "swift-build (thermo · Claude Code)" or "Google Chrome".
     static func label(_ hog: MachinePulse.Hog) -> String {
         let folder = hog.project.map { ($0 as NSString).lastPathComponent }.flatMap { $0.isEmpty || $0 == "~" ? nil : $0 }
@@ -101,25 +114,31 @@ struct HistoryChartSample: Identifiable {
     private(set) var isolated: Bool
 
     static func samples(_ history: [HistoryPoint], value key: KeyPath<HistoryPoint, Double?>) -> [Self] {
+        // The longest configured polling interval is 5 s. Longer pauses should remain visible.
+        samples(history, time: \.time, maximumInterval: maximumInterval) { $0[keyPath: key] }
+    }
+
+    static func samples<Point>(_ history: [Point], time: KeyPath<Point, Date>, maximumInterval: TimeInterval,
+                               value read: (Point) -> Double?) -> [Self] {
         var samples: [Self] = []
         samples.reserveCapacity(history.count)
         var previous: Date?
         var segment = 0
         for (index, point) in history.enumerated() {
-            guard let value = point[keyPath: key], value.isFinite else {
+            guard let value = read(point), value.isFinite else {
                 previous = nil
                 continue
             }
-            // The longest configured polling interval is 5 s. Longer pauses should remain visible.
-            let elapsed = previous.map { point.time.timeIntervalSince($0) }
-            let connected = elapsed.map { $0 > 0 && $0 <= Self.maximumInterval } ?? false
+            let at = point[keyPath: time]
+            let elapsed = previous.map { at.timeIntervalSince($0) }
+            let connected = elapsed.map { $0 > 0 && $0 <= maximumInterval } ?? false
             if connected {
                 samples[samples.count - 1].isolated = false
             } else {
                 segment = index
             }
-            samples.append(Self(id: index, time: point.time, value: value, segment: segment, isolated: !connected))
-            previous = point.time
+            samples.append(Self(id: index, time: at, value: value, segment: segment, isolated: !connected))
+            previous = at
         }
         return samples
     }

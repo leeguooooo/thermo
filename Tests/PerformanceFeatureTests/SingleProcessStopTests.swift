@@ -66,6 +66,55 @@ final class SingleProcessStopTests: XCTestCase {
         XCTAssertEqual(process.terminationStatus, SIGKILL)
     }
 
+    private final class Reviews: @unchecked Sendable {
+        private let lock = NSLock(); private var seen: [(MachinePulse.Hog, MachinePulse)] = [], recorded: [PulseActionReview] = []
+        func see(_ hog: MachinePulse.Hog, _ before: MachinePulse) { lock.lock(); seen.append((hog, before)); lock.unlock() }
+        func record(_ r: PulseActionReview) { lock.lock(); recorded.append(r); lock.unlock() }
+        var all: ([(MachinePulse.Hog, MachinePulse)], [PulseActionReview]) { lock.lock(); defer { lock.unlock() }; return (seen, recorded) }
+    }
+
+    /// The Memory page lists every program and holds no live pulse, so nothing has been sampled here.
+    @MainActor func testQuittingAProgramOutsideTheLiveListIsStillReviewedAndJournaled() async throws {
+        let (process, identity) = try start(try binary("/bin/sleep", named: "worker"), ["60"])
+        var hog = MachinePulse.Hog(id: "cmd:worker", name: "worker", cpu: 0, memoryKB: 2048, pids: [identity.pid], app: nil, quittable: true)
+        hog.processIdentities = [identity]
+        let reviews = Reviews(), journaled = expectation(description: "journal written")
+        let pulse = SystemPulse(reviewDelay: 0.1, quitGrace: 0.2, closedAppsDefaults: nil, readActionReview: { target, before, action in
+            reviews.see(target, before)
+            var after = before; after.sampled = before.sampled.addingTimeInterval(5)
+            return PulseActionReview(action: action, target: target, before: before, after: after, afterTarget: nil)
+        }, recordActionReview: { reviews.record($0); journaled.fulfill() })
+        XCTAssertNil(pulse.current)
+        let asked = Date()
+        pulse.quit(hog)
+        XCTAssertTrue(pulse.actionReviewInFlight)
+        await fulfillment(of: [journaled], timeout: 10)
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, SIGTERM)
+        let (seen, recorded) = reviews.all
+        XCTAssertEqual(seen.map(\.0.id), ["cmd:worker"])
+        XCTAssertEqual(seen.first.map { $0.1.sampled >= asked && $0.1.load1.isFinite && $0.1.cores > 0 }, true, "the reading was taken for this action")
+        XCTAssertEqual(recorded.map(\.program), ["worker"])
+        XCTAssertEqual(recorded.map(\.outcome), [.stopped])
+        await pulse.finishStoppingFeature()
+    }
+
+    func testReviewBaselinePrefersAFreshLiveRowAndNeverAnOldReading() {
+        let now = Date()
+        func hog(_ id: String, _ kb: Int) -> MachinePulse.Hog { .init(id: id, name: id, cpu: 0, memoryKB: kb, pids: [1], app: nil, quittable: true) }
+        func pulse(_ age: TimeInterval) -> MachinePulse {
+            .init(load1: age, load5: 0, cores: 8, thermal: .nominal, memory: .normal, swapUsedMB: 0, hogs: [hog("listed", 900)], sampled: now.addingTimeInterval(-age))
+        }
+        func baseline(_ id: String, _ current: MachinePulse?) -> (Int, Double) {
+            let found = SystemPulse.reviewBaseline(hog(id, 100), current: current, now: now) { _ in pulse(0) }
+            return (found.target.memoryKB, found.before.load1)
+        }
+        XCTAssertTrue(baseline("listed", pulse(3)) == (900, 3))
+        XCTAssertTrue(baseline("other", pulse(3)) == (100, 3))
+        XCTAssertTrue(baseline("listed", pulse(3600)) == (100, 0))
+        XCTAssertTrue(baseline("listed", nil) == (100, 0))
+    }
+
     final class Calls: @unchecked Sendable {
         private let lock = NSLock(); private var performed = 0, recorded: [SystemPulse.SingleStopResult] = []
         func perform() { lock.lock(); performed += 1; lock.unlock() }

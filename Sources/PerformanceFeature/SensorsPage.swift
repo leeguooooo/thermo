@@ -13,6 +13,7 @@ struct SensorsPage: View {
     @AppStorage(Settings.unnamedSensors) private var includeUnnamed = false
     @AppStorage("sensors.hottestFirst") private var hottestFirst = false
     @State private var search = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         WindowPage(title: tr("Sensors"), subtitle: Sampler.machineName) {
@@ -66,7 +67,7 @@ struct SensorsPage: View {
                     Text(tempText(hottest?.value, fahrenheit: fahrenheit)).font(Theme.figure(points: 44))
                         .foregroundStyle(hottest == nil ? Theme.textTertiary : heatColor(hottest?.value))
                         .contentTransition(.numericText())
-                        .animation(Theme.gentle, value: hottest?.value)
+                        .animation(Theme.gentle.unlessReduced(reduceMotion), value: hottest?.value)
                     if let hottest {
                         Text(hottest.name).font(Theme.secondary).foregroundStyle(Theme.textSecondary).lineLimit(1)
                     }

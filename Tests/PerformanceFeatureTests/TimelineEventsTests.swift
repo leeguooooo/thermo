@@ -22,12 +22,37 @@ final class TimelineEventsTests: XCTestCase {
         let t0 = Date()
         events.observe(pulse([hog("swift-build", cpu: 350, project: "~/github.com/thermo", owner: "Claude Code")]), now: t0)
         XCTAssertEqual(events.events.map(\.text), ["swift-build (thermo · Claude Code) became busy"])
-        // Between the thresholds: neither busy again nor calm.
-        events.observe(pulse([hog("swift-build", cpu: 50, project: "~/github.com/thermo", owner: "Claude Code")]), now: t0.addingTimeInterval(30))
+        // Between the thresholds: neither busy again nor calm. Watched all along, so no pause resets the clock.
+        for second in stride(from: 10.0, to: 180, by: 10) {
+            events.observe(pulse([hog("swift-build", cpu: 50, project: "~/github.com/thermo", owner: "Claude Code")]), now: t0.addingTimeInterval(second))
+        }
         XCTAssertEqual(events.events.count, 1)
         events.observe(pulse([]), now: t0.addingTimeInterval(180))
         XCTAssertEqual(events.events.last?.kind, .calm)
         XCTAssertEqual(events.events.last?.text, "swift-build (thermo · Claude Code) calmed down after 3 min")  // the name it had when it got busy
+    }
+
+    func testAProgramPushedOffAFullListIsNotCalm() {
+        let events = TimelineEvents(), t0 = Date()
+        func others(_ cpu: Double) -> [MachinePulse.Hog] { (1...4).map { hog("other\($0)", cpu: cpu) } }
+        events.observe(pulse([hog("build", cpu: 90)]), now: t0)
+        // Four busier programs, then a big idle one listed for its memory: "build" may still be at 60%.
+        events.observe(pulse(others(70) + [hog("big", cpu: 0)]), now: t0.addingTimeInterval(3))
+        XCTAssertEqual(events.events.map(\.kind), [.busy])
+        // The least busy of the four is below the calm line, so whatever is missing is too.
+        events.observe(pulse(others(70).dropLast() + [hog("other4", cpu: 10)]), now: t0.addingTimeInterval(6))
+        XCTAssertEqual(events.events.map(\.kind), [.busy, .calm])
+    }
+
+    func testAPauseInSamplingForgetsWhatEndedAndRestartsTheClock() {
+        L10n.override = .english
+        let events = TimelineEvents(), t0 = Date()
+        events.observe(pulse([hog("gone", cpu: 90), hog("still", cpu: 90)]), now: t0)
+        events.observe(pulse([hog("still", cpu: 90)]), now: t0.addingTimeInterval(600))
+        XCTAssertEqual(events.events.map(\.text), ["gone became busy", "still became busy"], "nobody saw when it calmed down")
+        events.observe(pulse([]), now: t0.addingTimeInterval(605))
+        XCTAssertEqual(events.events.last?.text, "still calmed down after 5 s")
+        XCTAssertEqual(events.events.count, 3)
     }
 
     func testOperationsComeFromTheJournalWithinTheWindowOnly() {

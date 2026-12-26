@@ -4,6 +4,17 @@ import AgentCore
 import ThermoL10n
 
 final class PulseActivityTests: XCTestCase {
+    func testOnlyALiveViewMeasuresAgainAfterALongPause() {
+        func short(_ last: UInt64?, _ now: UInt64, _ limit: TimeInterval?) -> Bool {
+            PulseSampler.needsShortWindow(last: last, now: now, longestWindow: limit)
+        }
+        let second: UInt64 = 1_000_000_000
+        XCTAssertTrue(short(nil, second, nil)); XCTAssertTrue(short(nil, second, 15))
+        XCTAssertFalse(short(second, 4 * second, 15))
+        XCTAssertTrue(short(second, 600 * second, 15))
+        XCTAssertFalse(short(second, 301 * second, nil), "the history samples every five minutes on battery")
+    }
+
     func testSimulatorUsesWholeTreeBeforeShortlisting() throws {
         var processes = [ProcessUsage(pid: 10, uid: 501, name: "launchd_sim"),
                          ProcessUsage(pid: 11, ppid: 10, uid: 501, name: "SpringBoard"),

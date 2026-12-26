@@ -98,7 +98,8 @@ struct MemoryPage: View {
         }
         .samplingWhileVisible { owner, active in
             model.setVisible(active, owner: owner)
-            if active { pulse.hold(); tools.refresh() } else { pulse.release() }
+            // The live pulse is not held: nothing here shows it, and an action takes its own reading.
+            if active { tools.refresh() }
         }
         .sheet(item: $confirming) { h in
             ConfirmSheet(title: h.app != nil ? tr("Quit %1$@?", h.name) : tr("End %1$@?", h.name),
@@ -681,14 +682,20 @@ struct MemoryPage: View {
             .accessibilityLabel(tr("Restart %1$@ (PID %2$@)?", target.name, String(target.identity.pid)))
     }
 
+    func contextChevron(_ h: MachinePulse.Hog, open: Bool) -> some View {
+        Button { if open { expandedContexts.remove(h.id) } else { expandedContexts.insert(h.id) } } label: {
+            DisclosureChevron(expanded: open).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel(tr("Inspect %1$@", h.project ?? h.app ?? tr("Unknown project")))
+        .accessibilityValue(open ? tr("Expanded") : tr("Collapsed"))
+    }
+
     func contextRow(_ h: MachinePulse.Hog, showActions: Bool) -> some View {
         let isOpen = expandedContexts.contains(h.id) || matchesPID(h) || Self.reviewOpensProcesses
         return VStack(alignment: .leading, spacing: 6) {
             ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {
-                Button { if isOpen { expandedContexts.remove(h.id) } else { expandedContexts.insert(h.id) } } label: {
-                    Image(systemName: isOpen ? "chevron.down" : "chevron.right").frame(width: 10)
-                }.buttonStyle(.plain)
+                contextChevron(h, open: isOpen)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(h.project ?? h.app ?? tr("Unknown project")).lineLimit(1).truncationMode(.middle).help(h.project ?? h.app ?? "")
                     Text(detail(h)).font(Theme.caption).foregroundStyle(Theme.textSecondary).lineLimit(2)
@@ -702,9 +709,7 @@ struct MemoryPage: View {
                 .frame(minWidth: 600)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Button { if isOpen { expandedContexts.remove(h.id) } else { expandedContexts.insert(h.id) } } label: {
-                            Image(systemName: isOpen ? "chevron.down" : "chevron.right")
-                        }.buttonStyle(.plain)
+                        contextChevron(h, open: isOpen)
                         Text(h.project ?? h.app ?? tr("Unknown project")).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 0)
                         Text(metric(h.memoryKB, h.memoryMetric)).fixedSize()
@@ -721,7 +726,7 @@ struct MemoryPage: View {
             if isOpen, let parts = h.parts {
                 ForEach(parts, id: \.pid) { p in partRow(h, p) }
             }
-        }.font(Theme.caption.monospacedDigit()).padding(.leading, 32)
+        }.font(Theme.caption.monospacedDigit()).padding(.leading, 20)
         .contextMenu { if showActions { rowMenu(h) } }
     }
 
@@ -759,7 +764,7 @@ struct MemoryPage: View {
                 else if let serviceShown { serviceButton(serviceShown, leaking: isLeaking(h)) }
             }
         }
-        .foregroundStyle(Theme.textSecondary).padding(.leading, 20)
+        .foregroundStyle(Theme.textSecondary).padding(.leading, 32)
         .contentShape(Rectangle())
         .contextMenu {
             if let target {

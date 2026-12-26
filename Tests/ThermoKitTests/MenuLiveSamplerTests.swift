@@ -73,6 +73,37 @@ final class MenuLiveSamplerTests: XCTestCase {
         XCTAssertNil(s.sample(metrics: [.download], now: 7).download)
     }
 
+    /// The low 32 bits agree with getifaddrs; the counters themselves go on past 4 GiB.
+    func testInterfaceBytesAre64BitAndMatchTheSystemsLowBits() throws {
+        XCTAssertNil(MenuLiveSampler.linkBytes(index: 0))
+        var list: UnsafeMutablePointer<ifaddrs>?
+        XCTAssertEqual(getifaddrs(&list), 0)
+        defer { freeifaddrs(list) }
+        var checked = 0
+        for entry in sequence(first: try XCTUnwrap(list), next: { $0.pointee.ifa_next }) {
+            guard entry.pointee.ifa_addr?.pointee.sa_family == UInt8(AF_LINK), let data = entry.pointee.ifa_data else { continue }
+            let low = data.assumingMemoryBound(to: if_data.self).pointee
+            let name = String(cString: entry.pointee.ifa_name)
+            guard let full = MenuLiveSampler.linkBytes(index: if_nametoindex(entry.pointee.ifa_name)) else { continue }
+            // Traffic goes on between the two reads, and macOS rounds the 32-bit values to 1 KiB.
+            for (wide, narrow) in [(full.received, low.ifi_ibytes), (full.sent, low.ifi_obytes)] {
+                let ahead = UInt32(truncatingIfNeeded: wide) &- narrow
+                XCTAssertTrue(ahead < 64 << 20 || ahead > .max - 1024, "\(name): \(wide) and \(narrow)")
+            }
+            checked += 1
+        }
+        XCTAssertGreaterThan(checked, 0)
+    }
+
+    func testSpeedSurvivesCrossing4GiB() {
+        let s = MenuLiveSampler(readCPU:QuickLoad.cpuTicks,cpuPercent:QuickLoad.cpuPercent)
+        var bytes: UInt64 = 1 << 32 - 1000
+        s.readNetwork = { ["en0": .init(received: bytes, sent: 0)] }
+        _ = s.sample(metrics: [.download], now: 1)
+        bytes += 2000
+        XCTAssertEqual(s.sample(metrics: [.download], now: 3).download, 1000)
+    }
+
     func testFailedAndEmptyReadsDoNotBecomeZeroOrReuseOldBaseline() {
         let s = MenuLiveSampler(readCPU:QuickLoad.cpuTicks,cpuPercent:QuickLoad.cpuPercent)
         var counters: [String: MenuLiveSampler.Network]? = ["en0": .init(received: 1, sent: 1)]

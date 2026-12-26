@@ -9,6 +9,17 @@ final class FanControlPresentationTests: XCTestCase {
         XCTAssertEqual(FanControlPresentation.errorText(raw), tr("Fan control could not be verified on this Mac. Open fan settings for details."))
         XCTAssertEqual(FanControlPresentation.errorText("write failed"), "write failed")
     }
+    func testCurveErrorsAreShownInTheChosenLanguage() {
+        L10n.override = .simplifiedChinese
+        defer { L10n.override = nil }
+        func message(_ text: String) -> String? {
+            do { _ = try FanCurve(parsing: text); return nil } catch { return FanControlPresentation.curveErrorText(error) }
+        }
+        XCTAssertNil(message("50:min,70:3000"))
+        XCTAssertEqual(message("50:min,hot")?.contains("“hot”无法使用"), true)
+        XCTAssertEqual(message("50:min,hot")?.contains("invalid curve"), false)
+        XCTAssertEqual(message(""), tr("Enter TEMP:RPM points from cool to hot, such as 50:min,70:3000,85:max."))
+    }
     func testUnknownControlDoesNotSelectAutomaticAndExplicitRequestsRemainVisible() {
         func selected(_ state: FanControlState?, available: Bool = true, policies: [Int: FanPolicy] = [:], pending: [Int: FanPolicy] = [:]) -> FanPolicy? {
             FanControlPresentation.selectedPolicy(fan: 0, available: available, policies: policies, pending: pending, state: state)
