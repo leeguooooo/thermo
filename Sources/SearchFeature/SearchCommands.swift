@@ -5,7 +5,7 @@ import ThermoL10n
 /// Things to do rather than files to open: a System Settings page, locking the screen, ejecting disks.
 /// Only actions that can be undone or repeated; nothing here deletes files, quits apps or shuts down.
 struct SearchCommand: Identifiable, Equatable {
-    enum Action: Equatable { case settings(String), lockScreen, displaySleep, sleep, screenSaver, toggleAppearance, ejectDisks }
+    enum Action: Equatable { case settings(String), lockScreen, displaySleep, sleep, screenSaver, toggleAppearance, ejectDisks, window(OpenWindow) }
     let id: String
     /// English, also the key of the translation.
     let title: String
@@ -13,8 +13,14 @@ struct SearchCommand: Identifiable, Equatable {
     let action: Action
     /// Other words people type, in either language.
     let words: [String]
-    var name: String { tr(title) }
-    var kindName: String { if case .settings = action { return tr("System Settings") }; return tr("Command") }
+    var name: String { if case .window = action { return title }; return tr(title) }
+    var kindName: String {
+        switch action {
+        case .settings: return tr("System Settings")
+        case .window(let window): return window.app + " · " + tr("Window")
+        default: return tr("Command")
+        }
+    }
 
     private static func pane(_ title: String, _ symbol: String, _ pane: String, _ words: String) -> SearchCommand {
         .init(id: "settings." + pane, title: title, symbol: symbol, action: .settings(pane), words: split(words))
@@ -102,10 +108,11 @@ struct SearchCommand: Identifiable, Equatable {
     // MARK: Doing it
 
     enum Failure: LocalizedError {
-        case unavailable, disks([String])
+        case unavailable, windowGone, disks([String])
         var errorDescription: String? {
             switch self {
             case .unavailable: return tr("macOS did not accept this command.")
+            case .windowGone: return tr("This window is no longer open.")
             case .disks(let names): return tr("Still in use, not ejected: %1$@", names.joined(separator: ", "))
             }
         }
@@ -114,6 +121,7 @@ struct SearchCommand: Identifiable, Equatable {
     /// Runs off the main actor: ejecting waits for the disk.
     static func perform(_ action: Action) throws {
         switch action {
+        case .window(let window): try window.bringForward()
         case .settings(let pane):
             guard let url = URL(string: "x-apple.systempreferences:" + pane), NSWorkspace.shared.open(url) else { throw Failure.unavailable }
         case .screenSaver:

@@ -135,6 +135,7 @@ let zhHans: [String: String] = [
     "The drive reports a fault. Back up now, then have it checked.": "硬盘报告了故障。请立即备份，然后送检。",
     "The drive could not read or write some data. Keep a current backup.": "硬盘有数据没能正常读写，请保持备份是最新的。",
     "The drive is near the end of its rated life. It may keep working; keep a current backup.": "硬盘接近额定寿命。它可能还能继续用，请保持备份是最新的。",
+    "This window is no longer open.": "这个窗口已经关闭。",
     "Pin options": "贴图选项",
     "Adjust image colors": "调整图像颜色",
     "Pin title": "贴图标题",

@@ -41,6 +41,9 @@ import UniformTypeIdentifiers
     /// Settings pages and system commands whose name was typed.
     @Published private(set) var commands: [SearchCommand] = []
     private var commandsFirst = false
+    private var openWindows: [OpenWindow] = []
+    private var windowRequest: UUID?
+    var listWindows: @Sendable ([(pid: pid_t, name: String, path: String?)]) -> [OpenWindow] = { OpenWindow.list(of: $0) }
     var performCommand: @Sendable (SearchCommand.Action) throws -> Void = { try SearchCommand.perform($0) }
     /// A command typed by its full name comes first; one only begun waits below the best few results.
     /// A switched-off feature waits there too: Return must never offer to enable something before opening what was typed.
@@ -137,7 +140,7 @@ import UniformTypeIdentifiers
         if let indexer { indexer.stop(); retiringIndexers.append(indexer); self.indexer = nil }
         searching = false; indexing = false; selection = nil; userSelection = nil; directPath = nil
         response = SearchResponse(query: query, items: [])
-        featureChoices=[];featureReview=nil;featureNotice=nil;answer=nil;commands=[]
+        featureChoices=[];featureReview=nil;featureNotice=nil;answer=nil;commands=[];forgetWindows()
         for observer in appObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer); DistributedNotificationCenter.default().removeObserver(observer) }
         appObservers.removeAll()
     }
@@ -176,7 +179,7 @@ import UniformTypeIdentifiers
         guard featureOn, !suspended else { return }
         featureChoices = scope == .all ? discovery.matches(query) : []
         answer = scope == .all ? SearchAnswer.answer(query) : nil
-        (commands, commandsFirst) = scope == .all && answer == nil ? SearchCommand.matches(query) : ([], false)
+        updateCommands()
         // Ready before the file results are, so Return acts at once.
         if userSelection == nil, let ready { selection = ready }
         guard let store else{return}
@@ -222,6 +225,27 @@ import UniformTypeIdentifiers
     private var choiceIDs:[String] {
         (answer == nil ? []:[Self.answerID])+leadingItems.map(\.id)+commands.map(\.id)+featureChoices.map{"feature:"+$0.id}+trailingItems.map(\.id)
     }
+    private func updateCommands() {
+        guard scope == .all, answer == nil else { commands = []; commandsFirst = false; return }
+        let found = SearchCommand.matches(query), windows = OpenWindow.matches(query, in: openWindows).map(SearchCommand.window)
+        commandsFirst = found.exact
+        commands = found.exact ? found.commands + windows : windows + found.commands
+    }
+    /// Asked for each time the panel opens, dropped when it closes.
+    func refreshWindows() {
+        guard enabled else { return }
+        let own = ProcessInfo.processInfo.processIdentifier
+        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.processIdentifier != own }
+            .map { (pid: $0.processIdentifier, name: $0.localizedName ?? "", path: $0.bundleURL?.path) }
+        let list = listWindows, request = UUID()
+        windowRequest = request
+        Task { [weak self] in
+            let found = await Task.detached(priority: .userInitiated) { list(apps) }.value
+            guard let self, self.enabled, self.windowRequest == request else { return }
+            self.openWindows = found; self.updateCommands()
+        }
+    }
+    func forgetWindows() { windowRequest = nil; openWindows = [] }
     func run(_ command: SearchCommand) {
         guard enabled, commands.contains(command) else { return }
         let epoch = lifecycle, perform = performCommand, action = command.action

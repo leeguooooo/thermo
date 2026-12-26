@@ -44,6 +44,7 @@ import ThermoL10n
         model.start()
         model.applyDefaultFoldersOnce()
         model.refreshApplications()
+        model.refreshWindows()
         if window?.isVisible != true {
             inputSource.panelWillShow()
             let front = NSWorkspace.shared.frontmostApplication
@@ -62,6 +63,7 @@ import ThermoL10n
         model.cancelPendingOpen()
         preview?.close(); preview = nil
         window?.orderOut(nil)
+        model.forgetWindows()
         inputSource.panelDidHide()
         if restoreFocus, let previousApplication, !previousApplication.isTerminated { previousApplication.activate(options: []) }
         previousApplication = nil
@@ -338,11 +340,16 @@ struct LocalSearchView: View {
     private func commandRow(_ command: SearchCommand) -> some View {
         Button { model.select(command.id); model.run(command) } label: {
             HStack(spacing: 12) {
-                Image(systemName: command.symbol).font(.system(size: 17)).foregroundStyle(Theme.textSecondary)
-                    .frame(width: 30, height: 30).accessibilityHidden(true)
-                Text(command.name).font(Theme.rowTitle).lineLimit(1)
+                if case .window(let window) = command.action, let path = window.appPath {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: 24, height: 24)
+                        .frame(width: 30, height: 30).accessibilityHidden(true)
+                } else {
+                    Image(systemName: command.symbol).font(.system(size: 17)).foregroundStyle(Theme.textSecondary)
+                        .frame(width: 30, height: 30).accessibilityHidden(true)
+                }
+                Text(command.name).font(Theme.rowTitle).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
-                Text(command.kindName).font(Theme.caption).foregroundStyle(Theme.textTertiary)
+                Text(command.kindName).font(Theme.caption).foregroundStyle(Theme.textTertiary).lineLimit(1).fixedSize()
             }.padding(.horizontal, 12).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
         }.buttonStyle(SearchResultButtonStyle(selected: model.selection == command.id)).id(command.id)
             .accessibilityLabel(command.name + ", " + command.kindName).accessibilityValue(model.selection == command.id ? tr("Selected") : "")

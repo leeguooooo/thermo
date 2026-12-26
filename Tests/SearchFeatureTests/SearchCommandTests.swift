@@ -38,6 +38,34 @@ import XCTest
         for _ in 0..<100 where model.searching { try await Task.sleep(nanoseconds: 10_000_000) }
         return model
     }
+    private func window(_ pid: pid_t, _ app: String, _ title: String) -> OpenWindow { .init(pid: pid, app: app, appPath: nil, title: title) }
+    func testWindowsAreFoundByTitleAndSeveralByApp() {
+        let windows = [window(1, "Safari", "Swift Forums"), window(1, "Safari", "季度计划 - 飞书文档"), window(2, "Notes", "Sleep")]
+        func titles(_ query: String) -> [String] { OpenWindow.matches(query, in: windows).map(\.title) }
+        XCTAssertEqual(titles("forum"), ["Swift Forums"])
+        XCTAssertEqual(titles("计划"), ["季度计划 - 飞书文档"])
+        XCTAssertEqual(titles("safari swift"), ["Swift Forums"])
+        XCTAssertEqual(titles("safari"), ["Swift Forums", "季度计划 - 飞书文档"])
+        // One window: opening the app already does it. Letters inside a word are not a match.
+        XCTAssertEqual(titles("notes"), [])
+        XCTAssertEqual(titles("orum"), [])
+        XCTAssertEqual(titles("sw"), [])
+    }
+    func testAWindowWaitsBelowResultsAndKeepsItsOwnTitle() async throws {
+        let runs = Runs(), model = try await search("", items: [item("Forum.app")], runs: runs), forum = window(1, "Safari", "Sleep forum")
+        model.listWindows = { _ in [forum] }
+        model.refreshWindows()
+        model.query = "forum"
+        for _ in 0..<200 where model.searching || model.commands.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(model.commands.map(\.name), ["Sleep forum"])
+        XCTAssertEqual(model.selection, model.visibleItems.first?.id)
+        model.run(try XCTUnwrap(model.commands.first))
+        for _ in 0..<100 where runs.all.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(runs.all, [.window(forum)])
+        model.forgetWindows(); model.submit()
+        XCTAssertTrue(model.commands.isEmpty)
+        model.stop(); await model.finishStopping()
+    }
     func testAFullNameIsSelectedAndReturnRunsIt() async throws {
         let runs = Runs(), model = try await search("锁屏", items: [item("锁屏助手")], runs: runs)
         XCTAssertEqual(model.selection, "command.Lock Screen")
