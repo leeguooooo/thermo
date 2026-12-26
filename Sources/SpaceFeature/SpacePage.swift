@@ -17,6 +17,8 @@ struct ManualRemovalReview: Identifiable, Sendable {
     let incomplete: Set<String>
     let identities: [String: String]
     let required: [String: String]
+    /// Each picked duplicate and the copy it was compared with; its identity is in `required`.
+    let keepers: [String: String]
     let sizeText: String
     let lines: [String]
     /// Soft-locked picks (git metadata) and what goes with each.
@@ -36,7 +38,7 @@ final class SpaceLensModel: ObservableObject {
     let root: String
     /// Whose files may be moved to the Trash; never the scan root, which can be "/".
     let home: String
-    @Published private(set) var tree: SpaceTree?
+    @Published private(set) var tree: SpaceTree? { didSet { shownRefusals = [:]; shownWhitelist = nil } }
     @Published var path: String
     @Published private(set) var scanning = false
     @Published private(set) var stopping = false
@@ -55,6 +57,7 @@ final class SpaceLensModel: ObservableObject {
     @Published private(set) var findingDuplicates = false
     @Published private(set) var stoppingDuplicates = false
     @Published private(set) var duplicateProgress: Duplicates.Progress?
+    private var visibility = SamplingLeases()
     private var cancellation: ScanCancellation?
     /// Trashed while a measurement runs; its tree still holds them.
     private var removedDuringScan = Set<String>()
@@ -72,18 +75,16 @@ final class SpaceLensModel: ObservableObject {
     private var selectionIdentities: [String: String] = [:]
     private var selectionSizeStates: [String: AppSizeState] = [:]
     private var selectionRequirements: [String: [String: String]] = [:]
-    private let remove: @Sendable ([String], [String: Int64], String, Set<String>, [String: String], [String: String]) -> CleanResult
+    typealias Removal = @Sendable ([String], [String: Int64], String, Set<String>, [String: String], [String: String]) -> CleanResult
+    /// Tests put their own removal here; nil runs `ManualRemoval.trash`.
+    private let remove: Removal?
     /// Same contract as `remove`, but deletes for good instead of moving to the Trash.
-    private let delete: @Sendable ([String], [String: Int64], String, Set<String>, [String: String], [String: String]) -> CleanResult
+    private let delete: Removal?
 
     init(services:any SpaceServices,enabled: @escaping () -> Bool = {true}, root: String = "/", home: String? = nil, cache: URL = SpaceLens.cacheURL,
          measure: @escaping @Sendable (String, ScanCancellation, ((SpaceLens.Progress) -> Void)?) -> SpaceTree = { SpaceLens.scan($0, cancellation: $1, progress: $2) },
-         remove: @escaping @Sendable ([String], [String: Int64], String, Set<String>, [String: String], [String: String]) -> CleanResult = {
-             ManualRemoval.trash($0, sizes: $1, home: $2, incompletePaths: $3, reviewIdentities: $4, requiredIdentities: $5, allowGitMetadata: true)
-         }, delete: @escaping @Sendable ([String], [String: Int64], String, Set<String>, [String: String], [String: String]) -> CleanResult = {
-             ManualRemoval.trash($0, sizes: $1, home: $2, incompletePaths: $3, reviewIdentities: $4, requiredIdentities: $5,
-                                 permanent: true, allowGitMetadata: true)
-         }, searchDuplicates: @escaping @Sendable ([String], ScanCancellation, ((Duplicates.Progress) -> Void)?) -> DuplicateScanReport = {
+         remove: Removal? = nil, delete: Removal? = nil,
+         searchDuplicates: @escaping @Sendable ([String], ScanCancellation, ((Duplicates.Progress) -> Void)?) -> DuplicateScanReport = {
              Duplicates.scan(in: $0, cancellation: $1, progress: $2)
          }, readLastOpened: @escaping @Sendable (String) -> Date? = { SpaceLens.lastOpened($0) }) {
         self.services=services
@@ -111,8 +112,17 @@ final class SpaceLensModel: ObservableObject {
     static let duplicateRoots = ["Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures"]
         .map { NSHomeDirectory() + "/" + $0 }
 
+    /// Each tab is a new page, and the old one disappears after the new one appeared: only the last to go stops the readers.
+    func setVisible(_ active: Bool, owner: UUID) {
+        visibility.set(owner, active: active)
+        if !visibility.active { stopLastOpened(); stopDuplicates() }
+    }
+
+    func retireVisibility() { visibility = SamplingLeases(); stop(); stopDuplicates() }
+
     func show(_ tab: SpaceTab) {
         guard work.acceptsWork else { return }
+        shownRefusals = [:]; shownWhitelist = nil
         if tab != .duplicates {
             stopDuplicates()
             if tree == nil { scan() }
@@ -215,17 +225,33 @@ final class SpaceLensModel: ObservableObject {
         return tree.folder(p) != nil ? p : tree.root
     }
 
-    func refusal(_ path: String) -> String? {
+    /// `whitelist`: already read for this pass over many paths; nil reads it now.
+    func refusal(_ path: String, whitelist: Whitelist? = nil) -> String? {
         guard work.acceptsWork else{return tr("This feature is switched off.")}
         if SpaceLens.isVirtual(path) { return tr("Not a folder: this space is a separate volume or could not be read") }
-        return ManualRemoval.refusal(path, home: home, allowGitMetadata: true)
+        return ManualRemoval.refusal(path, home: home, whitelist: whitelist, allowGitMetadata: true)
     }
 
-    func toggle(_ path: String, bytes: Int64) {
+    /// What a row says, kept until the tree changes or the page is shown again, so drawing a long list does
+    /// not read the whitelist for every file. Picking and removing check the path again.
+    func shownRefusal(_ path: String) -> String? {
+        guard work.acceptsWork else { return refusal(path) }
+        if let known = shownRefusals[path] { return known }
+        if shownWhitelist == nil { shownWhitelist = passWhitelist() }
+        let why = refusal(path, whitelist: shownWhitelist)
+        shownRefusals[path] = .some(why)
+        return why
+    }
+    private var shownRefusals: [String: String?] = [:]
+    private var shownWhitelist: Whitelist?
+    /// Nil when it cannot be read: each path is then refused with the reason.
+    private func passWhitelist() -> Whitelist? { try? Whitelist.loadForRemoval(home: home) }
+
+    func toggle(_ path: String, bytes: Int64, whitelist: Whitelist? = nil) {
         guard work.acceptsWork else {return}
         guard !working else { return }
         if basket[path] != nil { basket[path] = nil; selectionIdentities[path] = nil; selectionRequirements[path] = nil; selectionSizeStates[path] = nil; return }
-        guard refusal(path) == nil else { return }
+        guard refusal(path, whitelist: whitelist) == nil else { return }
         guard let identity = ManualRemoval.reviewIdentity(path) else { outcomeIsWarning = true; outcome = tr("Could not verify the selected item; refresh before selecting it"); return }
         // A folder already holds what is under it; picking one replaces its picked insides,
         // and an inside path is not picked again on top of its picked folder.
@@ -251,7 +277,8 @@ final class SpaceLensModel: ObservableObject {
             incomplete: Set(basket.keys.filter { sizeState($0) != .complete }), identities: selectionIdentities,
             required: basket.keys.reduce(into: [String: String]()) { result, path in
                 result.merge(selectionRequirements[path] ?? [:]) { first, _ in first }
-            }, sizeText: basketSizeText, lines: basketLines,
+            }, keepers: selectionRequirements.compactMapValues { $0.keys.first }.filter { basket[$0.key] != nil },
+            sizeText: basketSizeText, lines: basketLines,
             cautions: basket.keys.sorted().compactMap { p in ManualRemoval.caution(p).map { FS.tilde(p) + "  " + $0 } })
     }
 
@@ -264,11 +291,13 @@ final class SpaceLensModel: ObservableObject {
         }
         let frozen = review ?? current
         guard frozen.selection == current.selection, frozen.measured == current.measured,
-              frozen.incomplete == current.incomplete, frozen.identities == current.identities, frozen.required == current.required else {
+              frozen.incomplete == current.incomplete, frozen.identities == current.identities, frozen.required == current.required,
+              frozen.keepers == current.keepers else {
             outcomeIsWarning = true; outcome = tr("Selection changed after review; review the items again."); return
         }
         let picked = frozen.selection, measured = frozen.measured, incomplete = frozen.incomplete
-        let identities = frozen.identities, required = frozen.required, remove = permanent ? self.delete : self.remove, home = home
+        let identities = frozen.identities, required = frozen.required, keepers = frozen.keepers, home = home
+        let injected = permanent ? self.delete : self.remove
         stopDuplicates()
         working = true; exitRequested = false
         let lease = services.protectRemoval { self.exitRequested = true }
@@ -276,7 +305,9 @@ final class SpaceLensModel: ObservableObject {
             working=false;exitRequested=false
             lease.finish()
         }) {
-            let result = remove(picked.keys.sorted(), measured, home, incomplete, identities, required)
+            let result = injected?(picked.keys.sorted(), measured, home, incomplete, identities, required)
+                ?? ManualRemoval.trash(picked.keys.sorted(), sizes: measured, home: home, incompletePaths: incomplete, reviewIdentities: identities,
+                                       requiredIdentities: required, keepers: keepers, permanent: permanent, allowGitMetadata: true)
             await MainActor.run { self.afterTrash(result); lease.finish() }
         }
     }
@@ -428,6 +459,7 @@ final class SpaceLensModel: ObservableObject {
         }
         let currentGroups = Set(duplicates ?? [])
         var choices: [DuplicateChoice] = []
+        let whitelist = passWhitelist()
         for group in groups {
             guard currentGroups.contains(group), group.paths.count > 1,
                   let keeper = group.paths.first, let identities = group.reviewIdentities,
@@ -440,7 +472,7 @@ final class SpaceLensModel: ObservableObject {
                 return nil
             }
             guard ManualRemoval.reviewIdentity(keeper) == retained else { changed(); return nil }
-            for candidate in candidates where refusal(candidate) == nil {
+            for candidate in candidates where refusal(candidate, whitelist: whitelist) == nil {
                 guard let identity = identities[candidate], ManualRemoval.reviewIdentity(candidate) == identity else { changed(); return nil }
                 choices.append(DuplicateChoice(path: candidate, identity: identity, keeper: keeper,
                                                keeperIdentity: retained, bytes: group.privateBytes?[candidate]))
@@ -480,13 +512,14 @@ final class SpaceLensModel: ObservableObject {
     func clearBasket() { guard work.acceptsWork else{return};guard !working else { return }; basket = [:]; selectionIdentities = [:]; selectionRequirements = [:]; selectionSizeStates = [:] }
 
     /// Whether `path` can be ticked by a select-all: not refused, not inside a picked folder.
-    func pickable(_ path: String) -> Bool { work.acceptsWork && refusal(path) == nil && !isCovered(path) }
+    func pickable(_ path: String) -> Bool { work.acceptsWork && shownRefusal(path) == nil && !isCovered(path) }
 
     /// Adds what the user accepted from an AI review; never removes a pick, never overrides a lock.
     func pick(_ chosen: [String: Int64]) {
         guard work.acceptsWork else {return}
-        for (path, bytes) in chosen.sorted(by: { $0.key.count < $1.key.count }) where basket[path] == nil && pickable(path) {
-            toggle(path, bytes: bytes)
+        let whitelist = passWhitelist()
+        for (path, bytes) in chosen.sorted(by: { $0.key.count < $1.key.count }) where basket[path] == nil {
+            toggle(path, bytes: bytes, whitelist: whitelist)
         }
     }
 
@@ -494,7 +527,8 @@ final class SpaceLensModel: ObservableObject {
     func pick(_ files: [(path: String, bytes: Int64)]) {
         guard work.acceptsWork else {return}
         guard !working else { return }
-        for file in files where basket[file.path] == nil && pickable(file.path) { toggle(file.path, bytes: file.bytes) }
+        let whitelist = passWhitelist()
+        for file in files where basket[file.path] == nil { toggle(file.path, bytes: file.bytes, whitelist: whitelist) }
     }
 
     /// Unpicks every listed path that is picked.
@@ -513,6 +547,7 @@ final class SpaceLensModel: ObservableObject {
 struct SpacePage: View {
     @ObservedObject var model: SpaceLensModel
     @Binding var tab: SpaceTab
+    @State private var owner = UUID()
     @State private var confirming: ManualRemovalReview?
     @State private var olderThan = 0
     @State private var duplicateQuery = ""
@@ -542,9 +577,9 @@ struct SpacePage: View {
             }
             footer
         }
-        .onAppear { model.show(tab) }
+        .onAppear { model.setVisible(true, owner: owner); model.show(tab) }
         .onChange(of: tab) { model.show($0) }
-        .onDisappear { model.stopLastOpened(); model.stopDuplicates() }
+        .onDisappear { model.setVisible(false, owner: owner) }
         .sheet(item: $asking) { q in AskAISheet(question: q, scope:model.work) { asking = nil } }
         .sheet(item: $tidying) { q in AIFolderReviewSheet(question: q, model: model) { tidying = nil } }
         .onAppear { ai.discover() }
@@ -667,7 +702,8 @@ struct SpacePage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
                     RoundedRectangle(cornerRadius: Theme.radiusSmall + 2, style: .continuous).fill(Theme.surface).frame(height: 220)
-                        .overlay(Text(tr("Measuring your home folder once; after that every folder opens at once."))
+                        .overlay(Text(model.root == "/" ? tr("Measuring the whole disk once; after that every folder opens at once.")
+                                      : tr("Measuring your home folder once; after that every folder opens at once."))
                             .font(Theme.secondary).foregroundStyle(Theme.textTertiary).multilineTextAlignment(.center).padding())
                     SkeletonList(rows: 6)
                 }
@@ -710,7 +746,7 @@ struct SpacePage: View {
 
     func entryRow(_ e: SpaceEntry, of total: Int64) -> some View {
         let picked = model.basket[e.path] != nil || model.isCovered(e.path)
-        let refusal = model.refusal(e.path)
+        let refusal = model.shownRefusal(e.path)
         let canOpen = e.isDir && model.tree?.folder(e.path) != nil
         return HStack(spacing: Theme.Space.s + 2) {
             tick(e.path, bytes: e.bytes, picked: picked, refusal: refusal, name: e.name)
@@ -807,7 +843,7 @@ struct SpacePage: View {
                                     selectAll: { model.pick(pickable.map { ($0.path, $0.bytes) }) },
                                     clear: { model.unpick(pickable.map(\.path)) })
                         .disabled(model.working)
-                    InfoButton(text: tr("Files of 100 MB or more in your home folder."))
+                    InfoButton(text: model.root == "/" ? tr("Files of 100 MB or more on this disk.") : tr("Files of 100 MB or more in your home folder."))
                     Spacer()
                     if model.loadingLastOpened { ProgressView().controlSize(.small).accessibilityLabel(tr("Checking last opened dates")) }
                     Picker(tr("Not opened for"), selection: $olderThan) {
@@ -842,7 +878,7 @@ struct SpacePage: View {
         let name = (f.path as NSString).lastPathComponent
         let opened = model.lastOpened[f.path] ?? nil
         return HStack(spacing: Theme.Space.s + 2) {
-            tick(f.path, bytes: f.bytes, picked: picked, refusal: model.refusal(f.path), name: name)
+            tick(f.path, bytes: f.bytes, picked: picked, refusal: model.shownRefusal(f.path), name: name)
             Image(nsImage: NSWorkspace.shared.icon(forFile: f.path)).resizable().frame(width: 22, height: 22).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary).lineLimit(1).truncationMode(.middle)
@@ -1013,7 +1049,7 @@ struct SpacePage: View {
             .padding(.horizontal, Theme.Space.m + 2).padding(.vertical, Theme.Space.s)
             ForEach(Array(g.paths.enumerated()), id: \.element) { i, p in
                 let picked = model.basket[p] != nil || model.isCovered(p)
-                let refusal = i == 0 ? tr("This copy is kept as the comparison reference") : model.refusal(p)
+                let refusal = i == 0 ? tr("This copy is kept as the comparison reference") : model.shownRefusal(p)
                 InspectorDivider(inset: 46)
                 HStack(spacing: Theme.Space.s) {
                     tick(p, bytes: g.privateBytes?[p] ?? 0, picked: picked, refusal: refusal, name: (p as NSString).lastPathComponent, action: { model.toggleDuplicate(p, group: g) })

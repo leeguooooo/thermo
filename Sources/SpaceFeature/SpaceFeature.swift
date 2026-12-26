@@ -67,7 +67,7 @@ final class SpaceColdInvalidation:@unchecked Sendable {
         model.reveal(path)
     }
     var status:NativeFeatureStatus {.init(modelLoaded:storedModel != nil,sampling:storedModel.map{$0.scanning || $0.findingDuplicates} ?? false)}
-    func retireVisibility(){storedModel?.stop();storedModel?.stopDuplicates()}
+    func retireVisibility(){storedModel?.retireVisibility()}
     func invalidateAfterRestore(_ paths:[String]) {
         guard !paths.isEmpty else{return}
         if let storedModel{storedModel.invalidateAfterRestore(paths)}else{cold.invalidate()}

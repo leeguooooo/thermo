@@ -60,6 +60,7 @@ final class SpaceLensModelTests: XCTestCase {
         for _ in 0..<100 where model.findingDuplicates { try await Task.sleep(nanoseconds: 10_000_000) }
         model.toggleDuplicate(keeper, group: group); XCTAssertTrue(model.basket.isEmpty)
         model.toggleDuplicate(extra, group: group); XCTAssertEqual(model.basketBytes, 0); XCTAssertEqual(model.sizeState(extra), .complete)
+        XCTAssertEqual(model.removalReview()?.keepers, [extra: keeper])
         model.trash()
         for _ in 0..<100 where model.working { try await Task.sleep(nanoseconds: 10_000_000) }
         model.clearBasket()
@@ -299,5 +300,21 @@ final class SpaceLensModelTests: XCTestCase {
         model.toggle(b, bytes: 5)
         model.pick([a: 10, b: 5, root.appendingPathComponent("Documents").path: 99, a + "/inner": 1])
         XCTAssertEqual(model.basket, [a: 10, b: 5])
+    }
+
+    @MainActor func testRowsReuseTheWhitelistWhilePickingReadsItAgain() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Downloads"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("Downloads/item").path
+        try Data("fixture".utf8).write(to: URL(fileURLWithPath: path))
+        let model = SpaceLensModel(services: FixtureSpaceServices(), root: root.path, cache: root.appendingPathComponent("cache.json"))
+        XCTAssertNil(model.shownRefusal(path))
+        try Whitelist.add([path], home: root.path)
+        XCTAssertNil(model.shownRefusal(path), "drawing a row must not read the whitelist again")
+        model.toggle(path, bytes: 7); XCTAssertTrue(model.basket.isEmpty, "picking checks the current whitelist")
+        model.pick([(path: path, bytes: 7)]); XCTAssertTrue(model.basket.isEmpty)
+        model.show(.duplicates)
+        XCTAssertNotNil(model.shownRefusal(path), "showing the page again reads the current rules")
     }
 }
