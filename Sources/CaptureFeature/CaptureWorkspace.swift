@@ -8,6 +8,7 @@ import SwiftUI
 import ThermoL10n
 import UniformTypeIdentifiers
 import ModuleKit
+import Translation
 
 func captureFailureMessage(_ error:Error) -> String {
     if case CaptureWordFailure.unsupported(let item)=error { return String(format:tr("Word math export does not support: %@"),item) }
@@ -744,6 +745,9 @@ private struct CaptureEditorView: View {
                     if !model.ocrSegments.isEmpty {Toggle(tr("Select text in image"),isOn:$model.selectingOCRText)}
                     Button(tr(model.selectedOCRSegments.isEmpty ? "Copy recognized text" : "Copy selected text")) {model.copyOCRText()}
                         .keyboardShortcut(model.selectingOCRText ? KeyboardShortcut("c",modifiers:.command) : nil)
+                    if #available(macOS 14.4, *) {
+                        CaptureTranslateButton(text:model.selectedOCRSegments.isEmpty ? model.recognition : model.selectedOCRText)
+                    }
                 }.padding(4)
             }
             if let path=model.savedImagePath { Text(String(format:tr("Saved to %@"),path)).font(.caption).textSelection(.enabled) }
