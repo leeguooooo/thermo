@@ -42,12 +42,17 @@ struct PopoverView: View {
     }
     private var mainSections: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if modules.isOn(BuiltinModuleManifests.performance.id) {
-                if monitor.iconHidden {
+            // Whatever is switched on: this is why the panel opened by itself.
+            if monitor.showsIconNotice {
+                HStack(alignment: .top, spacing: Theme.Space.s) {
                     Label(tr("The menu bar icon is hidden behind the notch. Hold ⌘ and drag other icons out of the menu bar to make room, or open Thermo from the Dock."), systemImage: "eye.slash")
                         .font(Theme.caption).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
-                        .onTapGesture { monitor.iconHidden = false }
+                    Spacer(minLength: 0)
+                    Button { monitor.dismissIconNotice() } label: { Image(systemName: "xmark").font(Theme.caption).glyphTarget() }
+                        .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr("Dismiss")).accessibilityLabel(tr("Dismiss"))
                 }
+            }
+            if modules.isOn(BuiltinModuleManifests.performance.id) {
                 if let content = ShellState.shared.nativeFeatures.compactPanel(.init(BuiltinModuleManifests.performance.id,"overview")) { content }
                 if monitor.snapshot?.battery != nil || renderingPreview {
                     LidAwakeSwitch(monitor: monitor).padding(Theme.Space.m - 2)
@@ -56,7 +61,7 @@ struct PopoverView: View {
                 }
             } else {
                 Text(tr("This feature is switched off.")).font(Theme.body).foregroundStyle(Theme.textSecondary)
-                Button(tr("Settings")) { MainWindow.show(.settings) }.buttonStyle(PillButtonStyle())
+                Button(tr("Open Feature Center")) { MainWindow.review(feature: BuiltinModuleManifests.performance.id) }.buttonStyle(PillButtonStyle())
             }
         }
     }
@@ -65,7 +70,7 @@ struct PopoverView: View {
     var footer: some View {
         VStack(alignment: .leading, spacing: 7) {
             PanelFooterRow {
-                PanelButton(title: tr("Open Console"), symbol: "macwindow", prominent: true) { MainWindow.show(.overview) }
+                PanelButton(title: tr("Open Console"), symbol: "macwindow", prominent: true) { MainWindow.show(MainWindow.home()) }
             } icons: {
                 ModulePanelLinks()
                 ForEach(ShellNativeCatalog.catalog.menuEntries.filter{modules.isOn($0.ref.module)}) {entry in
@@ -78,7 +83,8 @@ struct PopoverView: View {
                     }
                 }
                 // An icon like its neighbours, not a text button: the row stays short enough for one line by default.
-                shortcut("slider.horizontal.3", tr("Customize menu bar…"), .settings)
+                Button { MainWindow.showSettings(.menu) } label: { Image(systemName: "slider.horizontal.3").glyphTarget() }
+                    .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr("Customize menu bar…")).accessibilityLabel(tr("Customize menu bar…"))
                 if ShellState.shared.updates.enabled {
                     Button { ShellState.shared.updates.checkForUpdates() } label: { Image(systemName: "arrow.triangle.2.circlepath").glyphTarget() }
                         .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr("Check for Updates…")).accessibilityLabel(tr("Check for Updates…"))
@@ -106,20 +112,15 @@ struct PopoverView: View {
         }
         .padding(.top, 2)
     }
-
-    func shortcut(_ symbol: String, _ title: String, _ page: MainPage) -> some View {
-        Button { MainWindow.show(page) } label: { Image(systemName: symbol).glyphTarget() }
-            .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(title).accessibilityLabel(title)
-    }
 }
 
 
-private enum SettingsTab: String, CaseIterable {
+enum SettingsTab: String, CaseIterable {
     case general = "General", menu = "Menu bar", tools = "Tools", about = "About"
 }
 
 struct SettingsView: View {
-    @State private var tab: SettingsTab = .general
+    @ObservedObject var state: MainWindow.State
     @ObservedObject private var installation = AppInstallationMonitor.shared
     @ObservedObject var monitor: SystemPresentation
     @AppStorage(Settings.showInDock) private var showInDock = true
@@ -153,8 +154,8 @@ struct SettingsView: View {
                     if let issue = installation.issue { Text(issue).foregroundStyle(Theme.caution) }
                 }.padding().background(Theme.caution.opacity(0.1)).cornerRadius(Theme.radius)
             }
-            ThermoTabs(selection: $tab, options: SettingsTab.allCases.map { ($0, tr($0.rawValue)) }, size: .navigation, label: tr("Settings"))
-            switch tab {
+            ThermoTabs(selection: $state.settingsTab, options: SettingsTab.allCases.map { ($0, tr($0.rawValue)) }, size: .navigation, label: tr("Settings"))
+            switch state.settingsTab {
             case .general: generalSettings
             case .menu: menuSettings
             case .tools: toolSettings

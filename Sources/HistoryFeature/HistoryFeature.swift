@@ -29,7 +29,8 @@ package enum HistoryFeature {
         return AnyView(HistoryPage(model: model, services: services))
     }
     var status: NativeFeatureStatus { .init(modelLoaded: storedModel != nil, snapshotReady: storedModel?.loaded == true) }
-    func retireVisibility() {}
+    /// The window closed: a filter left on would hide records the next time History opens.
+    func retireVisibility() { storedModel?.filters = .init() }
     func quitBlocker() -> NativeFeatureBlocker? {
         guard storedModel?.busy == true else { return nil }
         return .init(reason: tr("Wait for file restoration before switching History off."), route: .init(BuiltinModuleManifests.history.id, "home"))

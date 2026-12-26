@@ -34,6 +34,7 @@ extension CleanScreenDriver {
     @Published private(set) var now: TimeInterval = 0
     @Published private(set) var hasAccessibility = false
     @Published private(set) var issue: String?
+    private var needsAccess = false
     private(set) var interruption: Interruption?
     private(set) var finished: CleanScreenSession.Finish?
     var shortcutInput: ((Int64, UInt32, Bool, Bool) -> Void)?
@@ -46,11 +47,13 @@ extension CleanScreenDriver {
     func refreshPermission() {
         let trusted = driver.hasAccessibility
         if hasAccessibility != trusted { hasAccessibility = trusted }
+        // Granted since: the request to grant it is no longer true.
+        if trusted, needsAccess { needsAccess = false; issue = nil }
     }
     func start(_ duration: CleanScreenDuration) {
         guard !active else { return }
         refreshPermission()
-        guard hasAccessibility else { issue = tr("Enable Accessibility for Thermo before starting Clean Screen."); return }
+        guard hasAccessibility else { needsAccess = true; issue = tr("Enable Accessibility for Thermo before starting Clean Screen."); return }
         issue = nil; interruption = nil; finished = nil; now = clock(); session = .init(started: now, duration: duration)
         do { try driver.begin(self) }
         catch { session = nil; driver.end(); issue = tr("Keyboard interception could not start. Clean Screen was not enabled.") }

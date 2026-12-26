@@ -56,6 +56,14 @@ struct SetupImportReview:View {
     let review:SetupShare.Review
     let done:()->Void
     @State private var applied=false
+    @State private var refused:[String]=[]
+    /// Applies the reviewed setup and returns the features that kept their old switch, for example one that is still working.
+    @MainActor static func apply(_ review:SetupShare.Review,center:ModuleCenter,defaults:UserDefaults = .standard)->[String] {
+        SetupShare.applySettings(review,to:defaults)
+        for id in review.switchOff {center.setEnabled(id,false)}
+        for id in review.switchOn {center.setEnabled(id,true)}
+        return review.switchOff.filter{center.isOn($0)}+review.switchOn.filter{!center.isOn($0)}
+    }
     private func name(_ id:String)->String {NativeModules.manifest(id).map{tr($0.name)} ?? id}
     var body:some View {
         VStack(alignment:.leading,spacing:Theme.Space.m){
@@ -79,7 +87,11 @@ struct SetupImportReview:View {
                     if !review.settings.isEmpty {
                         Text(tr("%1$@ settings will change.",String(review.settings.count))).foregroundStyle(Theme.textSecondary)
                     }
-                    if applied {
+                    ForEach(refused,id:\.self){id in
+                        Text(tr("%1$@ was not switched: %2$@",name(id),center.switchIssues[id] ?? tr("Wait for this feature to finish switching off.")))
+                            .foregroundStyle(Theme.caution).fixedSize(horizontal:false,vertical:true)
+                    }
+                    if applied,!review.settings.isEmpty {
                         Text(tr("Imported. Some settings take effect after Thermo restarts.")).foregroundStyle(Theme.caution)
                     }
                     if !review.ignored.isEmpty {
@@ -90,15 +102,15 @@ struct SetupImportReview:View {
             HStack{
                 Spacer()
                 if !applied {Button(tr("Cancel"),role:.cancel){done()}.keyboardShortcut(.cancelAction)}
-                if applied {
+                if applied,review.settings.isEmpty {
+                    Button(tr("Close")){done()}.keyboardShortcut(.defaultAction)
+                } else if applied {
                     Button(tr("Later")){done()}
                     Button(tr("Restart Thermo")){AppInstallationMonitor.shared.relaunch()}.keyboardShortcut(.defaultAction)
                 } else {
                     Button(tr("Import")){
-                        SetupShare.applySettings(review,to:.standard)
-                        for id in review.switchOff {center.setEnabled(id,false)}
-                        for id in review.switchOn {center.setEnabled(id,true)}
-                        if review.settings.isEmpty {done()} else {applied=true}
+                        refused=Self.apply(review,center:center)
+                        if review.settings.isEmpty,refused.isEmpty {done()} else {applied=true}
                     }.keyboardShortcut(.defaultAction).disabled(review.isEmpty)
                 }
             }

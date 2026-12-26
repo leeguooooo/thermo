@@ -24,6 +24,8 @@ enum AppExitGuard {
             return .terminateCancel
         }
         if !helperMaintenance.isEmpty {
+            // The helper's progress and the tools still being restored are on the Tools tab.
+            MainWindow.state.settingsTab = .tools
             show(.settings)
             return .terminateCancel
         }
@@ -42,7 +44,7 @@ enum AppExitGuard {
         if let blocker=nativeBlocker(BuiltinModuleManifests.apps.id){show(.native(blocker.route));return .terminateCancel}
         if let blocker=nativeBlocker(BuiltinModuleManifests.space.id){show(.native(blocker.route));return .terminateCancel}
         if let blocker=nativeBlocker(BuiltinModuleManifests.disk.id){show(.native(blocker.route));return .terminateCancel}
-        if ShellTools.access.requestQuit() {show(.settings);return .terminateCancel}
+        if ShellTools.access.requestQuit() {MainWindow.state.settingsTab = .tools;show(.settings);return .terminateCancel}
         return .terminateNow
     }
 }

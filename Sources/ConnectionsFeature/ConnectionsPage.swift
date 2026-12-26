@@ -176,6 +176,7 @@ struct ConnectionsPage: View {
                         if model.scanning { ProgressView().controlSize(.mini) } else { Text(model.nearby == nil ? tr("Scan") : tr("Scan again")) }
                     }
                     .buttonStyle(PillButtonStyle()).controlSize(.small).disabled(model.scanning)
+                    .accessibilityLabel(model.nearby == nil ? tr("Scan") : tr("Scan again"))
                 }
                 if let error = model.scanError {
                     NoticeBanner(text: error)
@@ -347,7 +348,7 @@ struct ConnectionsPage: View {
                     HStack(spacing: Theme.Space.m) {
                         Button { model.toggleMute() } label: {
                             Image(systemName: model.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                                .font(.system(size: 13)).foregroundStyle(model.muted ? Theme.caution : Theme.textSecondary).frame(width: 24)
+                                .font(.system(size: 13)).foregroundStyle(model.muted ? Theme.caution : Theme.textSecondary).frame(width: 24).glyphTarget()
                         }
                         .buttonStyle(.plain).disabled(!model.muteSettable)
                         .help(model.muted ? tr("Unmute") : tr("Mute"))

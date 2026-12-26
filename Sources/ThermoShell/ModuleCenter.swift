@@ -296,7 +296,7 @@ import ThermoL10n
             if !on,let status=manager.modules.first(where:{$0.manifest.id==id}),status.phase == .stopped,status.pid == nil {stopProgress[id] = .processExited}
         }
         // A module that was switched off is in no entry point, the open page included.
-        if !on, MainWindow.state.page.module == id { MainWindow.state.page = shows(.overview) ? .overview : .settings }
+        if !on, MainWindow.state.page.module == id { MainWindow.state.page = MainWindow.home(self) }
         if let finish {
             Task { @MainActor in
                 await finish()
@@ -325,17 +325,22 @@ struct ModulePageView: View {
         } else if let page = center.page(module: module, entry: entry), let scene = page.entry.scene {
             ModuleSceneView(manager: center.manager, module: module, scene: scene).id(page.id)
                 .padding(.top, 28)   // Clear of the window's title bar buttons.
-        } else { ModuleOffView() }
+        } else { ModuleOffView(feature: module) }
     }
 }
 
 /// What a page shows when something still leads to a feature that is switched off.
 struct ModuleOffView: View {
+    /// Named on a page of the main window, where Feature Center is one click away; nil inside a sheet.
+    var feature: String? = nil
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "puzzlepiece.extension").font(.system(size: 36, weight: .light)).foregroundStyle(Theme.textSecondary)
             Text(tr("This feature is switched off.")).font(Theme.heading)
-            Text(tr("Switch it on in Settings to use it.")).font(Theme.body).foregroundStyle(Theme.textSecondary)
+            Text(tr("Switch it on in Feature Center to use it.")).font(Theme.body).foregroundStyle(Theme.textSecondary)
+            if let feature {
+                Button(tr("Open Feature Center")) { MainWindow.review(feature: feature) }.buttonStyle(PillButtonStyle(prominent: true))
+            }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

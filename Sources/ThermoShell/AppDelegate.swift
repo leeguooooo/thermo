@@ -31,7 +31,12 @@ import ToolsControlAPI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotificationCenterDelegate, NSMenuItemValidation, NSMenuDelegate {
     private var statusItem: NSStatusItem!
-    private let popover = NSPopover()
+    let popover = NSPopover()
+    /// Live readings in the panel follow this; injectable so a test can watch it across a real popover.
+    var panelVisibilityChanged: @MainActor (Bool) -> Void = { shown in
+        ShellState.shared.system.popoverOpen = shown
+        ShellState.shared.nativeFeatures.setMenuPanelVisible(shown)
+    }
     private var monitor: SystemPresentation { ShellState.shared.system }
     private var lastTitle: String?
     private var menuFreshnessTimer: Timer?
@@ -261,9 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
             // focus): reset it so this click actually brings the panel up.
             popover.close()
         }
-        monitor.popoverOpen = true
-        ShellState.shared.nativeFeatures.setMenuPanelVisible(true)
-        ShellState.shared.nativeFeatures.setMenuPanelVisible(true)
+        panelVisibilityChanged(true)
         let screen = panelScreen(hidden: hidden)
         PanelPopover.size(popover, visibleHeight: screen.visibleFrame.height)
         let present = { [self] in
@@ -353,6 +356,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
 
     /// Leaves a trace when the panel lands outside one screen, the case reported as a clipped, shifted panel.
     func popoverDidShow(_ notification: Notification) {
+        // The first showing closes and shows again; that close switched the live readings off.
+        panelVisibilityChanged(true)
         guard let window = popover.contentViewController?.view.window else { return }
         let frame = window.frame
         if !NSScreen.screens.contains(where: { $0.visibleFrame.insetBy(dx: -1, dy: -1).contains(frame) }) {
@@ -362,9 +367,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
     }
 
     func popoverDidClose(_ notification: Notification) {
-        monitor.popoverOpen = false
-        ShellState.shared.nativeFeatures.setMenuPanelVisible(false)
-        ShellState.shared.nativeFeatures.setMenuPanelVisible(false)
+        // Told late, after the panel was shown again: it is still open.
+        guard !popover.isShown else { return }
+        panelVisibilityChanged(false)
     }
 
     private func applyMenuPreferences() {
@@ -608,7 +613,7 @@ private final class PageMenuTarget: NSObject, NSMenuItemValidation {
     }
     let models = ShellState.shared
     func value(after flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
-    var page = value(after: "--page").flatMap(MainPage.init(argument:)) ?? .overview
+    var page = value(after: "--page").flatMap(MainPage.init(argument:)) ?? MainWindow.home()
     do {page=try NativeModules.prepareReview(args,page:page,models:models)}
     catch {fputs("Invalid feature launch: \(error.localizedDescription)\n",stderr);exit(2)}
     MainWindow.show(page)

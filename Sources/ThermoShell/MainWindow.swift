@@ -61,6 +61,8 @@ enum MainWindow {
     final class State: ObservableObject {
         private(set) var trail = WorkspaceTrail()
         let featureLibrary = FeatureLibrarySelection()
+        /// Kept by the window so Back returns to the same tab, and a link can open the tab it names.
+        @Published var settingsTab = SettingsTab.general
         private var traversing = false
         private var hasPresentedPage = false
         @Published var page: MainPage = .overview {
@@ -93,6 +95,22 @@ enum MainWindow {
         WorkspaceShortlist.remember(tool.manifest.id)
     }
 
+    static func showSettings(_ tab: SettingsTab) {
+        state.settingsTab = tab
+        show(.settings)
+    }
+
+    /// Feature Center with this feature selected, where it can be switched on.
+    static func review(feature id: String) {
+        state.featureToReview = id
+        show(.features)
+    }
+
+    /// The page the window opens on when nothing asks for another one.
+    static func home(_ center: ModuleCenter = .shared) -> MainPage { center.shows(.overview) ? .overview : .settings }
+    /// Reopening keeps the page, unless its feature has been switched off since.
+    static func reopened(_ page: MainPage, center: ModuleCenter = .shared) -> MainPage { center.shows(page) ? page : home(center) }
+
     static func showNavigator() {
         guard NSApp.modalWindow == nil, window?.attachedSheet == nil else { return }
         if window?.isKeyWindow != true { show() }
@@ -104,8 +122,7 @@ enum MainWindow {
         guard let live = WorkspaceDestination.catalog(center).first(where: { $0.id == item.id }) else {
             // A feature may finish switching off while the navigator's sheet is being dismissed.
             guard let id = item.moduleID, center.switches.contains(where: { $0.manifest.id == id }) else { return false }
-            state.featureToReview = id
-            show(.features)
+            review(feature: id)
             return true
         }
         switch live.target {
@@ -115,8 +132,7 @@ enum MainWindow {
             (NSApp.delegate as? AppDelegate)?.closeMenuPanel()
             guard ShellState.shared.nativeFeatures.activate(ref) else { return false }
         case let .manage(id):
-            state.featureToReview = id
-            show(.features)
+            review(feature: id)
         }
         if !live.isDisabledFeature { WorkspaceShortlist.remember(live.id) }
         return true
@@ -188,7 +204,8 @@ enum MainWindow {
     }
     private static func showCanonical(_ page:MainPage?) {
         (NSApp.delegate as? AppDelegate)?.closeMenuPanel()
-        if let page { state.page = page }
+        let next = page ?? reopened(state.page)
+        if page != nil || next != state.page { state.page = next }
         let models = ShellState.shared
         if window == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 740),
@@ -345,7 +362,7 @@ struct MainView: View {
     @ViewBuilder var content: some View {
         if let route=page.nativeRoute {
             if let view=models.nativeFeatures.page(route) {view.id(route).transition(.page)}
-            else {ModuleOffView().transition(.page)}
+            else {ModuleOffView(feature:route.module).transition(.page)}
         } else { coreContent }
     }
 
@@ -355,14 +372,14 @@ struct MainView: View {
             FeatureCenterPage(center: modules, library: library, reviewFeatureID: $reviewFeatureID).transition(.page)
         case .settings:
             WindowPage(title: tr("Settings"), subtitle: "Thermo \(AppInfo.version)") {
-                SettingsView(monitor: monitor, updates: models.updates).onAppear{monitor.refreshHelper()}
+                SettingsView(state: MainWindow.state, monitor: monitor, updates: models.updates).onAppear{monitor.refreshHelper()}
             }.transition(.page)
         case .native:
             ModuleOffView().transition(.page)
         case let .module(id, entry):
             if ShellNativeCatalog.catalog.manifest(id)==nil {
                 ModulePageView(center:.shared,module:id,entry:entry).id(id+":"+entry).transition(.page)
-            } else {ModuleOffView().transition(.page)}
+            } else {ModuleOffView(feature:id).transition(.page)}
         }
     }
 }

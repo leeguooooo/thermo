@@ -123,6 +123,45 @@ final class BonjourComputerModelTests: XCTestCase {
 }
 
 @MainActor final class ConnectionsModelHintLifecycleTests: XCTestCase {
+    func testAReadThatBeganBeforeADisconnectCannotShowTheDeviceConnectedAgain() async {
+        final class Link: @unchecked Sendable {
+            private let lock = NSLock(); private var on = true
+            var connected: Bool { get { lock.lock(); defer { lock.unlock() }; return on } set { lock.lock(); on = newValue; lock.unlock() } }
+        }
+        actor Gate {
+            private var open = false, waiting: [CheckedContinuation<Void, Never>] = []
+            func wait() async { if !open { await withCheckedContinuation { waiting.append($0) } } }
+            func release() { open = true; for one in waiting { one.resume() }; waiting = [] }
+        }
+        let link = Link(), gate = Gate(), started = expectation(description: "slow lookup started")
+        started.assertForOverFulfill = false
+        let device = BluetoothDevice(name: "peer", address: "00:00:00:00:00:01", connected: true, kind: .other, levels: [])
+        let model = ConnectionsModel(connector: { on, _ in link.connected = on; return true }, connectionWait: {},
+                                     bluetoothReader: { var now = device; now.connected = link.connected; return .init(powerOn: true, devices: [now]) },
+                                     computerModelResolver: { _ in started.fulfill(); await gate.wait(); return .init(models: ["peer": "Mac17,2"]) })
+        let owner = UUID()
+        model.setVisible(true, owner: owner)
+        await fulfillment(of: [started], timeout: 3)
+        model.setConnected(false, device)
+        for _ in 0..<300 where !model.busy.isEmpty { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(model.bluetooth?.devices.first?.connected, false)
+        var seen: [Bool] = []
+        let watch = model.$bluetooth.sink { if let on = $0?.devices.first?.connected { seen.append(on) } }
+        await gate.release()
+        for _ in 0..<300 where model.readingBluetooth { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertFalse(model.readingBluetooth)
+        XCTAssertFalse(seen.contains(true), "\(seen)")
+        XCTAssertEqual(model.bluetooth?.devices.first?.computerModelHint, "Mac17,2")
+        // The next change keeps the matched model instead of dropping it until another lookup.
+        model.setVisible(false, owner: owner)
+        model.setConnected(true, device)
+        for _ in 0..<300 where !model.busy.isEmpty { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(model.bluetooth?.devices.first?.connected, true)
+        XCTAssertEqual(model.bluetooth?.devices.first?.computerModelHint, "Mac17,2")
+        watch.cancel()
+        model.stopFeature(); await model.finishFeatureStop()
+    }
+
     func testHidingThePageCancelsLookupAndRejectsItsLateAnswer() async {
         let entered = expectation(description: "lookup started")
         let cancelled = expectation(description: "lookup cancelled")

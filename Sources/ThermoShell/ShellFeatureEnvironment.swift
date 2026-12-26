@@ -43,7 +43,7 @@ import ToolsControlAPI
         guard let checked=try? ShellNativeCatalog.catalog.normalize(route),NSApp.modalWindow==nil,MainWindow.window?.attachedSheet==nil else{return false}
         MainWindow.show(.native(checked));return true
     }
-    package func showSettings(){MainWindow.show(.settings)}
+    package func showSettings(){MainWindow.showSettings(.general)}
     package func showTool(_ tool:ShellTool){MainWindow.show(tool:tool)}
     package func installHelper(){ShellState.shared.services.helper.install()}
     package func showSearchSettings(){_=SearchHost.show(settings:true)}

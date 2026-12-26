@@ -575,6 +575,13 @@ final class ConnectionsModel: NSObject, ObservableObject, CLLocationManagerDeleg
         if bluetooth == nil { bluetooth = report; bluetoothFailed = false }
     }
 
+    /// The Mac models already matched on the network, so a fresh report keeps them until the next lookup.
+    private var computerModelHints: [String: String] {
+        Dictionary((bluetooth?.devices ?? []).compactMap { device in
+            device.computerModelHint.map { (BonjourComputerModels.nameKey(device.name), $0) }
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
     private func finishBluetooth(_ report: BluetoothReport?, blocked: Bool, generation: Int) {
         readingBluetooth = false
         bluetoothTask = nil
@@ -621,7 +628,9 @@ final class ConnectionsModel: NSObject, ObservableObject, CLLocationManagerDeleg
             await MainActor.run {
                 guard let m=self else{return}
                 m.busy.remove(address)
-                if let report { m.bluetooth = report }
+                // A read already under way began before this change; it would put the old state back.
+                if m.readingBluetooth { m.bluetoothGeneration &+= 1 }
+                if let report { m.bluetooth = report.withComputerModelHints(m.computerModelHints) }
                 if !ok { m.actionError = connect ? tr("Could not connect %1$@.", name) : tr("Could not disconnect %1$@.", name) }
             }
         }
