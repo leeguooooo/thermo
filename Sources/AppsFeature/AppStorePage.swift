@@ -71,7 +71,7 @@ struct AppStorePage: View {
             } below: {
                 SoftwareTabPicker(tab: $tab)
             }
-            .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.l)
+            .pageColumn().padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.l)
             content
         }
         .onAppear { model.open() }
@@ -84,7 +84,7 @@ struct AppStorePage: View {
                            detail: tr("Check the connection and refresh, or visit app.leeguoo.com."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                NoticeBanner(text: tr("Loading the store…"), busy: true).padding(.horizontal, Theme.pagePadding)
+                NoticeBanner(text: tr("Loading the store…"), busy: true).pageColumn()
                 Spacer()
             }
         } else {
@@ -97,7 +97,7 @@ struct AppStorePage: View {
                             row(app)
                         }
                     }
-                }.padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.l)
+                }.pageColumn().padding(.bottom, Theme.Space.l)
             }
         }
     }

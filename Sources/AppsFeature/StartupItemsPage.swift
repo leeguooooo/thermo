@@ -112,7 +112,7 @@ struct StartupItemsPage: View {
                     SearchField(text: $search)
                 }
             }
-            .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.l)
+            .pageColumn().padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.l)
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 if let message = model.message { NoticeBanner(text: message) }
                 if model.exitRequested {
@@ -120,15 +120,13 @@ struct StartupItemsPage: View {
                         .font(Theme.secondary).foregroundStyle(Theme.caution)
                 }
             }
-            .padding(.horizontal, Theme.pagePadding)
+            .pageColumn()
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.xl) {
                     launchServices
                     backgroundItems
                 }
-                .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.xl)
-                .frame(maxWidth: Theme.pageWidth, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .pageColumn().padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.xl)
             }
             ActionBar {
                 Button(tr("Open Login Items")) {
@@ -194,13 +192,14 @@ struct StartupItemsPage: View {
                         Image(systemName: "power").font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(item.enabled == true ? Theme.good : Theme.textTertiary)
                             .frame(width: 18)
+                            .accessibilityLabel(item.enabled.map { $0 ? tr("Enabled") : tr("Disabled") } ?? tr("Unknown"))
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: Theme.Space.s) {
                                 Text(item.label).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(item.label)
-                                StatusTag(text: item.enabled.map { $0 ? tr("Enabled") : tr("Disabled") } ?? tr("Unknown"),
-                                          color: item.enabled == true ? Theme.good : Theme.textSecondary)
-                                if item.requiresAdministrator { StatusTag(text: tr("Administrator approval required")) }
+                                // Most items are enabled, and the button already says so: only the exceptions get a tag.
+                                if item.enabled != true { StatusTag(text: item.enabled == nil ? tr("Unknown") : tr("Disabled")).fixedSize() }
+                                if item.requiresAdministrator { StatusTag(text: tr("Administrator approval required")).fixedSize() }
                             }
                             Text(item.effectiveScope.title + " · " + FS.tilde(item.program ?? item.path))
                                 .font(Theme.caption).foregroundStyle(Theme.textTertiary).lineLimit(1).truncationMode(.middle)

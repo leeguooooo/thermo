@@ -86,7 +86,7 @@ struct AppUpdatesPage: View {
                     }
                 }
             }
-            .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.l)
+            .pageColumn().padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.l)
             if model.channel == "native" { NativeUpdatesPanel(model: native) }
             else { homebrewContent }
         }
@@ -114,7 +114,7 @@ struct AppUpdatesPage: View {
                         .font(Theme.secondary).foregroundStyle(Theme.caution)
                 }
             }
-            .padding(.horizontal, Theme.pagePadding)
+            .pageColumn()
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
                     SectionHeader(title: "Homebrew") {
@@ -172,9 +172,7 @@ struct AppUpdatesPage: View {
                         .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m).glass()
                     }
                 }
-                .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.xl)
-                .frame(maxWidth: Theme.pageWidth, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .pageColumn().padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.xl)
             }
             ActionBar {
                 Button(tr("Open App Store updates")) { NSWorkspace.shared.open(URL(string: "macappstore://showUpdates")!) }

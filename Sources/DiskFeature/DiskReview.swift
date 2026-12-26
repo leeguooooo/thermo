@@ -3,6 +3,17 @@ import SwiftUI
 import ThermoL10n
 import ThermoUI
 
+/// How tight the disk is, judged the same way on every disk page: by what is left, not only by percentage.
+enum DiskSpaceLevel: Equatable {
+    case enough, low, critical
+
+    init(free: Int64, capacity: Int64) {
+        if free < MachinePulse.diskCriticalBytes { self = .critical }
+        else if free < MachinePulse.diskLowBytes || (capacity > 0 && Double(free) / Double(capacity) < 0.05) { self = .low }
+        else { self = .enough }
+    }
+}
+
 struct DiskReview: View {
     let availability: @MainActor () -> Bool
     let showMap: (() -> Void)?
@@ -32,7 +43,7 @@ struct DiskReview: View {
                             .font(Theme.secondary.monospacedDigit()).foregroundStyle(Theme.textSecondary)
                     }
                     ProgressView(value: min(1, max(0, used))).progressViewStyle(.linear)
-                        .tint(used > 0.95 ? Theme.caution : Theme.accent).accessibilityHidden(true)
+                        .tint(DiskSpaceLevel(free: disk.availableBytes, capacity: disk.capacityBytes) == .enough ? Theme.accent : Theme.caution).accessibilityHidden(true)
                 }
                 else { NoticeBanner(text: tr("Disk space reading is unavailable")) }
                 HStack {
@@ -69,8 +80,8 @@ struct DiskReview: View {
 
     func summary(_ now: Sample, _ disk: DiskSpaceSnapshot) -> some View {
         let free = disk.availableBytes
-        let critical = free < MachinePulse.diskCriticalBytes
-        let low = free < MachinePulse.diskLowBytes || Double(free) / Double(disk.capacityBytes) < 0.05
+        let level = DiskSpaceLevel(free: free, capacity: disk.capacityBytes)
+        let critical = level == .critical, low = level != .enough
         let values = [ByteFormat.string(free), Self.speed(rates?.input), Self.speed(rates?.output)]
         let change = DiskSpaceObservation(before: before?.volume, after: disk).availableChangeBytes
         let note = low ? tr("Review large folders first. Moving files to Trash may not free space immediately.")

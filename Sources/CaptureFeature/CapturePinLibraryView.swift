@@ -39,8 +39,8 @@ struct CapturePinLibraryView:View {
                     }.frame(minWidth:210,maxWidth:260)
                     HStack {
                         Button(tr("Switch group")) { run { try session.switchGroup(groupID) } }
-                        Button { run { try session.reorderGroup(groupID,offset:-1) } } label:{ Image(systemName:"arrow.up") }.help(tr("Move group up"))
-                        Button { run { try session.reorderGroup(groupID,offset:1) } } label:{ Image(systemName:"arrow.down") }.help(tr("Move group down"))
+                        Button { run { try session.reorderGroup(groupID,offset:-1) } } label:{ Image(systemName:"arrow.up") }.help(tr("Move group up")).accessibilityLabel(tr("Move group up"))
+                        Button { run { try session.reorderGroup(groupID,offset:1) } } label:{ Image(systemName:"arrow.down") }.help(tr("Move group down")).accessibilityLabel(tr("Move group down"))
                     }
                     TextField(tr("Pin group name"),text:$name)
                     TextField(tr("Color label (#RRGGBB, optional)"),text:$color)

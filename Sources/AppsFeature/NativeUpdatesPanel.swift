@@ -390,7 +390,7 @@ struct NativeUpdatesPanel: View {
                     Text(tr("Wait for installation and verification to finish before quitting Thermo.")).font(Theme.secondary).foregroundStyle(Theme.caution)
                 }
             }
-            .padding(.horizontal, Theme.pagePadding)
+            .pageColumn()
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
                     HStack(spacing: Theme.Space.s) {
@@ -426,9 +426,7 @@ struct NativeUpdatesPanel: View {
                         RowList(items: rows, inset: 58) { source in sourceRow(source) }
                     }
                 }
-                .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.xl)
-                .frame(maxWidth: Theme.pageWidth, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .pageColumn().padding(.top, Theme.Space.s).padding(.bottom, Theme.Space.xl)
             }
             ActionBar {
                 Button(tr("Recovery")) { model.showRecovery = true }.buttonStyle(PillButtonStyle())
@@ -472,27 +470,27 @@ struct NativeUpdateRecoveryView: View {
     @State private var restoring: NativeUpdateReceipt?
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(tr("Native update recovery")).font(.headline)
-            Text(tr("Version records can restore unchanged apps. Preserved preparation files are available for inspection.")).font(.callout).foregroundStyle(.secondary)
-            if let message = model.message { Text(message).font(.callout).textSelection(.enabled) }
+            Text(tr("Native update recovery")).font(Theme.heading)
+            Text(tr("Version records can restore unchanged apps. Preserved preparation files are available for inspection.")).font(Theme.secondary).foregroundStyle(Theme.textSecondary)
+            if let message = model.message { Text(message).font(Theme.secondary).textSelection(.enabled) }
             if let batch = model.backupCleanupResult?.trashBatchID {
-                Text(tr("Trash batch: %1$@", batch)).font(.caption).textSelection(.enabled)
+                Text(tr("Trash batch: %1$@", batch)).font(Theme.caption).textSelection(.enabled)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    ForEach(model.recoveryIssues, id: \.self) { Text(tr($0)).font(.callout).foregroundStyle(.orange) }
+                    ForEach(model.recoveryIssues, id: \.self) { Text(tr($0)).font(Theme.secondary).foregroundStyle(Theme.caution) }
                     ForEach(model.recoveryRecords) { record in
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(record.target).font(.caption).textSelection(.enabled)
-                            Text(record.previousVersion + " → " + record.installedVersion + " · " + tr(record.phase)).font(.caption).foregroundStyle(.secondary)
-                            Text(record.backup).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                            Text(record.target).font(Theme.caption).textSelection(.enabled)
+                            Text(record.previousVersion + " → " + record.installedVersion + " · " + tr(record.phase)).font(Theme.caption).foregroundStyle(Theme.textSecondary)
+                            Text(record.backup).font(Theme.caption).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
                             if let usage = model.recoveryBackups.first(where: { $0.id == record.id }) {
                                 Text(usage.allocatedBytes.map {
                                     tr(usage.complete ? "Preserved app allocated usage: %1$@" : "Preserved app allocated usage: at least %1$@", ByteCountFormatter.string(fromByteCount: $0, countStyle: .file))
-                                } ?? tr("Preserved app size is unknown")).font(.caption)
-                                if let issue = usage.issue { Text(tr(issue)).font(.caption).foregroundStyle(.orange) }
+                                } ?? tr("Preserved app size is unknown")).font(Theme.caption)
+                                if let issue = usage.issue { Text(tr(issue)).font(Theme.caption).foregroundStyle(Theme.caution) }
                             } else {
-                                Text(tr("Preserved app size is unknown")).font(.caption)
+                                Text(tr("Preserved app size is unknown")).font(Theme.caption)
                             }
                             Button(tr("Reveal preserved app in Finder")) { model.inspectBackup(record) }.disabled(model.installing)
                             Button(tr("Move backup to the Trash…")) { model.reviewBackupRemoval(record) }
@@ -502,14 +500,14 @@ struct NativeUpdateRecoveryView: View {
                     }
                     ForEach(model.allPreservedWorkspaces) { workspace in
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(tr("Preserved update files")).font(.headline)
-                            Text(workspace.target).font(.caption).textSelection(.enabled)
-                            Text(tr(workspace.reason)).font(.callout).foregroundStyle(.orange)
-                            Text(workspace.path).font(.caption).textSelection(.enabled)
+                            Text(tr("Preserved update files")).font(Theme.heading)
+                            Text(workspace.target).font(Theme.caption).textSelection(.enabled)
+                            Text(tr(workspace.reason)).font(Theme.secondary).foregroundStyle(Theme.caution)
+                            Text(workspace.path).font(Theme.caption).textSelection(.enabled)
                             Button(tr("Inspect preserved update files")) { model.inspect(workspace) }.disabled(model.installing)
                         }
                     }
-                    if model.recoveryIsConfirmedEmpty { Text(tr("No native update recovery records")).foregroundStyle(.secondary) }
+                    if model.recoveryIsConfirmedEmpty { Text(tr("No native update recovery records")).foregroundStyle(Theme.textSecondary) }
                 }
             }.frame(minHeight: 180, maxHeight: 300)
             HStack {

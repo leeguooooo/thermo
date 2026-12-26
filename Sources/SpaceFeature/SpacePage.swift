@@ -663,7 +663,7 @@ struct SpacePage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header.padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.l)
+            header.pageColumn().padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.l)
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 if model.exitRequested && model.working {
                     Text(tr("Wait for the selected files to finish moving before quitting.")).font(Theme.body).foregroundStyle(Theme.caution)
@@ -673,7 +673,7 @@ struct SpacePage: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Theme.pagePadding)
+            .pageColumn()
             .padding(.bottom, model.outcome != nil || (model.exitRequested && model.working) ? Theme.Space.m : 0)
             switch tab {
             case .browse: browse
@@ -805,7 +805,7 @@ struct SpacePage: View {
                     .glass()
                     .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                 }
-                .padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.xl)
+                .pageColumn().padding(.bottom, Theme.Space.xl)
             }
         } else if model.scanning || model.loadingSaved {
             ScrollView {
@@ -817,7 +817,7 @@ struct SpacePage: View {
                             .font(Theme.secondary).foregroundStyle(Theme.textTertiary).multilineTextAlignment(.center).padding())
                     SkeletonList(rows: 6)
                 }
-                .padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.xl)
+                .pageColumn().padding(.bottom, Theme.Space.xl)
             }
         } else {
             EmptyState(symbol: "exclamationmark.triangle", title: tr("This location could not be measured. Check access and scan again."))
@@ -979,7 +979,7 @@ struct SpacePage: View {
                     RowList(items: files, inset: 76) { largeRow($0) }
                 }
             }
-            .padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.xl)
+            .pageColumn().padding(.bottom, Theme.Space.xl)
         }
     }
 
@@ -1129,7 +1129,7 @@ struct SpacePage: View {
                     }
                 }
             }
-            .padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.xl)
+            .pageColumn().padding(.bottom, Theme.Space.xl)
         }
     }
 

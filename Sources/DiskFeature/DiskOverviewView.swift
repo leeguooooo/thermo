@@ -314,9 +314,7 @@ struct DiskOverviewView: View {
                     }
                 }
             }
-            .frame(maxWidth: Theme.pageWidth, alignment: .leading)
-            .padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.xxl)
-            .frame(maxWidth: .infinity)
+            .pageColumn().padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.xxl)
         }
         .onAppear { model.setVisible(true,owner:owner) }
         .task(id: GrowthRequest(date: model.measuredAt, days: days, active: mode == .growth && !model.measuring && !model.stopped)) {
@@ -380,7 +378,8 @@ struct DiskOverviewView: View {
     func capacityBar(capacity: Int64, free: Int64, purgeable: Int64 = 0) -> some View {
         let usedBytes = max(0, capacity - free)
         let used = capacity > 0 ? min(1, max(0, Double(usedBytes) / Double(capacity))) : 0
-        let tone = used > 0.95 ? Theme.danger : used > 0.85 ? Theme.caution : Theme.textSecondary
+        let level = DiskSpaceLevel(free: free, capacity: capacity)
+        let tone = level == .critical ? Theme.danger : level == .low ? Theme.caution : Theme.textSecondary
         // Before any place is measured the bar still shows how full the disk is.
         let measured = SpaceStyle.segments(model.entries, used: usedBytes)
         let segments = measured.isEmpty && usedBytes > 0 ? [SpaceStyle.Segment(id: "used", title: tr("Used"), color: tone, bytes: usedBytes)] : measured
@@ -546,7 +545,7 @@ extension DiskOverviewView {
                                 .buttonStyle(PillButtonStyle()).controlSize(.small)
                                 .help(tr("Open in Space Lens to pick what to move to the Trash"))
                                 .accessibilityLabel(tr("Review %1$@ in Space Lens", FSPath.tilde(path)))
-                            Button {guard availability() else{return};NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:path)])} label: { Image(systemName: "magnifyingglass") }
+                            Button {guard availability() else{return};NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:path)])} label: { Image(systemName: "magnifyingglass").glyphTarget() }
                                 .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr("Show in Finder"))
                                 .accessibilityLabel(tr("Show %1$@ in Finder", FSPath.tilde(path)))
                         }

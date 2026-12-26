@@ -238,11 +238,9 @@ struct DiskHome: View {
                     if let report = model.report { scanInsights(report) }
                 }
             }
-            .frame(maxWidth: Theme.pageWidth, alignment: .leading)
-            .padding(.horizontal, Theme.pagePadding)
+            .pageColumn()
             .padding(.top, Theme.pageTop)
             .padding(.bottom, Theme.Space.xxl)
-            .frame(maxWidth: .infinity)
         }
     }
 
@@ -406,7 +404,7 @@ struct DiskCategoryPage: View {
     var body: some View {
         let list = items
         VStack(spacing: 0) {
-            header.padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.l)
+            header.pageColumn().padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.l)
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 if category == .aiSessions {
                     HStack(spacing: Theme.Space.s) {
@@ -437,7 +435,7 @@ struct DiskCategoryPage: View {
                         .font(Theme.body).foregroundStyle(Theme.caution).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(.horizontal, Theme.pagePadding)
+            .pageColumn()
             .padding(.bottom, category == .aiSessions || model.loadingSaved || model.error != nil || model.report?.whitelistError != nil
                      || model.report?.cancelled == true || model.report?.resultState == .incomplete ? Theme.Space.m : 0)
             ScrollView {
@@ -477,7 +475,7 @@ struct DiskCategoryPage: View {
                     }
                     if list.isEmpty { emptyState }
                 }
-                .padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.xl)
+                .pageColumn().padding(.bottom, Theme.Space.xl)
             }
             footer(list)
         }
@@ -598,7 +596,7 @@ struct DiskCategoryPage: View {
                 Text(ByteFormat.string(model.selectedItem(i)?.bytes ?? i.bytes))
                     .font(Theme.figure(.row)).foregroundStyle(Theme.textPrimary).contentTransition(.numericText())
                 if eligible {
-                    Button { cleanOne(i) } label: { Image(systemName: "trash") }
+                    Button { cleanOne(i) } label: { Image(systemName: "trash").glyphTarget() }
                         .buttonStyle(.plain).foregroundStyle(Theme.textTertiary).disabled(model.cleaning)
                         .help(tr("Clean this item")).accessibilityLabel(tr("Clean %1$@", i.title))
                 }
@@ -645,7 +643,7 @@ struct DiskCategoryPage: View {
                     Spacer()
                     Button(tr("Deselect hidden")) { model.selected.subtract(hidden.map(\.id)) }
                         .buttonStyle(.borderless).disabled(model.cleaning)
-                }.padding(.horizontal, Theme.pagePadding).padding(.vertical, Theme.Space.xs)
+                }.pageColumn().padding(.vertical, Theme.Space.xs)
             }
             ActionBar {
                 if model.scanning {
@@ -701,7 +699,7 @@ struct DiskItemDetail: View {
                     HStack(alignment: .top, spacing: Theme.Space.s) {
                         Text(FSPath.tilde(path)).font(Theme.mono).foregroundStyle(Theme.textSecondary).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Button { model.alwaysKeep(item, paths: [path]) } label: { Image(systemName: "shield.lefthalf.filled") }
+                        Button { model.alwaysKeep(item, paths: [path]) } label: { Image(systemName: "shield.lefthalf.filled").glyphTarget() }
                             .buttonStyle(.plain).foregroundStyle(Theme.textTertiary).help(tr("Always keep"))
                             .accessibilityLabel(tr("Always keep %1$@", FSPath.tilde(path)))
                             .disabled(model.cleaning || model.scanning || item.whitelisted?.contains(path) == true)

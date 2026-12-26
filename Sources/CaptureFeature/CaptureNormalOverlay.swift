@@ -59,8 +59,8 @@ private struct NormalOverlayTools:View {
             }
             ColorPicker(tr("Annotation color"),selection:$model.color).labelsHidden()
             Slider(value:$model.lineWidth,in:1...12).frame(width:60).help(tr("Line width"))
-            Button { model.undoAnnotation() } label: { Image(systemName:"arrow.uturn.backward") }.disabled(!model.document.canUndo).help(tr("Undo"))
-            Button { model.redoAnnotation() } label: { Image(systemName:"arrow.uturn.forward") }.disabled(!model.document.canRedo).help(tr("Redo"))
+            Button { model.undoAnnotation() } label: { Image(systemName:"arrow.uturn.backward") }.disabled(!model.document.canUndo).help(tr("Undo")).accessibilityLabel(tr("Undo"))
+            Button { model.redoAnnotation() } label: { Image(systemName:"arrow.uturn.forward") }.disabled(!model.document.canRedo).help(tr("Redo")).accessibilityLabel(tr("Redo"))
         }
         if model.tool == .text || model.tool == .watermark { TextField(tr("Annotation text"),text:$model.text).textFieldStyle(.roundedBorder) }
     }

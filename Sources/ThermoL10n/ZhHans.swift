@@ -5091,4 +5091,9 @@ let zhHans: [String: String] = [
     "Could not read application metadata: %1$@": "无法读取应用信息：%1$@",
     "Search folder is unavailable: %1$@": "搜索文件夹不可用：%1$@",
     "Could not read %1$@": "无法读取 %1$@",
+    "Video encoding failed: Unable to start writer": "视频编码失败：无法开始写入",
+    "Video encoding failed: Writer failed": "视频编码失败：写入中断",
+    "Video encoding failed: Unable to finish final frame": "视频编码失败：最后一帧未写完",
+    "Video encoding failed: Unable to finalize movie": "视频编码失败：视频未能保存完整",
+    "Video encoding failed: The recording draft cannot be played.": "视频编码失败：录制草稿无法播放",
 ]

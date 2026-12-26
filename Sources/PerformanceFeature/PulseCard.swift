@@ -47,7 +47,7 @@ struct PulseCard: View {
                         HStack(spacing: 4) {
                             Text(h.name).font(.callout).lineLimit(1)
                             if !renderingPreview, let identity = h.applicationIdentity ?? h.processIdentities?.first {
-                                Button { explaining = .init(identity: identity, candidates: h.processIdentities ?? []) } label: { Image(systemName: "info.circle") }
+                                Button { explaining = .init(identity: identity, candidates: h.processIdentities ?? []) } label: { Image(systemName: "info.circle").glyphTarget() }
                                     .buttonStyle(.plain).help(tr("Why is this running?"))
                                     .accessibilityLabel(tr("Why is %1$@ running?", h.name))
                             }

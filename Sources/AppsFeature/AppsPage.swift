@@ -435,7 +435,7 @@ struct AppsPage: View {
 
     var uninstallBody: some View {
         VStack(spacing: 0) {
-            header.padding(.horizontal, Theme.pagePadding).padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.l)
+            header.pageColumn().padding(.top, Theme.pageTop).padding(.bottom, Theme.Space.l)
             VStack(spacing: 8) {
                 if model.exitRequested && model.working {
                     Text(tr("Wait for the app removal operation to finish before quitting."))
@@ -444,13 +444,13 @@ struct AppsPage: View {
                 if let notice = model.sizeNotice { NoticeBanner(text: notice) }
                 if let outcome = model.outcome { NoticeBanner(text: outcome, dismiss: { model.outcome = nil }) }
             }
-            .padding(.horizontal, Theme.pagePadding)
+            .pageColumn()
             .padding(.bottom, model.sizeNotice != nil || model.outcome != nil ? 12 : 0)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if tab == .installed { installedList } else { leftoverList }
                 }
-                .padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.xl)
+                .pageColumn().padding(.bottom, Theme.Space.xl)
             }
             footer
         }
@@ -639,13 +639,9 @@ struct AppsPage: View {
                         if let v = a.version {
                             Text(v).font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary).lineLimit(1)
                         }
-                    }
-                    if a.protected != nil || running || a.cask != nil {
-                        HStack(spacing: Theme.Space.xs) {
-                            if a.protected != nil { StatusTag(text: tr("Protected")) }
-                            if running { StatusTag(text: tr("Running"), color: Theme.caution) }
-                            if a.cask != nil { StatusTag(text: "Homebrew") }
-                        }
+                        if a.protected != nil { StatusTag(text: tr("Protected")).fixedSize() }
+                        if running { StatusTag(text: tr("Running"), color: Theme.caution).fixedSize() }
+                        if a.cask != nil { StatusTag(text: "Homebrew").fixedSize() }
                     }
                     Text(a.protected ?? detail(a)).font(Theme.caption).foregroundStyle(Theme.textTertiary)
                         .lineLimit(1).truncationMode(.middle).help(a.protected ?? detail(a))
