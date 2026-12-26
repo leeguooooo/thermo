@@ -53,12 +53,12 @@ struct CapturePinBatchExportView:View {
     @ObservedObject var model:CaptureBatchImageExportModel
     init(session:CapturePinSession) {self.session=session;self.model=session.batchExport}
     var body:some View {
-        VStack(alignment:.leading,spacing:6) {
-            HStack {
+        VStack(alignment:.leading,spacing:10) {
                 Picker(tr("Image export scope"),selection:$model.allGroups) {
                     Text(tr("Selected group")).tag(false);Text(tr("All pin groups")).tag(true)
-                }.frame(width:230).disabled(model.running)
-                Picker(tr("Image format"),selection:$model.format) {ForEach(CaptureSaveFormat.allCases,id:\.self){Text($0.rawValue.uppercased()).tag($0)}}.frame(width:150).disabled(model.running)
+                }.disabled(model.running)
+                Picker(tr("Image format"),selection:$model.format) {ForEach(CaptureSaveFormat.allCases,id:\.self){Text($0.rawValue.uppercased()).tag($0)}}.disabled(model.running)
+            HStack {
                 Button(tr("Export open images…")) {
                     do {
                         let items=try model.itemsForExport(from:session)
@@ -74,7 +74,7 @@ struct CapturePinBatchExportView:View {
             if model.format == .jpeg {
                 HStack {Text(tr("JPEG quality"));Slider(value:$model.quality,in:0...1).frame(width:160);Text("\(Int((model.quality*100).rounded()))%").monospacedDigit()}.font(.caption).disabled(model.running)
             }
-            Text(tr("Images only; includes hidden and locked pins. Closed history and other pin types are excluded.")).font(.caption).foregroundStyle(.secondary)
+            Text(tr("Images only; includes hidden and locked pins. Closed history and other pin types are excluded.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             if model.running {
                 ProgressView(value:Double(model.completed),total:Double(max(1,model.total)))
                 Text(String(format:tr("Saving images: %d / %d"),model.completed,model.total)).font(.caption)

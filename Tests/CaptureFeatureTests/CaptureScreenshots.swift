@@ -61,6 +61,23 @@ import XCTest
         let model = CaptureEditorModel(image: try picture()); model.showPinLibrary = {}
         try panel("pin-options", CapturePinOptions(model: model))
         try panel("adjust", CaptureImageAdjustmentControls(model: model).padding(8).fixedSize())
+        func window(_ name: String, _ width: CGFloat, _ height: CGFloat, _ content: some View) throws {
+            try panel(name, content.frame(width: width, height: height))
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("thermo-shot-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = CapturePinSession(store: .init(root: root))
+        _ = try session.createGroup(name: "设计稿", color: "#3A86F7", switchTo: false)
+        for title in ["登录页", "", "报错截图"] {
+            let id = try session.open(try picture())
+            session.windows[id]?.model.pinTitle = title
+        }
+        if let last = session.library.pins.last { session.windows[last.id]?.window?.performClose(nil) }
+        try panel("pin-group", CapturePinGroupEditor(name: "设计稿", color: "#3A86F7", isNew: true) { _, _, _ in })
+        try panel("pin-export", CapturePinBatchExportView(session: session).padding(16).frame(width: 340))
+        try window("pin-library", 800, 560, CapturePinLibraryView(session: session))
+        try window("save-settings", 820, 760, CaptureSaveSettingsView(model: CaptureSaveModel(read: { nil }, write: { _ in })))
+        session.closeAll()
         try editor("editor-text-found") { $0.recognition = "Thermo\nhttps://example.com" }
     }
 }

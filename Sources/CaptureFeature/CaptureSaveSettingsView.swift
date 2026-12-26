@@ -21,7 +21,9 @@ struct CaptureSaveSettingsView:View {
                             CaptureDestinationEditor(destination:$draft.quick,available:{model.featureEnabled()})
                         }
                     }
-                    HStack { Text(tr("JPEG quality"));Slider(value:$draft.quality,in:0...1);Text("\(Int(draft.quality*100))%").monospacedDigit() }
+                    if draft.quick.format == .jpeg || draft.automatic.format == .jpeg {
+                        HStack { Text(tr("JPEG quality"));Slider(value:$draft.quality,in:0...1);Text("\(Int(draft.quality*100))%").monospacedDigit() }
+                    }
                     Text(tr("Supported filename variables: $yyyy$, $MM$, $dd$, $HH$, $mm$, $ss$, $SSS$, $yyyy-MM-dd_HH-mm-ss-SSS$, %width%, %height%, %uuid%, %os%. Use / for subfolders; the selected format sets the extension.")).font(.caption).foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(tr("Quick-save filename preview")).font(.caption).foregroundStyle(.secondary)
