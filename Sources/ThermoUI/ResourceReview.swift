@@ -76,12 +76,14 @@ package struct ResourceReview: View {
                     } else { Text(tr("Waiting for the next reading…")) }
                 }.font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.textSecondary)
             }
-            Divider()
-            // Keep the live label in sync with VoiceOver even when an earlier
-            // reading was selected. Do not retain a selectable text view across samples.
-            Text(detail).font(Theme.body).foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .id(detail)
+            if !detail.isEmpty {
+                Divider()
+                // Keep the live label in sync with VoiceOver even when an earlier
+                // reading was selected. Do not retain a selectable text view across samples.
+                Text(detail).font(Theme.body).foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .id(detail)
+            }
         }
         .padding(18)
         .background(LinearGradient(colors: [tone.opacity(0.11), Theme.surface],

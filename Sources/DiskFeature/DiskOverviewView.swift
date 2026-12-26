@@ -378,7 +378,7 @@ struct DiskOverviewView: View {
     func capacityBar(capacity: Int64, free: Int64, purgeable: Int64 = 0) -> some View {
         let usedBytes = max(0, capacity - free)
         let used = capacity > 0 ? min(1, max(0, Double(usedBytes) / Double(capacity))) : 0
-        let level = DiskSpaceLevel(free: free, capacity: capacity)
+        let level = DiskSpaceLevel(free: free, capacity: capacity, purgeable: purgeable)
         let tone = level == .critical ? Theme.danger : level == .low ? Theme.caution : Theme.textSecondary
         // Before any place is measured the bar still shows how full the disk is.
         let measured = SpaceStyle.segments(model.entries, used: usedBytes)

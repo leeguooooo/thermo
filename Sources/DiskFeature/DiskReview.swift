@@ -4,10 +4,12 @@ import ThermoL10n
 import ThermoUI
 
 /// How tight the disk is, judged the same way on every disk page: by what is left, not only by percentage.
+/// Space macOS clears on demand counts as left, as it does in the menu bar panel, the health alerts and Finder.
 enum DiskSpaceLevel: Equatable {
     case enough, low, critical
 
-    init(free: Int64, capacity: Int64) {
+    init(free: Int64, capacity: Int64, purgeable: Int64 = 0) {
+        let free = free + max(0, purgeable)
         if free < MachinePulse.diskCriticalBytes { self = .critical }
         else if free < MachinePulse.diskLowBytes || (capacity > 0 && Double(free) / Double(capacity) < 0.05) { self = .low }
         else { self = .enough }
@@ -43,13 +45,14 @@ struct DiskReview: View {
                             .font(Theme.secondary.monospacedDigit()).foregroundStyle(Theme.textSecondary)
                     }
                     ProgressView(value: min(1, max(0, used))).progressViewStyle(.linear)
-                        .tint(DiskSpaceLevel(free: disk.availableBytes, capacity: disk.capacityBytes) == .enough ? Theme.accent : Theme.caution).accessibilityHidden(true)
+                        .tint(DiskSpaceLevel(free: disk.availableBytes, capacity: disk.capacityBytes, purgeable: disk.purgeableBytes ?? 0) == .enough ? Theme.accent : Theme.caution).accessibilityHidden(true)
                 }
                 else { NoticeBanner(text: tr("Disk space reading is unavailable")) }
                 HStack {
                     Button { expanded.toggle() } label: {
                         Label(tr("Process activity"), systemImage: expanded ? "chevron.up" : "chevron.down")
                     }.buttonStyle(PillButtonStyle())
+                    InfoButton(text: tr("Rates cover readable processes for this user across volumes.") + " " + tr("Heavy reads or writes alone do not prove a disk bottleneck."))
                     if !expanded, let top = rates?.readers.first {
                         Text(top.name + "  ·  " + Self.speed(top.input + top.output) + " MiB/s")
                             .font(Theme.secondary.monospacedDigit()).foregroundStyle(Theme.textSecondary).lineLimit(1)
@@ -80,16 +83,17 @@ struct DiskReview: View {
 
     func summary(_ now: Sample, _ disk: DiskSpaceSnapshot) -> some View {
         let free = disk.availableBytes
-        let level = DiskSpaceLevel(free: free, capacity: disk.capacityBytes)
+        let purgeable = disk.purgeableBytes ?? 0
+        let level = DiskSpaceLevel(free: free, capacity: disk.capacityBytes, purgeable: purgeable)
         let critical = level == .critical, low = level != .enough
         let values = [ByteFormat.string(free), Self.speed(rates?.input), Self.speed(rates?.output)]
         let change = DiskSpaceObservation(before: before?.volume, after: disk).availableChangeBytes
-        let note = low ? tr("Review large folders first. Moving files to Trash may not free space immediately.")
-                       : tr("Space is available. Heavy reads or writes alone do not prove a disk bottleneck.")
+        let note = low ? tr("Review large folders first. Moving files to Trash may not free space immediately.") : nil
+        let clearable = purgeable > 1_000_000_000 ? tr("macOS can clear another %1$@ when it is needed. Finder and the menu bar panel count that as free.", ByteFormat.string(purgeable)) : nil
         let delta = change.map { tr("Free space change: %1$@.", ($0 >= 0 ? "+" : "−") + ByteFormat.string(abs($0))) }
         return ResourceReview("internaldrive", tone: critical ? Theme.danger : low ? Theme.caution : Theme.good,
                               title: critical ? tr("Very little free space") : low ? tr("Limited free space") : tr("Disk space is sufficient"),
-                              detail: [delta, note, tr("Rates cover readable processes for this user across volumes.")].compactMap { $0 }.joined(separator: " "),
+                              detail: [delta, note, clearable].compactMap { $0 }.joined(separator: " "),
                               metrics: [.init(tr("Free now"), values[0]), .init(tr("Read · MiB/s"), values[1]),
                                         .init(tr("Write · MiB/s"), values[2])],
                               sampled: now.at, mark: before?.at, previous: oldValues) {
@@ -103,7 +107,7 @@ struct DiskReview: View {
             if let rates {
                 if !rates.readers.isEmpty {
                     HStack {
-                        Text(tr("Process activity"))
+                        Text(tr("Process"))
                         Spacer()
                         Text("↓ " + tr("Read · MiB/s") + "     ↑ " + tr("Write · MiB/s"))
                     }.font(Theme.caption).foregroundStyle(Theme.textSecondary)
