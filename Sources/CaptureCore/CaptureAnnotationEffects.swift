@@ -68,9 +68,14 @@ extension CaptureDocument {
         let bounds=CGRect(x:0,y:0,width:ctx.width,height:ctx.height)
         let rect=raw.applying(transform).standardized.intersection(bounds).integral
         let scale=max(abs(transform.a),abs(transform.d))
-        // Only for the effects that read the picture: drawing after a snapshot copies the whole bitmap.
-        func snapshot() throws -> CGImage {
-            guard let image=ctx.makeImage() else { throw CaptureFailure.invalidImage }
+        // The pixels of one area. Taking `ctx.makeImage()` instead would make the next drawing copy the whole bitmap.
+        func pixels(_ area:CGRect) throws -> CGImage {
+            let top=Int(bounds.height-area.maxY),left=Int(area.minX)
+            if let data=ctx.data,ctx.bitsPerPixel == 32,let space=ctx.colorSpace,
+               let part=CGContext(data:data+top*ctx.bytesPerRow+left*4,width:Int(area.width),height:Int(area.height),bitsPerComponent:8,
+                                  bytesPerRow:ctx.bytesPerRow,space:space,bitmapInfo:ctx.bitmapInfo.rawValue),
+               let image=part.makeImage() { return image }
+            guard let image=ctx.makeImage()?.cropping(to:CGRect(x:area.minX,y:bounds.height-area.maxY,width:area.width,height:area.height)) else { throw CaptureFailure.invalidImage }
             return image
         }
         ctx.saveGState();defer { ctx.restoreGState() }
@@ -90,9 +95,8 @@ extension CaptureDocument {
             guard rect.width > 0,rect.height > 0 else { return }
             // Work on the covered pixels only; the rest of a long capture is untouched.
             let width=Int(rect.width),height=Int(rect.height)
-            let covered=CGRect(x:rect.minX,y:bounds.height-rect.maxY,width:rect.width,height:rect.height)
-            guard let source=try snapshot().cropping(to:covered),
-                  let target=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
+            let source=try pixels(rect)
+            guard let target=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
                   let bytes=target.data?.assumingMemoryBound(to:UInt8.self) else { throw CaptureFailure.invalidImage }
             target.draw(source,in:CGRect(x:0,y:0,width:width,height:height))
             let block=max(1,Int((item.options.strength*scale).rounded()))
@@ -113,14 +117,17 @@ extension CaptureDocument {
             ctx.clip(to:raw);ctx.concatenate(transform.inverted());ctx.clear(rect);ctx.draw(output,in:rect)
         case .blur:
             guard rect.width > 0,rect.height > 0 else { return }
-            let input=CIImage(cgImage:try snapshot()),blurred=input.clampedToExtent().applyingFilter("CIGaussianBlur",parameters:[kCIInputRadiusKey:item.options.strength*scale]).cropped(to:bounds)
+            // A Gaussian fades out within a few radii, so that margin gives the same result as the whole picture.
+            let radius=item.options.strength*scale,margin=radius*5+4
+            let area=rect.insetBy(dx:-margin,dy:-margin).integral.intersection(bounds)
+            let input=CIImage(cgImage:try pixels(area)).transformed(by:CGAffineTransform(translationX:area.minX,y:area.minY))
+            let blurred=input.clampedToExtent().applyingFilter("CIGaussianBlur",parameters:[kCIInputRadiusKey:radius]).cropped(to:bounds)
             guard let output=effectContext.createCGImage(blurred,from:rect) else { throw CaptureFailure.invalidImage }
             ctx.clip(to:raw);ctx.concatenate(transform.inverted());ctx.clear(rect);ctx.draw(output,in:rect)
         case .magnifier:
             guard rect.width > 1,rect.height > 1 else { return }
             let sample=CGRect(x:rect.midX-rect.width/item.options.zoom/2,y:rect.midY-rect.height/item.options.zoom/2,width:rect.width/item.options.zoom,height:rect.height/item.options.zoom).intersection(bounds)
-            let top=CGRect(x:sample.minX,y:bounds.height-sample.maxY,width:sample.width,height:sample.height)
-            guard let image=try snapshot().cropping(to:top) else { throw CaptureFailure.invalidImage }
+            let image=try pixels(sample.integral)
             if item.options.ellipse { ctx.addEllipse(in:raw);ctx.clip() } else { ctx.clip(to:raw) }
             ctx.concatenate(transform.inverted());ctx.clear(rect);ctx.interpolationQuality = .high;ctx.draw(image,in:rect)
             ctx.setStrokeColor(item.color.cgColor);ctx.setLineWidth(max(1,item.width*scale))
