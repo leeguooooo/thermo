@@ -1006,7 +1006,7 @@ struct CaptureCanvas: NSViewRepresentable {
             return try renderCache.image(owner:cacheOwner,source:ObjectIdentifier(model),revision:model.revision) {try render(model.document,nil,[:])}
         }
         private static func readsPixelsBelow(_ tool:CaptureTool) -> Bool {
-            [CaptureTool.mosaic,.blur,.eraser,.eraserRect,.spotlight,.magnifier,.watermark].contains(tool)
+            [CaptureTool.mosaic,.blur,.eraser,.eraserRect,.magnifier,.watermark].contains(tool)
         }
         /// Everything below the lowest dragged mark, rendered once per drag.
         private var dragBase:(revision:Int,first:Int,image:CGImage)?

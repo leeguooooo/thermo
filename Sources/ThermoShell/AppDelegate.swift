@@ -614,6 +614,8 @@ private final class PageMenuTarget: NSObject, NSMenuItemValidation {
     let models = ShellState.shared
     func value(after flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
     var page = value(after: "--page").flatMap(MainPage.init(argument:)) ?? MainWindow.home()
+    // `--page settings --settings-tab menu`: any settings tab can be opened for a snapshot.
+    if let tab = value(after: "--settings-tab").flatMap({ name in SettingsTab.allCases.first { "\($0)" == name } }) { MainWindow.state.settingsTab = tab }
     do {page=try NativeModules.prepareReview(args,page:page,models:models)}
     catch {fputs("Invalid feature launch: \(error.localizedDescription)\n",stderr);exit(2)}
     MainWindow.show(page)

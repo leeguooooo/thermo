@@ -148,8 +148,9 @@ struct DiskSidebar:View {
         case .overview:tint = .teal
         case let .category(category):
             let bytes=disk.report?.bytes(in:category) ?? 0
-            guard category == .aiSessions || bytes>0 || disk.report?.items.contains(where:{$0.category==category}) == true else{return nil}
-            tint=DiskStyle.tint(category);trailing=category == .aiSessions && disk.sessionRetentionDays == nil ? nil:ByteFormat.string(bytes)
+            // The open page always has its row, even before a scan or when nothing was found.
+            guard category == .aiSessions || selection==route || bytes>0 || disk.report?.items.contains(where:{$0.category==category}) == true else{return nil}
+            tint=DiskStyle.tint(category);trailing=disk.report == nil || (category == .aiSessions && disk.sessionRetentionDays == nil) ? nil:ByteFormat.string(bytes)
         }
         return .init(route:route,tint:tint,trailing:trailing)
     }

@@ -189,7 +189,7 @@ struct AgentAccessRow: View {
                     .font(Theme.caption).foregroundStyle(access.ready ? Color.green : .secondary)
             }
             Spacer()
-            Button(access.ready ? tr("Details…") : tr("Set Up…")) { open = true }
+            Button(access.ready ? tr("Details…") : tr("Set Up…")) { open = true }.buttonStyle(PillButtonStyle()).controlSize(.small)
         }
         .onAppear { access.refresh() }
         .sheet(isPresented: $open) { AgentAccessSheet(access: access) { open = false } }

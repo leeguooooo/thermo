@@ -56,6 +56,14 @@ extension CaptureDocument {
         let raw=CGRect(x:min(a.x,b.x),y:min(a.y,b.y),width:abs(a.x-b.x),height:abs(a.y-b.y))
         let transform=ctx.ctm
         guard abs(transform.determinant) > 0.000001 else { throw CaptureFailure.invalidImage }
+        if item.tool == .spotlight {
+            // Paints over the picture without reading it, so it can also be drawn straight into a window.
+            ctx.saveGState();defer { ctx.restoreGState() }
+            ctx.beginPath();ctx.addRect(ctx.boundingBoxOfClipPath)
+            if item.options.ellipse { ctx.addEllipse(in:raw) } else { ctx.addRect(raw) }
+            ctx.setFillColor(NSColor.black.withAlphaComponent(item.options.opacity).cgColor);ctx.drawPath(using:.eoFill)
+            return
+        }
         guard ctx.width > 0,ctx.height > 0 else { throw CaptureFailure.invalidImage }
         let bounds=CGRect(x:0,y:0,width:ctx.width,height:ctx.height)
         let rect=raw.applying(transform).standardized.intersection(bounds).integral
@@ -108,11 +116,6 @@ extension CaptureDocument {
             let input=CIImage(cgImage:try snapshot()),blurred=input.clampedToExtent().applyingFilter("CIGaussianBlur",parameters:[kCIInputRadiusKey:item.options.strength*scale]).cropped(to:bounds)
             guard let output=effectContext.createCGImage(blurred,from:rect) else { throw CaptureFailure.invalidImage }
             ctx.clip(to:raw);ctx.concatenate(transform.inverted());ctx.clear(rect);ctx.draw(output,in:rect)
-        case .spotlight:
-            let canvas=bounds.applying(transform.inverted())
-            ctx.beginPath();ctx.addRect(canvas)
-            if item.options.ellipse { ctx.addEllipse(in:raw) } else { ctx.addRect(raw) }
-            ctx.setFillColor(NSColor.black.withAlphaComponent(item.options.opacity).cgColor);ctx.drawPath(using:.eoFill)
         case .magnifier:
             guard rect.width > 1,rect.height > 1 else { return }
             let sample=CGRect(x:rect.midX-rect.width/item.options.zoom/2,y:rect.midY-rect.height/item.options.zoom/2,width:rect.width/item.options.zoom,height:rect.height/item.options.zoom).intersection(bounds)

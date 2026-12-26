@@ -36,6 +36,27 @@ import XCTest
         XCTAssertEqual(cachedRenders,1);XCTAssertEqual(baselineRenders,12)
         XCTAssertGreaterThan(cache.cachedBytes,0);XCTAssertLessThanOrEqual(cache.cachedBytes,16*1024*1024)
     }
+    func testDraggingASpotlightDrawsItOverTheCachedImage() throws {
+        let model=try model();model.document.append(.init(tool:.spotlight,points:[CGPoint(x:200,y:200),CGPoint(x:600,y:500)]))
+        var renders=0
+        let canvas=CaptureCanvas.Canvas(model:model,cache:CaptureRenderCache(),render:{doc,draft,replacements in renders+=1;return try doc.rendered(adding:draft,replacements:replacements)})
+        canvas.frame=CGRect(x:0,y:0,width:512,height:384)
+        model.tool = .select;model.selectAnnotation(1);canvas.selectionRevision=model.revision
+        for step in 1...6 {
+            let moved=model.document.annotations[1].moved(dx:CGFloat(step*20),dy:CGFloat(step*10))
+            canvas.selectionPreview=[1:moved]
+            let direct=try draw(canvas)
+            let full=try model.document.rendered(replacements:[1:moved])
+            let ctx=try XCTUnwrap(CGContext(data:nil,width:512,height:384,bitsPerComponent:8,bytesPerRow:512*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.draw(full,in:CGRect(x:0,y:0,width:512,height:384))
+            let expected=try XCTUnwrap(ctx.makeImage()?.dataProvider?.data) as Data
+            // Far corner and spotlight centre: dimmed and untouched, without the selection outline.
+            for (x,y) in [(20,20),(200+step*10,383-175-step*5)] {
+                for channel in 0..<3 {let at=(y*512+x)*4+channel;XCTAssertEqual(Int(direct[at]),Int(expected[at]),accuracy:3,"step \(step) x \(x)")}
+            }
+        }
+        XCTAssertEqual(renders,1)
+    }
     func testMutationUndoPreviewCancellationAndAppearanceNeverReturnStalePixels() throws {
         let model=try model(),cache=CaptureRenderCache();var renders=0
         let canvas=CaptureCanvas.Canvas(model:model,cache:cache,render:{doc,draft,replacements in renders+=1;return try doc.rendered(adding:draft,replacements:replacements)})

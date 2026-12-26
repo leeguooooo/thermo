@@ -882,7 +882,8 @@ struct SpacePage: View {
             }
             .frame(minWidth: 25, idealWidth: 64, maxWidth: 80, minHeight: 4, maxHeight: 4).accessibilityHidden(true)
             Text(e.sizeText).font(Theme.figure(.row, weight: .medium)).foregroundStyle(Theme.textPrimary)
-                .frame(minWidth: 76, alignment: .trailing)
+                // Wide enough for "at least 38.9 GB", so the bars line up from row to row.
+                .frame(minWidth: 112, alignment: .trailing)
             Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.textTertiary.opacity(canOpen ? 1 : 0))
                 .frame(width: 14).accessibilityHidden(true)
         }
