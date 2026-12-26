@@ -536,24 +536,29 @@ final class ConnectionsModel: NSObject, ObservableObject, CLLocationManagerDeleg
 
     private func tick(force: Bool) {
         guard work.acceptsWork else{return}
-        wifi = WiFiStatus.read()
-        wifiRead = true
+        publish(\.wifi, WiFiStatus.read())
+        publish(\.wifiRead, true)
         readSound()
         if force || ticks % 8 == 0 { refreshBluetooth() }
         ticks += 1
     }
 
+    /// Publishing an unchanged value would draw the page again every two seconds.
+    private func publish<Value: Equatable>(_ path: ReferenceWritableKeyPath<ConnectionsModel, Value>, _ value: Value) {
+        if self[keyPath: path] != value { self[keyPath: path] = value }
+    }
+
     private func readSound() {
-        outputs = AudioOutputs.devices()
-        defaultOutput = AudioOutputs.defaultOutput()
+        publish(\.outputs, AudioOutputs.devices())
+        publish(\.defaultOutput, AudioOutputs.defaultOutput())
         guard let id = defaultOutput else {
-            volume = nil; volumeSettable = false; muted = false; muteSettable = false
+            publish(\.volume, nil); publish(\.volumeSettable, false); publish(\.muted, false); publish(\.muteSettable, false)
             return
         }
-        if !draggingVolume { volume = AudioOutputs.volume(id) }
-        volumeSettable = AudioOutputs.canSetVolume(id)
-        muted = AudioOutputs.muted(id) ?? false
-        muteSettable = AudioOutputs.canSetMute(id)
+        if !draggingVolume { publish(\.volume, AudioOutputs.volume(id)) }
+        publish(\.volumeSettable, AudioOutputs.canSetVolume(id))
+        publish(\.muted, AudioOutputs.muted(id) ?? false)
+        publish(\.muteSettable, AudioOutputs.canSetMute(id))
     }
 
     func refreshBluetooth() {

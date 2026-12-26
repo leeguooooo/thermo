@@ -293,24 +293,47 @@ package struct SkeletonBar: View {
     package init(width:CGFloat? = nil,height:CGFloat = 10) {self.width=width;self.height=height}
     var width: CGFloat? = nil
     var height: CGFloat = 10
-    @State private var bright = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.windowSamplingActive) private var visible
 
     package var body: some View {
-        RoundedRectangle(cornerRadius: height / 2, style: .continuous)
-            .fill(Color.white.opacity(bright ? 0.11 : 0.06))
+        BreathingBar(breathing: !reduceMotion && visible)
             .frame(width: width, height: height)
             .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
-            .animation(reduceMotion || !visible ? nil : .easeInOut(duration: 0.9).repeatForever(), value: bright)
-            .onAppear { bright = visible }
-            .onChange(of: visible) { bright = $0 }
-            .onDisappear {
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { bright = false }
-            }
             .accessibilityHidden(true)
+    }
+}
+
+/// Core Animation runs the breathing, not SwiftUI: a repeating SwiftUI animation lays out the whole window for
+/// every frame, and one whose bar is replaced right after it appears can go on for as long as the page is open.
+struct BreathingBar: NSViewRepresentable {
+    let breathing: Bool
+    func makeNSView(context: Context) -> Bar { Bar() }
+    func updateNSView(_ view: Bar, context: Context) { view.breathing = breathing }
+
+    final class Bar: NSView {
+        static let key = "breathing"
+        var breathing = false { didSet { if breathing != oldValue { animate() } } }
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            layer?.backgroundColor = NSColor.white.withAlphaComponent(0.06).cgColor
+            layer?.cornerCurve = .continuous
+        }
+        required init?(coder: NSCoder) { nil }
+        override func layout() { super.layout(); layer?.cornerRadius = bounds.height / 2 }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        // A layer loses its animations when it leaves a window.
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); animate() }
+        private func animate() {
+            layer?.removeAnimation(forKey: Self.key)
+            guard breathing, window != nil else { return }
+            let breath = CABasicAnimation(keyPath: "backgroundColor")
+            breath.toValue = NSColor.white.withAlphaComponent(0.11).cgColor
+            breath.duration = 0.9; breath.autoreverses = true; breath.repeatCount = .infinity
+            breath.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer?.add(breath, forKey: Self.key)
+        }
     }
 }
 
