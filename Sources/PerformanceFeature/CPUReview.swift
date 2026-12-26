@@ -9,13 +9,17 @@ struct CPUReview {
     let sustained: Bool
     let duration: Int
 
-    init(_ reading: ComputeActivity, history: [ComputeModel.Point]) {
+    /// Readings come every 2 s; a longer silence ends a busy streak and cuts the chart line.
+    static let maximumInterval: TimeInterval = 6
+
+    /// The busy streak reads the whole history; the mean covers `shown`, the range on the chart.
+    init(_ reading: ComputeActivity, history: [ComputeModel.Point], shown: [ComputeModel.Point]? = nil) {
         self.reading = reading
-        let samples = history.compactMap(\.cpu)
+        let samples = (shown ?? history).compactMap(\.cpu)
         mean = samples.isEmpty ? nil : samples.reduce(0, +) / Double(samples.count)
         var start = reading.sampled
         for sample in history.reversed() {
-            guard let rate = sample.cpu, rate >= 85, start.timeIntervalSince(sample.time) <= 6 else { break }
+            guard let rate = sample.cpu, rate >= 85, start.timeIntervalSince(sample.time) <= Self.maximumInterval else { break }
             start = sample.time
         }
         duration = max(0, Int(reading.sampled.timeIntervalSince(start)))

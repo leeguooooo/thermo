@@ -101,25 +101,31 @@ struct HistoryChartSample: Identifiable {
     private(set) var isolated: Bool
 
     static func samples(_ history: [HistoryPoint], value key: KeyPath<HistoryPoint, Double?>) -> [Self] {
+        // The longest configured polling interval is 5 s. Longer pauses should remain visible.
+        samples(history, time: \.time, maximumInterval: maximumInterval) { $0[keyPath: key] }
+    }
+
+    static func samples<Point>(_ history: [Point], time: KeyPath<Point, Date>, maximumInterval: TimeInterval,
+                               value read: (Point) -> Double?) -> [Self] {
         var samples: [Self] = []
         samples.reserveCapacity(history.count)
         var previous: Date?
         var segment = 0
         for (index, point) in history.enumerated() {
-            guard let value = point[keyPath: key], value.isFinite else {
+            guard let value = read(point), value.isFinite else {
                 previous = nil
                 continue
             }
-            // The longest configured polling interval is 5 s. Longer pauses should remain visible.
-            let elapsed = previous.map { point.time.timeIntervalSince($0) }
-            let connected = elapsed.map { $0 > 0 && $0 <= Self.maximumInterval } ?? false
+            let at = point[keyPath: time]
+            let elapsed = previous.map { at.timeIntervalSince($0) }
+            let connected = elapsed.map { $0 > 0 && $0 <= maximumInterval } ?? false
             if connected {
                 samples[samples.count - 1].isolated = false
             } else {
                 segment = index
             }
-            samples.append(Self(id: index, time: point.time, value: value, segment: segment, isolated: !connected))
-            previous = point.time
+            samples.append(Self(id: index, time: at, value: value, segment: segment, isolated: !connected))
+            previous = at
         }
         return samples
     }

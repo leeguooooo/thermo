@@ -80,7 +80,11 @@ final class ComputeModel: ObservableObject {
     func start() {
         guard samplingAllowed(), timer == nil else { return }
         generation = UUID()
-        current = nil; history = []
+        // A covered window only pauses the page: keep what was drawn. The sampler starts from a new
+        // baseline, so nothing is averaged over the pause.
+        current = nil
+        let now = Date()
+        history.removeAll { now.timeIntervalSince($0.time) > 1800 }
         resetNextReading = true
         timer = Timer.scheduledTimer(withTimeInterval: refreshInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.sample() }
@@ -200,7 +204,7 @@ struct ComputePage: View {
     @ViewBuilder var cpuReview: some View {
         if let reading = model.current, let busy = reading.cpu {
             let window = visibleHistory
-            let now = CPUReview(reading, history: window)
+            let now = CPUReview(reading, history: model.history, shown: window)
             ResourceReview("cpu", tone: now.color, title: now.title, detail: now.explanation,
                            metrics: [.init(tr("Whole Mac"), percent(busy)), .init(tr("Idle"), percent(100 - busy)),
                                      .init(tr("Busy cores"), now.coreCount)],
@@ -310,27 +314,56 @@ struct ComputePage: View {
         }
     }
 
-    var chart: some View {
-        let singleGPU = (model.current?.devices.count ?? 0) <= 1
-        return Chart(visibleHistory) { p in
-            if gpu && !singleGPU {
-                ForEach(p.devices) { d in
-                    if let v = d.percent {
-                        LineMark(x: .value("Time", p.time), y: .value("Usage", v))
-                            .foregroundStyle(by: .value("Device", d.name + " · GPU " + String((model.current?.devices.firstIndex(where: { $0.id == d.id }) ?? 0) + 1)))
-                            .interpolationMethod(.monotone)
-                    }
-                }
-            } else if let v = gpu ? p.devices.first?.percent : p.cpu {
-                if !gpu && p.id == inspecting?.id {
-                    RuleMark(x: .value("Time", p.time)).foregroundStyle(Theme.textSecondary)
-                    PointMark(x: .value("Time", p.time), y: .value("Usage", v)).foregroundStyle(Theme.accent)
-                }
-                // One CPU and one GPU draw the same way, so the two pages read alike.
-                AreaMark(x: .value("Time", p.time), y: .value("Usage", v))
+    /// The whole CPU or one GPU, cut where the page was paused or a reading is missing.
+    struct UsageLine: Identifiable {
+        let id: UInt64
+        let name: String
+        let samples: [HistoryChartSample]
+    }
+
+    static func usageLines(_ points: [ComputeModel.Point], gpu: Bool) -> [UsageLine] {
+        func samples(_ value: (ComputeModel.Point) -> Double?) -> [HistoryChartSample] {
+            HistoryChartSample.samples(points, time: \.time, maximumInterval: CPUReview.maximumInterval, value: value)
+        }
+        guard gpu else { return [UsageLine(id: 0, name: "CPU", samples: samples { $0.cpu })] }
+        return (points.last?.devices ?? []).enumerated().map { index, device in
+            UsageLine(id: device.id, name: device.name + " · GPU " + String(index + 1),
+                      samples: samples { point in point.devices.first { $0.id == device.id }?.percent })
+        }
+    }
+
+    @ChartContentBuilder
+    private func usageMarks(_ sample: HistoryChartSample, line: UsageLine, single: Bool) -> some ChartContent {
+        let x = PlottableValue.value("Time", sample.time)
+        let y = PlottableValue.value("Usage", sample.value)
+        let series = PlottableValue.value("Segment", "\(line.id)-\(sample.segment)")
+        if single {
+            // One CPU and one GPU draw the same way, so the two pages read alike.
+            if sample.isolated {
+                PointMark(x: x, y: y).symbolSize(22).foregroundStyle(accent)
+            } else {
+                AreaMark(x: x, y: y, series: series)
                     .foregroundStyle(LinearGradient(colors: [accent.opacity(0.30), accent.opacity(0.02)], startPoint: .top, endPoint: .bottom))
                     .interpolationMethod(.monotone)
-                LineMark(x: .value("Time", p.time), y: .value("Usage", v)).foregroundStyle(accent).interpolationMethod(.monotone)
+                LineMark(x: x, y: y, series: series).foregroundStyle(accent).interpolationMethod(.monotone)
+            }
+        } else if sample.isolated {
+            PointMark(x: x, y: y).symbolSize(22).foregroundStyle(by: .value("Device", line.name))
+        } else {
+            LineMark(x: x, y: y, series: series).foregroundStyle(by: .value("Device", line.name)).interpolationMethod(.monotone)
+        }
+    }
+
+    var chart: some View {
+        let points = visibleHistory
+        let lines = Self.usageLines(points, gpu: gpu)
+        return Chart {
+            ForEach(lines) { line in
+                ForEach(line.samples) { sample in usageMarks(sample, line: line, single: lines.count == 1) }
+            }
+            if !gpu, let inspecting, let v = inspecting.cpu, points.contains(where: { $0.id == inspecting.id }) {
+                RuleMark(x: .value("Time", inspecting.time)).foregroundStyle(Theme.textSecondary)
+                PointMark(x: .value("Time", inspecting.time), y: .value("Usage", v)).foregroundStyle(Theme.accent)
             }
         }
         .chartYScale(domain: 0...100)
