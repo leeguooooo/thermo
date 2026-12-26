@@ -280,15 +280,7 @@ public enum ManualRemoval {
         let paths = Array(Set(paths)).sorted()
         let reviewed = reviewIdentities ?? paths.reduce(into: [String: String]()) { $0[$1] = reviewIdentity($1) }
         let selected = Set(paths)
-        func isSelectedOrInside(_ path: String) -> Bool {
-            var place = path
-            while place.count > 1 {
-                if selected.contains(place) { return true }
-                place = (place as NSString).deletingLastPathComponent
-            }
-            return false
-        }
-        let keepersIntact = requiredIdentities.allSatisfy { !isSelectedOrInside($0.key) && reviewIdentity($0.key) == $0.value }
+        let keepersIntact = requiredIdentities.allSatisfy { !SpaceLens.isInside($0.key, selected) && reviewIdentity($0.key) == $0.value }
         for (index, path) in paths.enumerated() {
             let open = openFiles()
             let whitelist: Whitelist

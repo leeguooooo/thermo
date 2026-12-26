@@ -53,6 +53,25 @@ public struct SpaceTree: Codable, Sendable {
     /// `path` is the root or inside it (every absolute path when the root is the whole disk).
     public func covers(_ path: String) -> Bool { path == root || path.hasPrefix(root == "/" ? "/" : root + "/") }
 
+    /// The walk kept `path` by name, instead of summing it into its folder's rest.
+    public func lists(_ path: String) -> Bool {
+        folders[path] != nil || folders[(path as NSString).deletingLastPathComponent]?.children.contains { $0.path == path } == true
+            || large.contains { $0.path == path }
+    }
+
+    /// Whether something trashed while the walk ran can still be counted in it. What it does not list was
+    /// gone before the walk got there (or is under the size floor), unless its folder's list is full.
+    public func mayCount(_ path: String) -> Bool {
+        lists(path) || (folders[(path as NSString).deletingLastPathComponent]?.children.count ?? 0) >= SpaceLens.maxChildren
+    }
+
+    /// The tree after `paths` were removed by another feature. Only listed paths are subtracted; `exact` is
+    /// false when others went too, so the sizes above them are now too high by an unknown amount.
+    public func afterRemovalElsewhere(_ paths: Set<String>) -> (tree: SpaceTree, exact: Bool) {
+        let listed = paths.filter { covers($0) && lists($0) }
+        return (listed.isEmpty ? self : removing(listed), paths.allSatisfy { !covers($0) || SpaceLens.isInside($0, listed) })
+    }
+
     /// The folders from the root down to `path`, for the path bar.
     public func trail(to path: String) -> [SpaceEntry] {
         guard covers(path) else { return [] }
@@ -177,6 +196,16 @@ public enum SpaceLens {
                          complete: !cancellation.isCancelled && walker.folders[rootPath]?.entry.effectiveSizeState == .complete,
                          duration: Date().timeIntervalSince(started), language: L10n.current.rawValue,
                          sizeVersion: 1, cancelled: cancellation.isCancelled)
+    }
+
+    /// `path` is one of `folders` or inside one.
+    public static func isInside(_ path: String, _ folders: Set<String>) -> Bool {
+        var place = path
+        while place.count > 1 {
+            if folders.contains(place) { return true }
+            place = (place as NSString).deletingLastPathComponent
+        }
+        return false
     }
 
     /// Rows in a whole-disk tree that are not folders: other volumes in the container and what
@@ -438,6 +467,23 @@ public enum SpaceLens {
         return unlink(url.path) == 0
     }
 
+    /// What cleanup or an uninstall removed. `exact`: the paths are gone and nothing else went.
+    public struct Removal: Sendable {
+        public let paths: [String]
+        public let exact: Bool
+        public init(paths: [String], exact: Bool) { self.paths = paths; self.exact = exact }
+    }
+    /// Posted with a `Removal` as its object, on the thread that removed.
+    public static let itemsRemoved = Notification.Name("dev.thermo.space-lens.items-removed")
+
+    /// Another feature removed files: the saved tree is dropped, and an open space browser hears what went.
+    static func noteRemoval(_ result: CleanResult, home: String) {
+        invalidateCache(at: cacheURL(home: home))
+        let gone = result.removed.filter { $0.hasPrefix("/") && !FS.exists($0) }
+        let exact = gone.count == result.removed.count && result.partialRemoved?.isEmpty != false && result.partialCommands?.isEmpty != false
+        NotificationCenter.default.post(name: itemsRemoved, object: Removal(paths: gone, exact: exact))
+    }
+
     public static func cached(root: String, from url: URL = cacheURL) -> SpaceTree? {
         guard directCacheLocation(url) else { return nil }
         let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
@@ -478,13 +524,27 @@ public enum SpaceLens {
         return systemSpelling(location) == systemSpelling(plain.path)
     }
 
+    /// A finished walk is worth keeping even when macOS kept some folders closed: a whole disk always has
+    /// those, and walking again reads no more. Only they and the folders above them may be partial, and
+    /// they stay marked so.
     private static func validCache(_ tree: SpaceTree) -> Bool {
-        tree.complete && tree.sizeVersion == 1 && tree.cancelled != true && tree.unreadable.isEmpty && tree.folders[tree.root] != nil &&
-            tree.folders.allSatisfy { path, folder in
-                path == folder.entry.path && folder.entry.effectiveSizeState == .complete && folder.entry.bytes >= 0 && folder.entry.files >= 0 &&
-                    folder.otherBytes >= 0 && folder.otherCount >= 0 &&
-                    folder.children.allSatisfy { $0.effectiveSizeState == .complete && $0.bytes >= 0 && $0.files >= 0 }
-            }
+        guard tree.sizeVersion == 1, tree.cancelled != true, tree.complete || tree.cancelled == false,
+              tree.folders[tree.root] != nil, !tree.unreadable.contains(tree.root) else { return false }
+        var partial: Set<String> = ["/"]
+        for path in tree.unreadable {
+            var place = path
+            while !place.isEmpty, partial.insert(place).inserted { place = (place as NSString).deletingLastPathComponent }
+        }
+        if tree.unreadable.isEmpty { partial = [] }
+        func sound(_ entry: SpaceEntry) -> Bool {
+            let state = entry.effectiveSizeState
+            return entry.bytes >= 0 && entry.files >= 0
+                && (state == .complete || (state == .incomplete || state == .unavailable) && partial.contains(entry.path))
+        }
+        return tree.folders.allSatisfy { path, folder in
+            path == folder.entry.path && sound(folder.entry) && folder.otherBytes >= 0 && folder.otherCount >= 0
+                && folder.children.allSatisfy(sound)
+        }
     }
 
     // MARK: Last opened

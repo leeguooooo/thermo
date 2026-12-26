@@ -2,6 +2,7 @@ import LocalAIUI
 import ThermoUI
 import NativeFeatureAPI
 import AppKit
+import Combine
 import CleanKit
 import SwiftUI
 import ThermoL10n
@@ -38,7 +39,15 @@ final class SpaceLensModel: ObservableObject {
     let root: String
     /// Whose files may be moved to the Trash; never the scan root, which can be "/".
     let home: String
-    @Published private(set) var tree: SpaceTree? { didSet { shownRefusals = [:]; shownWhitelist = nil } }
+    @Published private(set) var tree: SpaceTree? { didSet { treeRevision &+= 1; shownRefusals = [:]; shownWhitelist = nil } }
+    private var treeRevision = 0
+    /// Files went outside this page that the tree cannot subtract; the sizes are too high until measured again.
+    @Published private(set) var outdated = false
+    /// A large saved tree is read in the background; until then there is nothing to show and no reason to measure.
+    @Published private(set) var loadingSaved = false
+    private var wantsTree = false, savingTree = false
+    private var removalNotices: AnyCancellable?
+    private var pendingRemovals = Set<String>(), applyingRemovals = false
     @Published var path: String
     @Published private(set) var scanning = false
     @Published private(set) var stopping = false
@@ -82,6 +91,7 @@ final class SpaceLensModel: ObservableObject {
     private let delete: Removal?
 
     init(services:any SpaceServices,enabled: @escaping () -> Bool = {true}, root: String = "/", home: String? = nil, cache: URL = SpaceLens.cacheURL,
+         backgroundCacheBytes: Int64 = 2 << 20,
          measure: @escaping @Sendable (String, ScanCancellation, ((SpaceLens.Progress) -> Void)?) -> SpaceTree = { SpaceLens.scan($0, cancellation: $1, progress: $2) },
          remove: Removal? = nil, delete: Removal? = nil,
          searchDuplicates: @escaping @Sendable ([String], ScanCancellation, ((Duplicates.Progress) -> Void)?) -> DuplicateScanReport = {
@@ -94,7 +104,111 @@ final class SpaceLensModel: ObservableObject {
         self.searchDuplicates = searchDuplicates
         path = root
         work.enabled=enabled
-        tree = enabled() ? SpaceLens.cached(root: root, from: cache) : nil
+        removalNotices = NotificationCenter.default.publisher(for: SpaceLens.itemsRemoved).receive(on: DispatchQueue.main).sink { [weak self] note in
+            guard let removal = note.object as? SpaceLens.Removal else { return }
+            MainActor.assumeIsolated { self?.removedElsewhere(removal) }
+        }
+        guard enabled() else { return }
+        var saved = stat()
+        if lstat(cache.path, &saved) == 0, saved.st_size > backgroundCacheBytes { loadSavedTree() }
+        else { tree = SpaceLens.cached(root: root, from: cache) }
+    }
+
+    private func loadSavedTree() {
+        loadingSaved = true
+        let generation = scanGeneration, root = root, cache = cache
+        work.run(priority: .userInitiated, onSkipped: { self.loadingSaved = false }) {
+            let saved = SpaceLens.cached(root: root, from: cache)
+            await MainActor.run {
+                self.loadingSaved = false
+                guard self.tree == nil else { return }
+                if self.scanGeneration == generation, let saved {
+                    self.tree = saved
+                    self.path = Self.nearestFolder(self.path, in: saved)
+                    self.applyRemovals()
+                    if self.wantsLastOpened { self.loadLastOpened() }
+                } else if self.wantsTree, !self.scanning { self.scan() }
+            }
+        }
+    }
+
+    /// Encoding a whole disk takes a while, so one writer runs off the main thread. A tree that changed
+    /// meanwhile replaces what was written; one that is gone or out of date leaves nothing behind.
+    private func saveTree() {
+        guard let tree, !outdated, !savingTree else { return }
+        savingTree = true
+        let revision = treeRevision, cache = cache
+        work.run(priority: .utility, onSkipped: { self.savingTree = false }) {
+            SpaceLens.save(tree, to: cache)
+            await MainActor.run {
+                self.savingTree = false
+                guard self.treeRevision != revision || self.outdated else { return }
+                SpaceLens.invalidateCache(at: cache)
+                self.saveTree()
+            }
+        }
+    }
+
+    /// Cleanup or an uninstall removed files while this model holds a tree.
+    func removedElsewhere(_ removal: SpaceLens.Removal) {
+        guard work.acceptsWork else { return }
+        let removed = Set(removal.paths.filter { $0 == root || $0.hasPrefix(root == "/" ? "/" : root + "/") })
+        guard !removed.isEmpty || !removal.exact else { return }
+        forget(removed)
+        if scanning { removedDuringScan.formUnion(removed) }
+        if !removal.exact { markOutdated() }
+        pendingRemovals.formUnion(removed)
+        applyRemovals()
+    }
+
+    private func markOutdated() {
+        guard tree != nil || scanning || loadingSaved else { return }
+        outdated = true
+        SpaceLens.invalidateCache(at: cache)
+    }
+
+    /// Cleanup reports many paths in a row; they are taken out of the tree together, off the main thread.
+    private func applyRemovals() {
+        guard !applyingRemovals, !loadingSaved, !pendingRemovals.isEmpty else { return }
+        let paths = pendingRemovals
+        pendingRemovals = []
+        guard let before = tree else { return }
+        applyingRemovals = true
+        let revision = treeRevision
+        work.run(priority: .userInitiated, onSkipped: { self.applyingRemovals = false }) {
+            let after = before.afterRemovalElsewhere(paths)
+            await MainActor.run {
+                self.applyingRemovals = false
+                if self.treeRevision == revision {
+                    self.tree = after.tree
+                    if after.tree.folder(self.path) == nil { self.path = Self.nearestFolder(self.path, in: after.tree) }
+                    // A running measurement counts these files itself.
+                    if !after.exact, !self.scanning { self.markOutdated() }
+                    self.saveTree()
+                } else if self.tree?.scanned == before.scanned { self.pendingRemovals.formUnion(paths) }
+                self.applyRemovals()
+            }
+        }
+    }
+
+    /// Drops what the page still remembers about paths that are gone.
+    private func forget(_ removed: Set<String>) {
+        guard !removed.isEmpty else { return }
+        lastOpened = lastOpened.filter { !SpaceLens.isInside($0.key, removed) }
+        for path in basket.keys where SpaceLens.isInside(path, removed) {
+            basket[path] = nil; selectionIdentities[path] = nil; selectionRequirements[path] = nil; selectionSizeStates[path] = nil
+        }
+        if let groups = duplicates {
+            duplicates = groups.compactMap { g in
+                var g = g
+                g.paths.removeAll { SpaceLens.isInside($0, removed) }
+                guard g.paths.count > 1 else { return nil }
+                g.reclaimable = g.paths.dropFirst().reduce(0) { $0 + (g.privateBytes?[$1] ?? 0) }
+                g.reclaimableState = g.paths.dropFirst().allSatisfy { g.privateBytes?[$0] != nil } ? .complete : (g.reclaimable > 0 ? .incomplete : .unavailable)
+                return g
+            }
+        }
+        duplicateReport?.groups = duplicates ?? []
     }
 
     var folder: SpaceFolder? { tree?.folder(path) }
@@ -115,17 +229,18 @@ final class SpaceLensModel: ObservableObject {
     /// Each tab is a new page, and the old one disappears after the new one appeared: only the last to go stops the readers.
     func setVisible(_ active: Bool, owner: UUID) {
         visibility.set(owner, active: active)
-        if !visibility.active { stopLastOpened(); stopDuplicates() }
+        if !visibility.active { wantsTree = false; stopLastOpened(); stopDuplicates() }
     }
 
-    func retireVisibility() { visibility = SamplingLeases(); stop(); stopDuplicates() }
+    func retireVisibility() { visibility = SamplingLeases(); wantsTree = false; stop(); stopDuplicates() }
 
     func show(_ tab: SpaceTab) {
         guard work.acceptsWork else { return }
         shownRefusals = [:]; shownWhitelist = nil
+        wantsTree = tab != .duplicates
         if tab != .duplicates {
             stopDuplicates()
-            if tree == nil { scan() }
+            if tree == nil, !loadingSaved { scan() }
         }
         if tab == .large { loadLastOpened() } else { stopLastOpened() }
     }
@@ -146,6 +261,7 @@ final class SpaceLensModel: ObservableObject {
         scanning = true
         stopping = false
         progress = nil
+        outdated = false
         removedDuringScan = []
         let root = root
         let measure = self.measure, cache = self.cache
@@ -163,13 +279,12 @@ final class SpaceLensModel: ObservableObject {
                 self.cancellation = nil
                 if self.pendingRestoreRefresh { self.pendingRestoreRefresh = false; self.scan(); return }
                 guard self.scanGeneration == generation else { return }
-                self.tree = tree
-                if !self.removedDuringScan.isEmpty {
-                    let updated = tree.removing(self.removedDuringScan)
-                    self.tree = updated
-                    if !token.isCancelled { SpaceLens.save(updated, to: cache) }
-                }
+                let late = self.removedDuringScan.filter(tree.mayCount)
+                self.tree = late.isEmpty ? tree : tree.removing(late)
                 self.removedDuringScan = []
+                self.pendingRemovals = []
+                if self.outdated { SpaceLens.invalidateCache(at: cache) }
+                else if !late.isEmpty, !token.isCancelled { self.saveTree() }
                 if let tree = self.tree { self.path = Self.nearestFolder(self.path, in: tree) }
                 self.lastOpened = [:]
                 if self.wantsLastOpened { self.loadLastOpened() }
@@ -195,6 +310,7 @@ final class SpaceLensModel: ObservableObject {
         selectionIdentities=[:];selectionSizeStates=[:];selectionRequirements=[:];removedDuringScan=[]
         scanning=false;stopping=false;findingDuplicates=false;stoppingDuplicates=false;loadingLastOpened=false
         duplicateProgress=nil;outcome=nil;outcomeIsWarning=false;path=root
+        outdated=false;loadingSaved=false;wantsTree=false;savingTree=false;applyingRemovals=false;pendingRemovals=[]
     }
 
     func invalidateAfterRestore(_ paths: [String]) {
@@ -206,6 +322,7 @@ final class SpaceLensModel: ObservableObject {
         stopLastOpened(); lastOpenedGeneration = UUID(); lastOpened = [:]
         basket = [:]; selectionIdentities = [:]; selectionRequirements = [:]; selectionSizeStates = [:]
         tree = nil; outcome = nil; outcomeIsWarning = false
+        outdated = false; wantsTree = false; pendingRemovals = []
         if !SpaceLens.invalidateCache(at: cache) { outcomeIsWarning = true; outcome = tr("The old space cache could not be cleared; scan again before using saved results") }
     }
 
@@ -318,27 +435,15 @@ final class SpaceLensModel: ObservableObject {
         if scanning { removedDuringScan.formUnion(removed) }
         if !removed.isEmpty {
             lastOpenedGeneration = UUID(); lastOpenedCancellation?.cancel()
-            lastOpened = lastOpened.filter { path, _ in !removed.contains { path == $0 || path.hasPrefix($0 + "/") } }
         }
         let cacheCleared = removed.isEmpty || SpaceLens.invalidateCache(at: cache)
-        for p in removed { basket[p] = nil; selectionIdentities[p] = nil; selectionRequirements[p] = nil; selectionSizeStates[p] = nil }
+        forget(removed)
         if let t = tree {
             let updated = t.removing(removed)
             tree = updated
-            SpaceLens.save(updated, to: cache)
+            saveTree()
             if updated.folder(path) == nil { path = root }
         }
-        if let groups = duplicates {
-            duplicates = groups.compactMap { g in
-                var g = g
-                g.paths.removeAll { p in removed.contains { p == $0 || p.hasPrefix($0 + "/") } }
-                guard g.paths.count > 1 else { return nil }
-                g.reclaimable = g.paths.dropFirst().reduce(0) { $0 + (g.privateBytes?[$1] ?? 0) }
-                g.reclaimableState = g.paths.dropFirst().allSatisfy { g.privateBytes?[$0] != nil } ? .complete : (g.reclaimable > 0 ? .incomplete : .unavailable)
-                return g
-            }
-        }
-        duplicateReport?.groups = duplicates ?? []
         var parts = ManualRemoval.feedback(result)
         outcomeIsWarning = !result.failed.isEmpty || !cacheCleared
         if !cacheCleared { parts.append(tr("The old space cache could not be cleared; scan again before using saved results")) }
@@ -594,7 +699,10 @@ struct SpacePage: View {
 
     var header: some View {
         PageHeader(title: tr("Space Lens"), subtitle: subtitle) {
-            if tab != .duplicates, let tree = model.tree, !tree.complete {
+            if tab != .duplicates, model.outdated, !model.scanning {
+                Label(tr("Sizes may be out of date"), systemImage: "clock.arrow.circlepath").font(Theme.caption).foregroundStyle(Theme.caution)
+                InfoButton(text: tr("Files were removed outside Space Lens. Measure again to update the sizes."))
+            } else if tab != .duplicates, let tree = model.tree, !tree.complete {
                 Label(tr("Scan incomplete"), systemImage: "exclamationmark.triangle").font(Theme.caption).foregroundStyle(Theme.caution)
                 InfoButton(text: tr("Some locations were not fully measured. Sizes and chart areas show only known data."))
             }
@@ -611,6 +719,7 @@ struct SpacePage: View {
             guard let p = model.progress else { return model.root == "/" ? tr("Measuring the whole disk…") : tr("Measuring your home folder…") }
             return tr("Measuring… %1$@ files, %2$@", p.files.formatted(), ByteFormat.string(p.bytes))
         }
+        if model.loadingSaved { return tr("Loading saved results…") }
         guard let t = model.tree, let top = t.folder(t.root) else { return tr("Size unavailable") }
         return t.root == "/" ? tr("Whole disk %1$@ · measured %2$@", top.entry.sizeText, AgeFormat.string(t.scanned))
             : tr("Home folder %1$@ · measured %2$@", top.entry.sizeText, AgeFormat.string(t.scanned))
@@ -698,11 +807,12 @@ struct SpacePage: View {
                 }
                 .padding(.horizontal, Theme.pagePadding).padding(.bottom, Theme.Space.xl)
             }
-        } else if model.scanning {
+        } else if model.scanning || model.loadingSaved {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
                     RoundedRectangle(cornerRadius: Theme.radiusSmall + 2, style: .continuous).fill(Theme.surface).frame(height: 220)
-                        .overlay(Text(model.root == "/" ? tr("Measuring the whole disk once; after that every folder opens at once.")
+                        .overlay(Text(model.loadingSaved ? tr("Loading saved results…")
+                                      : model.root == "/" ? tr("Measuring the whole disk once; after that every folder opens at once.")
                                       : tr("Measuring your home folder once; after that every folder opens at once."))
                             .font(Theme.secondary).foregroundStyle(Theme.textTertiary).multilineTextAlignment(.center).padding())
                     SkeletonList(rows: 6)

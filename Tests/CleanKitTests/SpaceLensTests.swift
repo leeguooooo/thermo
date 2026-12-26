@@ -129,4 +129,31 @@ final class SpaceLensTests: XCTestCase {
             XCTAssertNil(SpaceLens.cached(root: dir, from: url))
         }
     }
+
+    func testAFinishedWalkWithLockedFoldersIsCachedAndKeepsThemPartial() throws {
+        try XCTSkipIf(getuid() == 0, "requires ordinary user permissions")
+        try write("home/file.bin", mb: 2)
+        let locked = dir + "/home/locked", url = URL(fileURLWithPath: dir + "/cache.json")
+        try FileManager.default.createDirectory(atPath: locked, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked) }
+        let root = dir + "/home", tree = SpaceLens.scan(root)
+        XCTAssertEqual(tree.unreadable, [locked])
+        SpaceLens.save(tree, to: url)
+        let cached = try XCTUnwrap(SpaceLens.cached(root: root, from: url))
+        XCTAssertFalse(cached.complete)
+        XCTAssertEqual(cached.folder(root)?.entry.effectiveSizeState, .incomplete)
+        XCTAssertEqual(cached.folder(locked)?.entry.effectiveSizeState, .unavailable)
+        var cancelled = tree; cancelled.cancelled = true
+        var legacy = tree; legacy.cancelled = nil
+        var unexplained = tree; unexplained.unreadable = [root + "/elsewhere/locked"]
+        var unmeasured = tree; unmeasured.folders[locked]?.entry.sizeState = .unmeasured
+        for invalid in [cancelled, legacy, unexplained, unmeasured] {
+            try JSONEncoder().encode(invalid).write(to: url)
+            XCTAssertNil(SpaceLens.cached(root: root, from: url))
+        }
+        try FileManager.default.removeItem(at: url)
+        SpaceLens.save(SpaceLens.scan(locked), to: url)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "a root that could not be listed has nothing to keep")
+    }
 }

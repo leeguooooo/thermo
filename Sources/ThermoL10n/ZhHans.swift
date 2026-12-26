@@ -2647,6 +2647,8 @@ let zhHans: [String: String] = [
     "Measuring… %1$@ files, %2$@": "正在测量… %1$@ 个文件，%2$@",
     "Home folder %1$@ · measured %2$@": "个人文件夹 %1$@ · 测量于 %2$@",
     "Clear": "清空",
+    "Sizes may be out of date": "大小可能已过时",
+    "Files were removed outside Space Lens. Measure again to update the sizes.": "空间透视之外删过文件，重新测量后大小才准确。",
     "Tick files or folders to remove them": "勾选要删除的文件或文件夹",
     "Review %1$@…": "检查 %1$@…",
     "Empty": "空",

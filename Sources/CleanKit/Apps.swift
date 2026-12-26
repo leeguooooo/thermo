@@ -822,6 +822,7 @@ public enum AppUninstaller {
         if !result.removed.isEmpty {
             ScanReportCache.invalidate(home: home)
             SpaceOverview.invalidate(home: home)
+            SpaceLens.noteRemoval(result, home: home)
         }
         Cleaner.log(result, item: CleanItem(id: result.id, category: .system, title: title, safety: .review), home: home)
     }
