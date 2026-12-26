@@ -343,6 +343,9 @@ struct LocalSearchView: View {
                 if case .window(let window) = command.action, let path = window.appPath {
                     Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: 24, height: 24)
                         .frame(width: 30, height: 30).accessibilityHidden(true)
+                } else if case .bookmark(let bookmark) = command.action, let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bookmark.browserID) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().frame(width: 24, height: 24)
+                        .frame(width: 30, height: 30).accessibilityHidden(true)
                 } else {
                     Image(systemName: command.symbol).font(.system(size: 17)).foregroundStyle(Theme.textSecondary)
                         .frame(width: 30, height: 30).accessibilityHidden(true)

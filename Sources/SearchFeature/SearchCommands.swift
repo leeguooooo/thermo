@@ -6,7 +6,7 @@ import ThermoL10n
 /// Only actions that can be undone or repeated; nothing here deletes files, quits apps or shuts down.
 /// What a shortcut from the Shortcuts app does is up to the person who made it.
 struct SearchCommand: Identifiable, Equatable {
-    enum Action: Equatable { case settings(String), lockScreen, displaySleep, sleep, screenSaver, toggleAppearance, ejectDisks, window(OpenWindow), shortcut(AppleShortcut) }
+    enum Action: Equatable { case settings(String), lockScreen, displaySleep, sleep, screenSaver, toggleAppearance, ejectDisks, window(OpenWindow), shortcut(AppleShortcut), bookmark(BrowserBookmark) }
     let id: String
     /// English, also the key of the translation.
     let title: String
@@ -16,7 +16,7 @@ struct SearchCommand: Identifiable, Equatable {
     let words: [String]
     var name: String {
         switch action {
-        case .window, .shortcut: return title
+        case .window, .shortcut, .bookmark: return title
         default: return tr(title)
         }
     }
@@ -25,6 +25,7 @@ struct SearchCommand: Identifiable, Equatable {
         case .settings: return tr("System Settings")
         case .window(let window): return window.app + " · " + tr("Window")
         case .shortcut: return tr("Shortcut")
+        case .bookmark(let bookmark): return bookmark.browser + " · " + tr("Bookmark")
         default: return tr("Command")
         }
     }
@@ -131,6 +132,7 @@ struct SearchCommand: Identifiable, Equatable {
         switch action {
         case .window(let window): try window.bringForward()
         case .shortcut(let shortcut): try shortcut.run()
+        case .bookmark(let bookmark): try bookmark.open()
         case .settings(let pane):
             guard let url = URL(string: "x-apple.systempreferences:" + pane), NSWorkspace.shared.open(url) else { throw Failure.unavailable }
         case .screenSaver:

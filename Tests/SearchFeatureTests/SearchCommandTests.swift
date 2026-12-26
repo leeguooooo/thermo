@@ -53,7 +53,7 @@ import XCTest
     }
     func testAWindowWaitsBelowResultsAndKeepsItsOwnTitle() async throws {
         let runs = Runs(), model = try await search("", items: [item("Forum.app")], runs: runs), forum = window(1, "Safari", "Sleep forum")
-        model.listWindows = { _ in [forum] }; model.listShortcuts = { [] }
+        model.listWindows = { _ in [forum] }; model.listBookmarks = { [] }; model.listShortcuts = { [] }
         model.refreshWindows()
         model.query = "forum"
         for _ in 0..<200 where model.searching || model.commands.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
@@ -73,7 +73,7 @@ import XCTest
     }
     func testAShortcutIsFoundByNameAndRunsOnlyWhenChosen() async throws {
         let runs = Runs(), model = try await search("", items: [item("整理")], runs: runs), tidy = AppleShortcut(name: "整理下载", identifier: "A")
-        model.listWindows = { _ in [] }; model.listShortcuts = { [tidy, .init(name: "Resize", identifier: "B")] }
+        model.listWindows = { _ in [] }; model.listBookmarks = { [] }; model.listShortcuts = { [tidy, .init(name: "Resize", identifier: "B")] }
         model.refreshWindows()
         model.query = "zhengli"
         for _ in 0..<200 where model.searching || model.commands.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
@@ -93,6 +93,34 @@ import XCTest
         XCTAssertThrowsError(try shortcut.run(tool: "/usr/bin/false"))
         XCTAssertNoThrow(try shortcut.run(tool: "/usr/bin/true"))
         XCTAssertNoThrow(try shortcut.run(tool: slow.path, patience: 0.1))
+    }
+    func testBookmarksAreReadFromEveryProfileAndFoundByTitleOrSite() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("thermo-bookmarks-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        func save(_ path: String, _ data: Data) throws {
+            let file = home.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true); try data.write(to: file)
+        }
+        func chrome(_ items: String) -> Data { Data(#"{"roots":{"bookmark_bar":{"type":"folder","name":"bar","children":[\#(items)]},"sync_transaction_version":"1"}}"#.utf8) }
+        func link(_ name: String, _ url: String) -> String { #"{"type":"url","name":"\#(name)","url":"\#(url)"}"# }
+        try save("Library/Application Support/Google/Chrome/Default/Bookmarks",
+                 chrome(#"{"type":"folder","name":"in","children":[\#(link("季度计划", "https://docs.example.com/a"))]},"# + link("Run me", "javascript:alert(1)")))
+        try save("Library/Application Support/Google/Chrome/Profile 2/AccountBookmarks", chrome(link("Swift Forums", "https://www.swift.example.org/") + "," + link("", "https://bare.example.net/x")))
+        try save("Library/Application Support/Microsoft Edge/Default/Bookmarks", Data("not json".utf8))
+        try save("Library/Safari/Bookmarks.plist", PropertyListSerialization.data(fromPropertyList: ["Children": [["URLString": "https://news.example.com", "URIDictionary": ["title": "Morning news"]]]], format: .binary, options: 0))
+        let all = BrowserBookmark.list(home: home.path)
+        XCTAssertEqual(all.map(\.title), ["季度计划", "Swift Forums", "https://bare.example.net/x", "Morning news"])
+        func titles(_ query: String) -> [String] { BrowserBookmark.matches(query, in: all).map(\.title) }
+        XCTAssertEqual(titles("计划"), ["季度计划"]); XCTAssertEqual(titles("docs.example"), ["季度计划"])
+        XCTAssertEqual(titles("news morn"), ["Morning news"]); XCTAssertEqual(all.last?.browser, "Safari")
+        XCTAssertEqual(titles("orums"), []); XCTAssertEqual(titles("sw"), [])
+    }
+    func testLookingThroughManyBookmarksIsQuick() {
+        let many = (0..<10_000).map { BrowserBookmark(title: "Some saved page number \($0) 文章", url: URL(string: "https://site\($0).example.com/path")!, browser: "Chrome", browserID: "c") }
+        let start = Date()
+        for query in ["some nothing", "页面", "zzz", "saved xyz"] { XCTAssertEqual(BrowserBookmark.matches(query, in: many), []) }
+        let each = Date().timeIntervalSince(start) / 4
+        print("bookmark scan", each); XCTAssertLessThan(each, 0.25)
     }
     func testAFullNameIsSelectedAndReturnRunsIt() async throws {
         let runs = Runs(), model = try await search("锁屏", items: [item("锁屏助手")], runs: runs)

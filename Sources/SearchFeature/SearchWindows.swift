@@ -51,8 +51,7 @@ struct OpenWindow: Equatable, @unchecked Sendable {
     /// Every word typed has to start a word of the title or the app's name. An app's name alone lists its
     /// windows only when there are several to choose from; with one, opening the app does the same.
     static func matches(_ query: String, in windows: [OpenWindow], limit: Int = 3) -> [OpenWindow] {
-        let words = SearchText.normalized(query).split(whereSeparator: \.isWhitespace).map(String.init)
-        guard let longest = words.max(by: { $0.count < $1.count }), longest.count >= (longest.utf8.allSatisfy { $0 < 128 } ? 3 : 2) else { return [] }
+        guard let words = words(query) else { return [] }
         let perApp = Dictionary(grouping: windows, by: \.pid).mapValues(\.count)
         var byTitle: [OpenWindow] = [], byApp: [OpenWindow] = []
         for window in windows {
@@ -66,7 +65,13 @@ struct OpenWindow: Equatable, @unchecked Sendable {
         }
         return Array((byTitle + byApp).prefix(limit))
     }
-    private static func starts(_ word: String, in text: String) -> Bool {
+    /// Nil when too little has been typed to look through names with.
+    static func words(_ query: String) -> [String]? {
+        let words = SearchText.normalized(query).split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let longest = words.max(by: { $0.count < $1.count }), longest.count >= (longest.utf8.allSatisfy { $0 < 128 } ? 3 : 2) else { return nil }
+        return words
+    }
+    static func starts(_ word: String, in text: String) -> Bool {
         var from = text.startIndex
         while let found = text.range(of: word, range: from..<text.endIndex) {
             guard found.lowerBound > text.startIndex else { return true }
