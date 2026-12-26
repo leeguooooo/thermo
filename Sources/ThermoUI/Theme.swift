@@ -430,8 +430,9 @@ package struct NoticeBanner: View {
     var action: (title: String, run: () -> Void)?
     var dismiss: (() -> Void)?
     package var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            if busy { ProgressView().controlSize(.small) } else {
+        // The close button is taller than a line of text; on one baseline all three still line up.
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            if busy { ProgressView().controlSize(.small).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 } } else {
                 Image(systemName: "info.circle").foregroundStyle(Theme.textSecondary).accessibilityHidden(true)
             }
             Text(text).font(.system(size: 12)).foregroundStyle(Theme.textPrimary.opacity(0.9)).textSelection(.enabled)

@@ -270,7 +270,7 @@ struct TabWorkspaceView: View {
             case .saved: savedGroups
             case .organize:
                 ScrollView {
-                    NativeTabOrganizerView(app: model.app, pages: model.pages, unread: model.inventory == nil, nativeGroups: model.inventory?.nativeGroups ?? [],
+                    NativeTabOrganizerView(app: model.app, pages: model.pages, unread: model.inventory == nil, explained: model.error != nil, nativeGroups: model.inventory?.nativeGroups ?? [],
                                            renameProfiles: model.inventory?.renameProfiles ?? [],
                                            working: $model.busy,
                                            previewOnly: model.isPreview, scope:model.work, refresh: { model.refresh() })
@@ -411,7 +411,7 @@ struct TabWorkspaceView: View {
                     ForEach(groups.keys.sorted(), id: \.self) { group in
                         groupRow(group, pages: groups[group] ?? [])
                     }
-                    if visiblePages.isEmpty && !(model.busy && model.inventory == nil) {
+                    if visiblePages.isEmpty && !(model.inventory == nil && (model.busy || model.error != nil)) {
                         InspectorPanel {
                             EmptyState(symbol: "rectangle.stack", title: model.inventory == nil ? tr("Tabs appear here once they can be read.") : search.isEmpty ? tr("No tabs in this scope. Choose another window or refresh.") : tr("No matching pages."))
                         }

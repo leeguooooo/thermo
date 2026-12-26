@@ -9,6 +9,8 @@ struct NativeTabOrganizerView: View {
     let pages: [TabWorkspace.Page]
     /// No list has been read yet, so an empty one says nothing about the browser.
     var unread = false
+    /// The page already says why the list could not be read.
+    var explained = false
     var nativeGroups: [TabWorkspace.NativeGroup] = []
     var renameProfiles: [String] = []
     @Binding var working: Bool
@@ -28,73 +30,76 @@ struct NativeTabOrganizerView: View {
     var plan: TabOrganizer.Plan {
         TabOrganizer.plan(.init(app: app, generated: Date(), pages: pages, nativeGroups: nativeGroups), rules: config.rules, batches: records)
     }
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.l) {
-            // One card: what grouping would do (or how the tabs stand), then the groups themselves.
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .center, spacing: Theme.Space.l) {
-                    VStack(alignment: .leading, spacing: Theme.Space.s) {
-                        if pages.isEmpty && !working {
-                            Label(unread ? tr("Tabs appear here once they can be read.") : tr("No tabs in this scope. Choose another window or refresh."), systemImage: "rectangle.stack")
-                                .font(Theme.body).foregroundStyle(Theme.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        } else if pages.isEmpty {
-                            // Nothing read yet: "0 tabs → 0 groups" would pass for a result.
-                            Text(tr("Reading tabs…")).font(Theme.rowTitle).foregroundStyle(Theme.textSecondary)
-                        } else if plan.count > 0 || working {
-                            Text(headline).font(Theme.figure(.metric)).foregroundStyle(Theme.textPrimary)
-                                .contentTransition(.numericText())
-                        } else if plan.unsupported > 0 {
-                            Text(tr("Browser grouping support is unavailable. Update the browser extension, then refresh tabs."))
-                                .font(Theme.secondary).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
-                        } else if (plan.waitingForJoin ?? 0) > 0 {
-                            Text(tr("%1$@ websites already have a Thermo group. Update chrome-use so new tabs can join those groups instead of starting another.", String(plan.waitingForJoin ?? 0)))
-                                .font(Theme.secondary).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
-                        } else {
-                            Label(tr("Nothing to group right now"), systemImage: "checkmark.circle")
-                                .font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
-                        }
-                        if !pages.isEmpty { stats }
+    /// One card: what grouping would do (or how the tabs stand), then the groups themselves.
+    private var summaryCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: Theme.Space.l) {
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    if pages.isEmpty && !working {
+                        Label(unread ? tr("Tabs appear here once they can be read.") : tr("No tabs in this scope. Choose another window or refresh."), systemImage: "rectangle.stack")
+                            .font(Theme.body).foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if pages.isEmpty {
+                        // Nothing read yet: "0 tabs → 0 groups" would pass for a result.
+                        Text(tr("Reading tabs…")).font(Theme.rowTitle).foregroundStyle(Theme.textSecondary)
+                    } else if plan.count > 0 || working {
+                        Text(headline).font(Theme.figure(.metric)).foregroundStyle(Theme.textPrimary)
+                            .contentTransition(.numericText())
+                    } else if plan.unsupported > 0 {
+                        Text(tr("Browser grouping support is unavailable. Update the browser extension, then refresh tabs."))
+                            .font(Theme.secondary).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
+                    } else if (plan.waitingForJoin ?? 0) > 0 {
+                        Text(tr("%1$@ websites already have a Thermo group. Update chrome-use so new tabs can join those groups instead of starting another.", String(plan.waitingForJoin ?? 0)))
+                            .font(Theme.secondary).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Label(tr("Nothing to group right now"), systemImage: "checkmark.circle")
+                            .font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                     }
-                    Spacer(minLength: Theme.Space.s)
-                    if !pages.isEmpty, plan.count > 0 || working {
-                        Button { review = plan } label: { Label(tr("Review groups"), systemImage: "eye") }
-                            .buttonStyle(PillButtonStyle(prominent: true)).disabled(working || plan.count == 0)
-                    }
+                    if !pages.isEmpty { stats }
                 }
-                .padding(Theme.Space.l)
-                let chips = plan.groups.isEmpty ? currentGroups
-                    : plan.groups.map { ($0.name, $0.color, $0.pages.count, $0.groupId != nil) }
-                if !chips.isEmpty {
-                    InspectorDivider(inset: 0)
-                    VStack(alignment: .leading, spacing: Theme.Space.s) {
-                        Text(plan.groups.isEmpty ? tr("Groups in Chrome now") : tr("What you will see in Chrome"))
-                            .font(Theme.label).foregroundStyle(Theme.textTertiary)
-                        TabGroupChips(groups: chips, color: groupColor)
-                    }
-                    .padding(Theme.Space.l)
-                }
-                if !renames.isEmpty {
-                    InspectorDivider(inset: 0)
-                    HStack(spacing: Theme.Space.m) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(tr("%1$@ groups can use the site's name", String(renames.count))).font(Theme.secondary).foregroundStyle(Theme.textPrimary)
-                            Text(renames.map { $0.from + " → " + $0.to }.joined(separator: "  ·  "))
-                                .font(Theme.caption).foregroundStyle(Theme.textTertiary).lineLimit(2)
-                        }
-                        Spacer(minLength: Theme.Space.s)
-                        Button(tr("Rename")) { confirmingRename = true }
-                            .buttonStyle(PillButtonStyle(prominent: true)).controlSize(.small).disabled(working || previewOnly)
-                    }
-                    .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
-                } else if renameProfiles.isEmpty, currentGroups.contains(where: { $0.name.contains(".") && !$0.name.contains(" ") }) {
-                    InspectorDivider(inset: 0)
-                    Label(tr("Update chrome-use to rename groups Thermo made with a bare web address."), systemImage: "info.circle")
-                        .font(Theme.caption).foregroundStyle(Theme.textTertiary)
-                        .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
+                Spacer(minLength: Theme.Space.s)
+                if !pages.isEmpty, plan.count > 0 || working {
+                    Button { review = plan } label: { Label(tr("Review groups"), systemImage: "eye") }
+                        .buttonStyle(PillButtonStyle(prominent: true)).disabled(working || plan.count == 0)
                 }
             }
-            .glass()
+            .padding(Theme.Space.l)
+            let chips = plan.groups.isEmpty ? currentGroups
+                : plan.groups.map { ($0.name, $0.color, $0.pages.count, $0.groupId != nil) }
+            if !chips.isEmpty {
+                InspectorDivider(inset: 0)
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    Text(plan.groups.isEmpty ? tr("Groups in Chrome now") : tr("What you will see in Chrome"))
+                        .font(Theme.label).foregroundStyle(Theme.textTertiary)
+                    TabGroupChips(groups: chips, color: groupColor)
+                }
+                .padding(Theme.Space.l)
+            }
+            if !renames.isEmpty {
+                InspectorDivider(inset: 0)
+                HStack(spacing: Theme.Space.m) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tr("%1$@ groups can use the site's name", String(renames.count))).font(Theme.secondary).foregroundStyle(Theme.textPrimary)
+                        Text(renames.map { $0.from + " → " + $0.to }.joined(separator: "  ·  "))
+                            .font(Theme.caption).foregroundStyle(Theme.textTertiary).lineLimit(2)
+                    }
+                    Spacer(minLength: Theme.Space.s)
+                    Button(tr("Rename")) { confirmingRename = true }
+                        .buttonStyle(PillButtonStyle(prominent: true)).controlSize(.small).disabled(working || previewOnly)
+                }
+                .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
+            } else if renameProfiles.isEmpty, currentGroups.contains(where: { $0.name.contains(".") && !$0.name.contains(" ") }) {
+                InspectorDivider(inset: 0)
+                Label(tr("Update chrome-use to rename groups Thermo made with a bare web address."), systemImage: "info.circle")
+                    .font(Theme.caption).foregroundStyle(Theme.textTertiary)
+                    .padding(.horizontal, Theme.Space.l).padding(.vertical, Theme.Space.m)
+            }
+        }
+        .glass()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            if !(unread && explained && !working) { summaryCard }
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: Theme.Space.s) {
                     Toggle(tr("Automatically group new tabs"), isOn: Binding(get: { config.enabled }, set: { enabled in
