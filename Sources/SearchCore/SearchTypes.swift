@@ -280,7 +280,9 @@ public enum SearchRanking {
                 ? min(18, log2(Double(item.visits) + 1) * 5) * pow(0.5, max(0, now - item.lastOpened) / (14 * 86400))
                 : 0
             // Keep exact names and aliases above even the most frequently opened prefix or initials.
-            let rank = normalizedQuery.isEmpty || match.tier >= 90 ? Double(match.tier) : min(89, Double(match.tier) + usage)
+            var rank = normalizedQuery.isEmpty || match.tier >= 90 ? Double(match.tier) : min(89, Double(match.tier) + usage)
+            // A loose match on a macOS helper the person never opened goes below real apps and files.
+            if !normalizedQuery.isEmpty, match.tier < 85, isUnusedSystemHelper(item) { rank -= 30 }
             matches.append((item, match, usage, rank))
         }
         return matches.sorted { a, b in
@@ -296,6 +298,14 @@ public enum SearchRanking {
             let order = a.item.name.localizedStandardCompare(b.item.name)
             return order == .orderedSame ? a.item.path < b.item.path : order == .orderedAscending
         }.prefix(max(0, limit)).map(\.item)
+    }
+    /// Most apps directly in CoreServices (ThermalTrap, NetAuthAgent…) are parts of macOS nobody opens by name.
+    /// Finder and Siri live there too; the utilities people do open are in its Applications folder.
+    private static func isUnusedSystemHelper(_ item: SearchItem) -> Bool {
+        let folder = "/System/Library/CoreServices/"
+        guard item.kind == .application, item.visits == 0, !item.favorite, item.alias == nil, item.path.hasPrefix(folder) else { return false }
+        let rest = item.path.dropFirst(folder.count)
+        return !rest.contains("/") && rest != "Finder.app" && rest != "Siri.app"
     }
     private static func subsequence(_ query: String, in name: String) -> Int? {
         let q = Array(query), n = Array(name)

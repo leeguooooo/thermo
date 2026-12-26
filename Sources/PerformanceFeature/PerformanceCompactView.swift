@@ -127,10 +127,18 @@ struct PerformanceCompactView: View {
         return PanelCard(title: tr("Free space"), symbol: "internaldrive",
                          badge: d.map { tr("%1$@ total", ByteFormat.string($0.totalBytes)) }) {
             BigValue(value: d.map { ByteFormat.string($0.freeBytes) } ?? "—")
-            UsageBar(fraction: used, color: used > 0.9 ? Theme.caution : Theme.accent)
+            UsageBar(fraction: used, color: diskColor(d))
             Text(d.map { tr("%1$@ used · %2$@", ByteFormat.string($0.totalBytes - $0.freeBytes), String(format: "%.0f%%", used * 100)) } ?? "")
                 .font(Theme.caption).foregroundStyle(Theme.textTertiary).lineLimit(1)
         }
+    }
+
+    /// The same limits as the disk page, so the two never disagree about whether space is short.
+    private func diskColor(_ disk: SystemStats.Disk?) -> Color {
+        guard let disk else { return Theme.accent }
+        if disk.freeBytes < MachinePulse.diskCriticalBytes { return Theme.danger }
+        let low = disk.freeBytes < MachinePulse.diskLowBytes || Double(disk.freeBytes) < Double(disk.totalBytes) * 0.05
+        return low ? Theme.caution : Theme.accent
     }
 
     var networkCard: some View {

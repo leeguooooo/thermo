@@ -274,12 +274,12 @@ struct BatteryCarePanel: View {
             ToolRefreshButton(busy: model.busy, action: model.refresh)
             if model.busy { ProgressView().controlSize(.small) }
             Spacer()
+            Button(tr("Close")) { dismiss() }.buttonStyle(.borderless).keyboardShortcut(.cancelAction)
             if (model.state?.support ?? model.probe?.support) != .noInternalBattery {
                 Button(action: openBatterySettings) {
                     Label(tr("Open Battery settings"), systemImage: "arrow.up.forward.app")
                 }.buttonStyle(PillButtonStyle(prominent: fallbackSupport == .systemSettings))
             }
-            Button(tr("Close")) { dismiss() }.buttonStyle(.borderless).keyboardShortcut(.cancelAction)
         }
             .background(BatteryCareExitMarker(dismiss: { dismiss() }).frame(width: 0, height: 0))
             .onAppear { model.open() }.onDisappear { model.close() }

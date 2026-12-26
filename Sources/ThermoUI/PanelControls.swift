@@ -37,7 +37,7 @@ package struct PanelFooterRow<Lead: View, Icons: View>: View {
         HStack(alignment: .top, spacing: 6) {
             lead.fixedSize()
             // As tall as the button, so one row of icons is centred on it and a second row starts below it.
-            FlowLayout(spacing: 6, alignment: .trailing) { icons.frame(minHeight: 24) }
+            FlowLayout(spacing: 4, alignment: .trailing) { icons.frame(minHeight: 24) }
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }

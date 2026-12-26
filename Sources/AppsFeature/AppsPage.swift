@@ -568,9 +568,10 @@ struct AppsPage: View {
             return model.measuring ? base + " · " + tr("measuring %1$@ of %2$@", String(model.measured), String(model.apps.count)) : base
         case .leftovers:
             guard let o = model.orphans else { return tr("Looking for data of apps that are gone…") }
+            if o.isEmpty { return tr("Data left behind by deleted apps") }
             if model.orphanScanComplete { return tr("%1$@ in %2$@ apps that are gone", orphanSize(o), String(o.count)) }
             // The warning below says the scan is incomplete; the subtitle says what was found anyway.
-            return o.isEmpty ? tr("Data left behind by deleted apps") : tr("%1$@ in %2$@ apps that are gone", orphanSize(o), String(o.count)) + " · " + tr("so far")
+            return tr("%1$@ in %2$@ apps that are gone", orphanSize(o), String(o.count)) + " · " + tr("so far")
         case .startup: return tr("Startup items")
         case .updates: return tr("Updates")
         case .store: return tr("Store")

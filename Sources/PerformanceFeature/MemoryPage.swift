@@ -913,8 +913,8 @@ struct MemoryPage: View {
         let left = stranded(program).count
         if !open, left > 0 { return tr("%1$@ left running after their starter exited · expand for details", String(left)) }
         if !app, program.projects.isEmpty { return open ? tr("Command-line program") : tr("Command-line program · expand for processes") }
-        if open { return app ? tr("Application") : tr("%1$@ projects", String(program.projects.count)) }
-        return app ? tr("App · expand for processes") : tr("%1$@ projects · expand for processes", String(program.projects.count))
+        if open { return app ? tr("Application") : trCount(program.projects.count, "%1$@ project", "%1$@ projects") }
+        return app ? tr("App · expand for processes") : trCount(program.projects.count, "%1$@ project · expand for processes", "%1$@ projects · expand for processes")
     }
 
     func detail(_ h: MachinePulse.Hog) -> String {

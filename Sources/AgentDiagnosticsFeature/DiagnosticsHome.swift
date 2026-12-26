@@ -485,7 +485,8 @@ struct ProblemCard: View {
                     }
                 }
                 Spacer(minLength: Theme.Space.s)
-                actions
+                // The sentence beside the buttons can wrap; a cut-off button name cannot be read.
+                actions.fixedSize()
             }
             if let last = scanner.lastResult, last.item == item.id {
                 Label(last.result.ok ? tr("%1$@: done", last.action) : tr("%1$@: failed", last.action),

@@ -193,14 +193,22 @@ struct IdleAwakePanel: View {
             }
             if !model.state.requested {
                 ToolGroup {
-                    Picker(tr("Awake mode"), selection: $mode) {
-                        ForEach(IdleAwakeMode.allCases, id: \.self) { Text(modeLabel($0)).tag($0) }
-                    }
-                    Picker(tr("Duration"), selection: $seconds) {
-                        ForEach([900, 1800, 3600, 7200, 14400, 28800], id: \.self) {
-                            Text(trCount($0 / 60, "%1$@ minute", "%1$@ minutes")).tag($0)
+                    Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                        GridRow {
+                            Text(tr("Awake mode")).accessibilityHidden(true)
+                            Picker(tr("Awake mode"), selection: $mode) {
+                                ForEach(IdleAwakeMode.allCases, id: \.self) { Text(modeLabel($0)).tag($0) }
+                            }.labelsHidden()
                         }
-                        Text(tr("Until I stop it")).tag(0)
+                        GridRow {
+                            Text(tr("Duration")).accessibilityHidden(true)
+                            Picker(tr("Duration"), selection: $seconds) {
+                                ForEach([900, 1800, 3600, 7200, 14400, 28800], id: \.self) {
+                                    Text(trCount($0 / 60, "%1$@ minute", "%1$@ minutes")).tag($0)
+                                }
+                                Text(tr("Until I stop it")).tag(0)
+                            }.labelsHidden()
+                        }
                     }
                 }
             } else if let selected = model.state.mode {

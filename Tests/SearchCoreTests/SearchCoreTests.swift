@@ -133,14 +133,28 @@ final class SearchCoreTests: XCTestCase {
         let gc = SearchItem(path: "/Applications/GC.app", name: "GC", kind: .application)
         XCTAssertEqual(SearchRanking.sorted([chrome, gc], query: "gc").first?.name, "GC")
     }
+    func testUnusedSystemHelpersSitBelowRealAppsUntilOpenedOrNamedExactly() {
+        let core = "/System/Library/CoreServices/"
+        var trap = SearchItem(path: core + "ThermalTrap.app", name: "ThermalTrap", kind: .application)
+        let weather = SearchItem(path: "/System/Applications/Weather.app", name: "天气", kind: .application, alternateNames: ["Weather"])
+        XCTAssertEqual(SearchRanking.sorted([trap, weather], query: "th").map(\.name), ["天气", "ThermalTrap"])
+        XCTAssertEqual(SearchRanking.sorted([weather, trap], query: "thermaltrap").first?.name, "ThermalTrap")
+        trap.visits = 1; trap.lastOpened = Date().timeIntervalSince1970
+        XCTAssertEqual(SearchRanking.sorted([weather, trap], query: "th").first?.name, "ThermalTrap")
+        // Finder lives in the same folder and is a real app.
+        let finder = SearchItem(path: core + "Finder.app", name: "Finder", kind: .application)
+        let final = SearchItem(path: "/Applications/Affinity.app", name: "Affinity", kind: .application)
+        XCTAssertEqual(SearchRanking.sorted([final, finder], query: "fin").first?.name, "Finder")
+    }
     func testRecentUseLiftsALooserMatchButNeverAboveAnExactName() {
         let now = Date().timeIntervalSince1970
         let settings = SearchItem(path: "/System/Applications/System Settings.app", name: "系统设置", kind: .application, visits: 10, lastOpened: now)
         let assistant = SearchItem(path: "/System/Library/CoreServices/Setup Assistant.app", name: "设置助理", kind: .application)
         XCTAssertEqual(SearchRanking.sorted([assistant, settings], query: "设置").map(\.name), ["系统设置", "设置助理"])
-        // Unused: the prefix match still wins.
+        // Unused: the prefix match still wins between ordinary apps.
         let unused = SearchItem(path: settings.path, name: "系统设置", kind: .application)
-        XCTAssertEqual(SearchRanking.sorted([unused, assistant], query: "设置").map(\.name), ["设置助理", "系统设置"])
+        let helper = SearchItem(path: "/Applications/Setup Helper.app", name: "设置助理", kind: .application)
+        XCTAssertEqual(SearchRanking.sorted([unused, helper], query: "设置").map(\.name), ["设置助理", "系统设置"])
         // An exact name beats any amount of use elsewhere.
         let exact = SearchItem(path: "/Applications/设置.app", name: "设置", kind: .application)
         XCTAssertEqual(SearchRanking.sorted([settings, exact], query: "设置").first?.name, "设置")

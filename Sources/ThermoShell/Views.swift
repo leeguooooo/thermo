@@ -76,18 +76,11 @@ struct PopoverView: View {
                 ForEach(ShellNativeCatalog.catalog.menuEntries.filter{modules.isOn($0.ref.module)}) {entry in
                     if entry.hasContent {
                         Menu{NativeFeatureMenuView(ref:entry.ref,placement:.popover)} label:{Image(systemName:entry.symbol).frame(width:22)}
-                            .menuStyle(.borderlessButton).fixedSize().help(tr(entry.title)).accessibilityLabel(tr(entry.title))
+                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(tr(entry.title)).accessibilityLabel(tr(entry.title))
                     } else {
                         Button{ShellState.shared.nativeFeatures.activate(entry.ref)} label:{Image(systemName:entry.symbol).glyphTarget()}
                             .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr(entry.title)).accessibilityLabel(tr(entry.title))
                     }
-                }
-                // An icon like its neighbours, not a text button: the row stays short enough for one line by default.
-                Button { MainWindow.showSettings(.menu) } label: { Image(systemName: "slider.horizontal.3").glyphTarget() }
-                    .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr("Customize menu bar…")).accessibilityLabel(tr("Customize menu bar…"))
-                if ShellState.shared.updates.enabled {
-                    Button { ShellState.shared.updates.checkForUpdates() } label: { Image(systemName: "arrow.triangle.2.circlepath").glyphTarget() }
-                        .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr("Check for Updates…")).accessibilityLabel(tr("Check for Updates…"))
                 }
                 Menu {
                     if modules.isOn(BuiltinModuleManifests.agents.id) {
@@ -96,10 +89,15 @@ struct PopoverView: View {
                     if modules.isOn(BuiltinModuleManifests.history.id) {
                         Button(tr("History")) { MainWindow.show(.native(.init(BuiltinModuleManifests.history.id, "home"))) }
                     }
+                    // In here rather than as icons of their own: the row has to fit on one line.
+                    Button(tr("Customize menu bar…")) { MainWindow.showSettings(.menu) }
+                    if ShellState.shared.updates.enabled {
+                        Button(tr("Check for Updates…")) { ShellState.shared.updates.checkForUpdates() }
+                    }
                     Divider()
                     Button(tr("Quit Thermo")) { NSApp.terminate(nil) }
                 } label: { Image(systemName: "ellipsis.circle").frame(width: 22) }
-                .menuStyle(.borderlessButton).fixedSize().help(tr("More")).accessibilityLabel(tr("More"))
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(tr("More")).accessibilityLabel(tr("More"))
             }
             let left = (MenuClickAction(rawValue: menuLeftClick) ?? .panel).label
             let right = (MenuClickAction(rawValue: menuRightClick) ?? .menu).label

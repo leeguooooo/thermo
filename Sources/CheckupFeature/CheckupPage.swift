@@ -221,7 +221,7 @@ struct CheckupPage: View {
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
             Text(tr("What it looks at")).font(Theme.sectionTitle).foregroundStyle(Theme.textSecondary)
             InspectorPanel {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 188), spacing: Theme.Space.l)],
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 188), spacing: Theme.Space.l, alignment: .topLeading)],
                           alignment: .leading, spacing: Theme.Space.l) {
                     ForEach(parts, id: \.1) { symbol, title, detail in
                         HStack(alignment: .top, spacing: Theme.Space.s) {
