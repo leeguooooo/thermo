@@ -11,10 +11,15 @@ public enum MagnetLink {
         return text.count > scheme.count && text.prefix(scheme.count).lowercased() == scheme
     }
 
+    /// `dn=`, or nil when the link names nothing.
+    public static func declaredName(_ url: String) -> String? {
+        let name = collapseBlanks(param(url, "dn")).trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : String(name.prefix(maxNameLength))
+    }
+
     /// `dn=`, else a placeholder from the info hash. Only for display before metadata arrives.
     public static func displayName(_ url: String) -> String {
-        let name = collapseBlanks(param(url, "dn")).trimmingCharacters(in: .whitespacesAndNewlines)
-        if !name.isEmpty { return String(name.prefix(maxNameLength)) }
+        if let name = declaredName(url) { return name }
         let hash = infoHash(url)
         return hash.count >= 8 ? "磁力_\(hash.prefix(8))" : "磁力任务"
     }

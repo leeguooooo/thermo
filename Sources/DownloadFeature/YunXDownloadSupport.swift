@@ -118,9 +118,15 @@ final class YunXJobStore: @unchecked Sendable {
         lock.withLock { read() }
     }
 
-    func put(_ record: YunXJobRecord) {
+    func put(_ record: YunXJobRecord) { put([record]) }
+
+    /// One write however many there are: every change rewrites the whole item.
+    func put(_ new: [YunXJobRecord]) {
         change { records in
-            if let index = records.firstIndex(where: { $0.id == record.id }) { records[index] = record } else { records.append(record) }
+            var positions = Dictionary(records.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for record in new {
+                if let index = positions[record.id] { records[index] = record } else { positions[record.id] = records.count; records.append(record) }
+            }
         }
     }
 

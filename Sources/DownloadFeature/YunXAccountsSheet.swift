@@ -122,8 +122,9 @@ struct YunXAccountTile: View {
                 Button(tr("Remove"), role: .destructive) { model.remove(account) }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.textTertiary)
+                    .frame(width: 24, height: 22).contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().opacity(hover ? 1 : 0)
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel(name)
         }.frame(height: 22)
     }
@@ -158,13 +159,13 @@ struct YunXSettingsSheet: View {
                     })).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
                 InspectorDivider(inset: 14)
-                line(tr("Speed limit (KB/s, 0 is unlimited)"), help: tr("The limit covers HTTP downloads, not P2P.")) { number($model.settings.speedLimitKB) }
+                line(tr("Speed limit (KB/s, 0 is unlimited)"), help: tr("The limit covers HTTP downloads, not P2P.")) { number(tr("Speed limit (KB/s, 0 is unlimited)"), $model.settings.speedLimitKB) }
             }
             SectionHeader(title: "P2P")
             InspectorPanel {
-                line(tr("P2P connections")) { number($model.settings.p2pConnections) }
+                line(tr("P2P connections")) { number(tr("P2P connections"), $model.settings.p2pConnections) }
                 InspectorDivider(inset: 14)
-                line(tr("P2P tasks at once")) { number($model.settings.p2pMaxRunning) }
+                line(tr("P2P tasks at once")) { number(tr("P2P tasks at once"), $model.settings.p2pMaxRunning) }
                 InspectorDivider(inset: 14)
                 line(tr("DHT")) { Toggle("", isOn: $model.settings.p2pDHT).labelsHidden().toggleStyle(.switch).controlSize(.small) }
                 InspectorDivider(inset: 14)
@@ -179,7 +180,7 @@ struct YunXSettingsSheet: View {
                     InspectorDivider(inset: 14)
                     line(tr("Proxy host")) {
                         TextField(tr("Proxy host"), text: $model.settings.proxyHost).textFieldStyle(.roundedBorder).frame(width: 160)
-                        number($model.settings.proxyPort)
+                        number(tr("Proxy port"), $model.settings.proxyPort)
                     }
                 }
                 InspectorDivider(inset: 14)
@@ -206,8 +207,9 @@ struct YunXSettingsSheet: View {
         }.padding(.horizontal, 14).frame(minHeight: 40)
     }
 
-    private func number(_ value: Binding<Int>) -> some View {
+    private func number(_ label: String, _ value: Binding<Int>) -> some View {
         TextField("", value: value, format: .number.grouping(.never)).textFieldStyle(.roundedBorder).frame(width: 80).multilineTextAlignment(.trailing)
+            .accessibilityLabel(label)
     }
 
     private func pickFolder() {

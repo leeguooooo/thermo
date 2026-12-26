@@ -168,6 +168,14 @@ struct YunXJob: Identifiable, Equatable {
     var canPause = false
     /// A saved record exists, so Retry can open the source again.
     var canRetry = false
+    /// Thermo's download store still has this job's parts, so a retry continues from them.
+    var holdsParts = false
+    /// What removing the job really frees. A cancelled download's parts are already gone, and
+    /// Gopeed writes straight into the save folder, which removing a row never touches.
+    var heldBytes: Int64 {
+        if case .failed = state, holdsParts { return received }
+        return 0
+    }
 }
 
 /// A code was sent; holds what the second step needs. Lives only as long as the login sheet.
@@ -187,9 +195,12 @@ struct YunXSavePicker: Equatable {
     var items: [DriveFile]
     var trail: [(id: String, name: String)]
     var folders: [DriveFile] = []
+    var loading = false
+    var listingFailed = false
 
     static func == (a: YunXSavePicker, b: YunXSavePicker) -> Bool {
         a.items == b.items && a.folders == b.folders && a.trail.map(\.id) == b.trail.map(\.id)
+            && a.loading == b.loading && a.listingFailed == b.listingFailed
     }
 }
 
@@ -239,14 +250,16 @@ final class YunXDownloadModel: ObservableObject {
         if let cleanup=previewCleanup {previewCleanup=nil;await cleanup()}
         if let gopeed {await gopeed.stop()}
         engine=nil;gopeed=nil;source=nil;videoLink=nil;shareLink=nil;storedDrives=nil;storedParsers=nil
-        files=[];path=[];selected=[];video=nil;jobs=[];lastEnqueued=nil;accounts=[];tasks=[:];runners=[:];p2pTasks=[:];retryAfter=[:]
-        link="";passcode="";passcodeAsked=false;error=nil;notice=nil;login=nil;chromeWaiting=nil
-        savePicker=nil;torrentPick=nil;pendingP2P=nil;pendingFfmpeg=nil;drivesOverride=nil
+        files=[];path=[];selected=[];video=nil;jobs=[];lastEnqueued=nil;accounts=[];tasks=[:];runners=[:];p2pTasks=[:];retryAfter=[:];lastBytesAt=[:];withoutRecord=[]
+        link="";passcode="";passcodeShare=nil;passcodeAsked=false;error=nil;notice=nil;login=nil;chromeWaiting=nil
+        savePicker=nil;torrentPick=nil;pendingP2P=nil;pendingFfmpeg=nil;pendingVideo=nil;drivesOverride=nil
         settings=YunXSettings();limit.value=0;YunXKeychainSession.shared.forgetCachedValues()
     }
 
-    @Published var link = ""
+    @Published var link = "" { didSet { forgetPasscodeOfAnotherShare() } }
     @Published var passcode = ""
+    /// The share `passcode` was last sent to.
+    private var passcodeShare: String?
     /// The open failed on a share with no code in its link, so the page asks for one.
     @Published var passcodeAsked = false
     @Published private(set) var busy = false
@@ -278,6 +291,8 @@ final class YunXDownloadModel: ObservableObject {
     @Published var torrentPick: YunXTorrentPick?
     @Published var pendingFfmpeg: VideoMedia?
     @Published private(set) var installingFfmpeg = false
+    /// The page `pendingFfmpeg` came from: another link can be opened while FFmpeg installs.
+    private var pendingVideo: (result: VideoParseResult, link: DetectedVideoLink?)?
 
     static let maxTransfers = 4
     /// How often accounts are checked; each drive's own interval decides whether one is due.
@@ -316,6 +331,13 @@ final class YunXDownloadModel: ObservableObject {
     private var p2pTasks: [UUID: String] = [:]
     private var refresher: Task<Void, Never>?
     private var retryAfter: [String: Date] = [:]
+    /// HTTP jobs waiting for a slot, oldest first.
+    private var slotWaiters: [(id: UUID, turn: CheckedContinuation<Void, any Error>)] = []
+    private var lastBytesAt: [UUID: ContinuousClock.Instant] = [:]
+    /// Running video downloads. They keep no record, so they cannot be retried or restored.
+    private var withoutRecord: Set<UUID> = []
+    /// The engine reports only when bytes arrive, so a dead connection would keep showing its last speed.
+    var stallAfter: Duration = .seconds(10)
     private var restored = false
     private var skipFfmpeg = false
     private var previewCleanup: (() async -> Void)?
@@ -780,7 +802,25 @@ final class YunXDownloadModel: ObservableObject {
         await open()
     }
 
+    /// A passcode typed for one share would override the one written in the next link.
+    private func forgetPasscodeOfAnotherShare() {
+        guard !passcode.isEmpty, let passcodeShare, !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if case let .share(parsed)? = YunXLink.classify(link), parsed.shareId == passcodeShare { return }
+        passcode = ""
+        self.passcodeShare = nil
+    }
+
+    /// The first listing of a source. Without it there is nothing to browse, and an empty
+    /// folder under the error would read as an empty share.
+    private func listRoot() async throws {
+        do { try await list(nil) } catch {
+            source = nil; shareLink = nil; path = []; browsing = false
+            throw error
+        }
+    }
+
     private func openShare(_ parsed: ParsedShareLink) async throws {
+        passcodeShare = parsed.shareId
         let (link, provider) = try drives.router.route(self.link)
         let code = passcode.trimmingCharacters(in: .whitespaces)
         let credential = await credential(parsed.platform, provider: provider)
@@ -789,14 +829,20 @@ final class YunXDownloadModel: ObservableObject {
         do {
             session = try await provider.openShare(link, passcode: code.isEmpty ? link.passcode : code, credential: credential)
         } catch {
-            if link.passcode == nil { passcodeAsked = true }
+            if link.passcode == nil, !Self.neverReachedTheDrive(error) { passcodeAsked = true }
             throw error
         }
         source = .share(provider, session, credential)
         shareLink = (link, code.isEmpty ? (link.passcode ?? "") : code)
         path = [("", session.title.isEmpty ? YunXNames.drive(parsed.platform) : session.title)]
         browsing = true
-        try await list(nil)
+        try await listRoot()
+    }
+
+    /// Being offline says nothing about a passcode.
+    private nonisolated static func neverReachedTheDrive(_ error: any Error) -> Bool {
+        if case .transport? = error as? DriveError { return true }
+        return error is CancellationError
     }
 
     func browseDrive(_ platform: DrivePlatform, accountID: String? = nil) async {
@@ -808,7 +854,7 @@ final class YunXDownloadModel: ObservableObject {
             source = try await driveSource(provider, accountID: accountID)
             path = [("", YunXNames.drive(platform))]
             browsing = true
-            try await list(nil)
+            try await listRoot()
         }
     }
 
@@ -890,6 +936,42 @@ final class YunXDownloadModel: ObservableObject {
     private func update(_ id: UUID, _ change: (inout YunXJob) -> Void) {
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
         change(&jobs[index])
+        giveOutSlots()
+    }
+
+    private var freeSlots: Int { Self.maxTransfers - jobs.reduce(0) { $0 + ($1.usesSlot && $1.state == .running ? 1 : 0) } }
+
+    /// Waits without polling: a large folder queues thousands of jobs at once.
+    private func takeSlot(_ id: UUID) async throws {
+        try Task.checkCancellation()
+        if slotWaiters.isEmpty, freeSlots > 0 {
+            update(id) { $0.state = .running }
+            return
+        }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (turn: CheckedContinuation<Void, any Error>) in
+                if Task.isCancelled { turn.resume(throwing: CancellationError()) } else { slotWaiters.append((id: id, turn: turn)) }
+            }
+        } onCancel: {
+            Task { @MainActor in self.leaveSlotQueue(id) }
+        }
+        try Task.checkCancellation()
+    }
+
+    private func leaveSlotQueue(_ id: UUID) {
+        guard let index = slotWaiters.firstIndex(where: { $0.id == id }) else { return }
+        slotWaiters.remove(at: index).turn.resume(throwing: CancellationError())
+    }
+
+    /// The job is marked running here, not when its task wakes, so one slot is never given twice.
+    private func giveOutSlots() {
+        guard !slotWaiters.isEmpty else { return }
+        var free = freeSlots
+        while free > 0, !slotWaiters.isEmpty {
+            let next = slotWaiters.removeFirst()
+            if let index = jobs.firstIndex(where: { $0.id == next.id }) { jobs[index].state = .running; free -= 1 }
+            next.turn.resume()
+        }
     }
 
     var jobGroups: [YunXJobGroup] { YunXJobGroup.make(jobs, globalRoot: saveDirectory().path) }
@@ -897,9 +979,12 @@ final class YunXDownloadModel: ObservableObject {
     private func leafName(_ relative: String) -> String { relative.split(separator: "/").last.map(String.init) ?? relative }
 
     /// Adds the job, or takes over one restored after a restart, and runs `body`. HTTP jobs wait for a free slot.
-    private func launch(id: UUID = UUID(), name: String, directory: URL, usesSlot: Bool = true, body: @escaping @MainActor (UUID) async throws -> URL) {
+    private func launch(id: UUID, name: String, directory: URL, usesSlot: Bool = true, body: @escaping @MainActor (UUID) async throws -> URL) {
         if jobs.contains(where: { $0.id == id }) {
-            update(id) { $0.state = .queued; $0.received = 0; $0.speed = 0 }
+            update(id) {
+                $0.state = .queued; $0.speed = 0; $0.canPause = false
+                if !$0.holdsParts { $0.received = 0 }
+            }
             jobStore.update(id) { $0.failure = nil }
         } else {
             jobs.insert(YunXJob(id: id, name: leafName(name), relativeName: name, saveDirectory: directory.path, usesSlot: usesSlot, state: .queued), at: 0)
@@ -907,10 +992,7 @@ final class YunXDownloadModel: ObservableObject {
         }
         runners[id] = Task { [weak self] in
             do {
-                while let self, usesSlot, self.jobs.filter({ $0.usesSlot && $0.state == .running }).count >= Self.maxTransfers {
-                    try await Task.sleep(for: .milliseconds(100))
-                }
-                self?.update(id) { $0.state = .running }
+                if usesSlot { try await self?.takeSlot(id) } else { self?.update(id) { $0.state = .running } }
                 let url = try await body(id)
                 self?.update(id) { $0.state = .finished(url); $0.savedPath = url.path }
                 self?.jobStore.remove(id)
@@ -932,7 +1014,8 @@ final class YunXDownloadModel: ObservableObject {
     }
 
     private func cancelled(_ id: UUID) {
-        update(id) { $0.state = .cancelled }
+        update(id) { $0.state = .cancelled; $0.holdsParts = false }
+        withoutRecord.remove(id)
         jobStore.remove(id)
     }
 
@@ -952,12 +1035,14 @@ final class YunXDownloadModel: ObservableObject {
     private func run(_ id: UUID, task: DownloadTask) async throws -> URL {
         tasks[id] = task
         jobStore.update(id) { $0.taskId = task.id }
-        update(id) { $0.canPause = true }
+        update(id) { $0.canPause = true; $0.holdsParts = true }
+        lastBytesAt[id] = .now
         let watcher = Task { [weak self] in
             // Every published change redraws the page; four a second reads as live.
             var shown = ContinuousClock.now - .seconds(1), phase: DownloadPhase?
             for await progress in task.progress {
                 let now = ContinuousClock.now
+                if self?.jobs.first(where: { $0.id == id })?.received != progress.receivedBytes { self?.lastBytesAt[id] = now }
                 guard now - shown >= .milliseconds(250) || progress.phase != phase || progress.receivedBytes == progress.totalBytes else { continue }
                 shown = now; phase = progress.phase
                 self?.update(id) { job in
@@ -969,12 +1054,39 @@ final class YunXDownloadModel: ObservableObject {
                 }
             }
         }
-        defer { watcher.cancel() }
+        let stallAfter = self.stallAfter
+        let stall = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: stallAfter / 2)
+                guard let self, !Task.isCancelled else { return }
+                if let last = self.lastBytesAt[id], ContinuousClock.now - last >= stallAfter,
+                   (self.jobs.first { $0.id == id }?.speed ?? 0) > 0 { self.update(id) { $0.speed = 0 } }
+            }
+        }
+        defer {
+            stall.cancel()
+            // Nothing is left to pause while a second track is fetched or the two are merged.
+            tasks[id] = nil; lastBytesAt[id] = nil
+            update(id) { $0.canPause = false; $0.speed = 0 }
+        }
         await task.start()
-        return try await withTaskCancellationHandler {
-            try await task.result()
-        } onCancel: {
-            Task { await task.cancel() }
+        do {
+            let saved = try await withTaskCancellationHandler {
+                try await task.result()
+            } onCancel: {
+                Task { await task.cancel() }
+            }
+            // The stream ends with the task; its last event carries the final byte count.
+            await watcher.value
+            return saved
+        } catch {
+            await watcher.value
+            // Nothing can continue such a task, so its parts would only take up space.
+            if withoutRecord.contains(id) {
+                await task.cancel()
+                update(id) { $0.holdsParts = false }
+            }
+            throw error
         }
     }
 
@@ -995,16 +1107,17 @@ final class YunXDownloadModel: ObservableObject {
         guard work.acceptsWork else{return}
         guard let source else { return }
         let picked = only.map { [$0] } ?? files.filter { selected.contains($0.id) }
-        selected = []
+        // A row's own button leaves the ticks for "Download selected" alone.
+        if only == nil { selected = [] }
         let share = shareLink
-        for file in picked where !file.isDirectory { download(file, name: file.name, source: source, share: share) }
+        download(picked.filter { !$0.isDirectory }.map { ($0, $0.name) }, source: source, share: share)
         let folders = picked.filter(\.isDirectory)
         guard !folders.isEmpty else { return }
         work.runOnMain { [self] in
             await working {
                 for folder in folders {
                     let found = try await YunXFolderWalker.walk(folder) { id in try await Self.list(source, directory: id) }
-                    for item in found { download(item.file, name: item.name, source: source, share: share) }
+                    download(found, source: source, share: share)
                 }
             }
         }
@@ -1019,10 +1132,21 @@ final class YunXDownloadModel: ObservableObject {
         }
     }
 
-    private func download(_ file: DriveFile, name: String, source: Source, share: (link: ParsedShareLink, passcode: String)?) {
+    /// The records go in together: each write replaces the whole Keychain item, on the main thread.
+    private func download(_ files: [(file: DriveFile, name: String)], source: Source, share: (link: ParsedShareLink, passcode: String)?) {
         let directory = saveDirectory()
-        let id = UUID()
-        var record = YunXJobRecord(id: id, kind: .drive, name: name, saveDirectory: directory.path, fileId: file.id, fileName: file.name,
+        let records = files.map { record($0.file, name: $0.name, source: source, share: share, directory: directory) }
+        jobStore.put(records)
+        for (item, record) in zip(files, records) {
+            launch(id: record.id, name: item.name, directory: directory) { [weak self] id in
+                guard let self else { throw CancellationError() }
+                return try await self.transfer(id, file: item.file, name: item.name, source: source, directory: directory, restoring: nil)
+            }
+        }
+    }
+
+    private func record(_ file: DriveFile, name: String, source: Source, share: (link: ParsedShareLink, passcode: String)?, directory: URL) -> YunXJobRecord {
+        var record = YunXJobRecord(id: UUID(), kind: .drive, name: name, saveDirectory: directory.path, fileId: file.id, fileName: file.name,
                                    fileSize: file.size, parentId: file.parentId, fileToken: file.fileToken)
         switch source {
         case let .share(provider, _, _):
@@ -1034,11 +1158,7 @@ final class YunXDownloadModel: ObservableObject {
             record.platform = provider.platform.rawValue
             record.accountID = accountID
         }
-        jobStore.put(record)
-        launch(id: id, name: name, directory: directory) { [weak self] id in
-            guard let self else { throw CancellationError() }
-            return try await self.transfer(id, file: file, name: name, source: source, directory: directory, restoring: nil)
-        }
+        return record
     }
 
     private func transfer(_ id: UUID, file: DriveFile, name: String, source opened: Source, directory: URL, restoring: UUID?) async throws -> URL {
@@ -1049,14 +1169,17 @@ final class YunXDownloadModel: ObservableObject {
             cleanups.add(link.cleanupDirectoryId)
             return link
         }
-        func finish() async {
+        // Tracked by the feature instead of awaited: a cancelled job's own task can no longer send
+        // requests, and the temporary copy would stay in the user's drive.
+        func finish() {
             let (provider, credential): ((any CloudDriveProvider), DriveCredential?)
             switch source {
             case let .share(p, _, c): (provider, credential) = (p, c)
             case let .drive(p, c, _): (provider, credential) = (p, c)
             }
-            guard let credential else { return }
-            for directory in cleanups.take() { await provider.cleanup(directoryId: directory, credential: credential) }
+            let directories = cleanups.take()
+            guard let credential, !directories.isEmpty else { return }
+            work.runOnMain { for directory in directories { await provider.cleanup(directoryId: directory, credential: credential) } }
         }
         do {
             let link = try await resolve()
@@ -1072,10 +1195,10 @@ final class YunXDownloadModel: ObservableObject {
                     return RefreshedLink(url: fresh.url, headers: fresh.headers)
                 }, restoring: restoring)
             }
-            await finish()
+            finish()
             return saved
         } catch {
-            await finish()
+            finish()
             throw error
         }
     }
@@ -1091,17 +1214,25 @@ final class YunXDownloadModel: ObservableObject {
 
     func download(_ media: VideoMedia) {
         guard work.acceptsWork else{return}
-        guard let title = video?.title else { return }
+        guard let video else { return }
+        download(media, from: video, link: videoLink)
+    }
+
+    private func download(_ media: VideoMedia, from video: VideoParseResult, link: DetectedVideoLink?) {
         let separate = !media.isHls && !media.audioUrl.isEmpty
         if separate, !skipFfmpeg, let root = try? toolsRoot(), !FfmpegProvisioner(root: root).isInstalled {
             pendingFfmpeg = media
+            pendingVideo = (video, link)
             return
         }
-        let name = Self.fileName(media, title: title)
+        let name = Self.fileName(media, title: video.title)
         let directory = saveDirectory()
-        let refreshVideo = refresher(for: media)
-        launch(name: name, directory: directory) { [weak self] id in
+        let refreshVideo = refresher(for: media, in: video, link: link)
+        let id = UUID()
+        withoutRecord.insert(id)
+        launch(id: id, name: name, directory: directory) { [weak self] id in
             guard let self else { throw CancellationError() }
+            defer { withoutRecord.remove(id) }
             let destination = try DownloadSaver.destination(for: name, in: directory)
             if media.isHls { return try await fetchHLS(id, url: media.url, headers: media.headers, to: destination) }
             guard let url = URL(string: media.url) else { throw VideoParseException(.unknown, "") }
@@ -1123,9 +1254,9 @@ final class YunXDownloadModel: ObservableObject {
     }
 
     /// Parses the page again and takes the media at the same position, as video links expire quickly.
-    private func refresher(for media: VideoMedia) -> (Bool) -> LinkRefresher? {
-        guard let detected = videoLink, let index = video?.medias.firstIndex(where: { $0.url == media.url }) else { return { _ in nil } }
-        let qn = video?.selectedQn
+    private func refresher(for media: VideoMedia, in video: VideoParseResult, link: DetectedVideoLink?) -> (Bool) -> LinkRefresher? {
+        guard let detected = link, let index = video.medias.firstIndex(where: { $0.url == media.url }) else { return { _ in nil } }
+        let qn: Int? = video.selectedQn
         return { audio in
             { [weak self] _ in try await self?.freshLink(detected, qn: qn, index: index, audio: audio) }
         }
@@ -1150,23 +1281,25 @@ final class YunXDownloadModel: ObservableObject {
     func installFfmpeg() async {
         guard let operation=work.beginOperation() else{return}
         defer{work.endOperation(operation)}
-        guard let media = pendingFfmpeg else { return }
+        guard let media = pendingFfmpeg, let from = pendingVideo else { return }
         pendingFfmpeg = nil
+        pendingVideo = nil
         installingFfmpeg = true
         defer { installingFfmpeg = false }
         do {
             _ = try await FfmpegProvisioner(root: try toolsRoot()).provision()
-            download(media)
+            download(media, from: from.result, link: from.link)
         } catch { self.error = YunXErrorText.text(error) }
     }
 
     /// Declined: the built-in muxer handles fragmented MP4 for the rest of this run.
     func declineFfmpeg() {
         guard work.acceptsWork else{return}
-        guard let media = pendingFfmpeg else { return }
+        guard let media = pendingFfmpeg, let from = pendingVideo else { return }
         pendingFfmpeg = nil
+        pendingVideo = nil
         skipFfmpeg = true
-        download(media)
+        download(media, from: from.result, link: from.link)
     }
 
     // MARK: Save to drive
@@ -1192,8 +1325,17 @@ final class YunXDownloadModel: ObservableObject {
     /// A drive that cannot list its folders can still save to the root.
     private func listPicker(_ directory: String?) async {
         guard case let .share(provider, _, credential?)? = source else { return }
-        let found = (try? await provider.listFiles(directoryId: directory, credential: credential)) ?? []
-        savePicker?.folders = found.filter(\.isDirectory)
+        // The old folders go at once: a click on one while loading would add it under the wrong parent.
+        savePicker?.folders = []
+        savePicker?.loading = true
+        savePicker?.listingFailed = false
+        let asked = savePicker
+        let found = try? await provider.listFiles(directoryId: directory, credential: credential)
+        // Closed, or moved on to another folder, while this one was loading.
+        guard savePicker == asked else { return }
+        savePicker?.loading = false
+        savePicker?.listingFailed = found == nil
+        savePicker?.folders = (found ?? []).filter(\.isDirectory)
     }
 
     func pickerEnter(_ folder: DriveFile) async {
@@ -1216,12 +1358,13 @@ final class YunXDownloadModel: ObservableObject {
         defer{work.endOperation(operation)}
         guard let picker = savePicker, case let .share(provider, session, credential?)? = source else { return }
         savePicker = nil
-        selected = []
         let target = picker.trail.count > 1 ? picker.trail.last?.id : nil
         await working {
             for item in picker.items {
                 _ = try await provider.saveToDrive(session: session, file: item, directoryId: target, credential: credential, skipSpaceCheck: false)
             }
+            // Kept after a failure, so trying again does not mean ticking everything again.
+            selected.subtract(picker.items.map(\.id))
             notice = tr("Saved %1$@ items to the drive.", String(picker.items.count))
         }
     }
@@ -1243,14 +1386,27 @@ final class YunXDownloadModel: ObservableObject {
         await working {
             let source = try await current(opened)
             let link = try await Self.resolve(file, source: source)
+            // One replaced by a second click on Preview has no sheet left to close.
+            cleanUpPreview()
             if let directory = link.cleanupDirectoryId {
                 previewCleanup = {
                     if case let .share(provider, _, credential?) = source { await provider.cleanup(directoryId: directory, credential: credential) }
                     if case let .drive(provider, credential, _) = source { await provider.cleanup(directoryId: directory, credential: credential) }
                 }
             }
-            try show(link.url, headers: link.headers, name: link.isHLS ? "\(file.name).m3u8" : file.name, title: file.name)
+            do {
+                try show(link.url, headers: link.headers, name: link.isHLS ? "\(file.name).m3u8" : file.name, title: file.name)
+            } catch {
+                cleanUpPreview()
+                throw error
+            }
         }
+    }
+
+    private func cleanUpPreview() {
+        guard let cleanup = previewCleanup else { return }
+        previewCleanup = nil
+        work.runOnMain { await cleanup() }
     }
 
     func preview(_ media: VideoMedia) async {
@@ -1272,10 +1428,7 @@ final class YunXDownloadModel: ObservableObject {
         guard work.acceptsWork else{return}
         preview?.player.pause()
         preview = nil
-        if let cleanup = previewCleanup {
-            previewCleanup = nil
-            work.runOnMain {await cleanup()}
-        }
+        cleanUpPreview()
     }
 
     // MARK: Restoring
@@ -1293,6 +1446,7 @@ final class YunXDownloadModel: ObservableObject {
             var job = YunXJob(id: record.id, name: leafName(record.name), relativeName: record.name, saveDirectory: record.saveDirectory,
                               usesSlot: record.kind != .p2p, state: Self.restoredState(record, hasProgress: state != nil))
             job.canRetry = true
+            job.holdsParts = state != nil
             job.received = state.map { store?.receivedBytes($0) ?? 0 } ?? 0
             job.total = state?.size ?? (record.fileSize > 0 ? record.fileSize : nil)
             jobs.append(job)
@@ -1323,6 +1477,9 @@ final class YunXDownloadModel: ObservableObject {
                     throw DownloadError.cancelled
                 } catch is CancellationError {
                     throw CancellationError()
+                } catch DownloadError.diskFull {
+                    // Asking the drive again frees nothing, and an expired share would hide the reason.
+                    throw DownloadError.diskFull
                 } catch {
                     // A part failed its check: fetch it again the usual way below.
                 }
@@ -1405,7 +1562,7 @@ final class YunXDownloadModel: ObservableObject {
         if let runner = runners[job.id] { runner.cancel(); return }
         // A job restored from the last run has nothing running yet.
         forget(job)
-        update(job.id) { $0.state = .cancelled }
+        update(job.id) { $0.state = .cancelled; $0.holdsParts = false }
     }
 
     private func forget(_ job: YunXJob) {
@@ -1431,16 +1588,6 @@ final class YunXDownloadModel: ObservableObject {
         guard let current = jobs.first(where: { $0.id == job.id }), current.state == job.state, !current.state.isActive else { return }
         forget(current)
         jobs.removeAll { $0.id == current.id }
-    }
-
-    /// Unfinished parts that failed or cancelled downloads still keep on disk.
-    var leftoverBytes: Int64 {
-        jobs.reduce(0) { sum, job in
-            switch job.state {
-            case .failed, .cancelled: return sum + job.received
-            default: return sum
-            }
-        }
     }
 
     /// Completed files already live at their destinations. Clear only the reviewed history rows.
@@ -1512,11 +1659,12 @@ final class YunXDownloadModel: ObservableObject {
     private func prepareP2P(_ url: String, engine: GopeedEngine) async {
         do {
             try await applyP2PSettings(engine)
-            if let resolved = try? await engine.resolve(url: url), resolved.files.count > 1 {
+            let resolved = try? await engine.resolve(url: url)
+            if let resolved, resolved.files.count > 1 {
                 torrentPick = YunXTorrentPick(url: url, name: resolved.name, files: resolved.files, selected: Set(resolved.files.indices))
                 return
             }
-            startP2P(url, engine: engine, select: [])
+            startP2P(url, engine: engine, select: [], resolvedName: resolved?.name ?? "")
         } catch { self.error = YunXErrorText.text(error) }
     }
 
@@ -1543,13 +1691,38 @@ final class YunXDownloadModel: ObservableObject {
         guard work.acceptsWork else{return}
         guard let pick = torrentPick, !pick.selected.isEmpty, let gopeed else { return }
         torrentPick = nil
-        startP2P(pick.url, engine: gopeed, select: pick.selection)
+        startP2P(pick.url, engine: gopeed, select: pick.selection, resolvedName: pick.name)
     }
 
-    private func startP2P(_ url: String, engine: GopeedEngine, select: [Int]) {
+    /// The torrent's own name when Gopeed has read it, else what the link says. A slash would read as a folder.
+    nonisolated static func p2pName(_ url: String, resolvedName: String) -> String {
+        let resolved = resolvedName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name: String
+        if !resolved.isEmpty {
+            name = resolved
+        } else if MagnetLink.isMagnet(url) {
+            let hash = MagnetLink.infoHash(url)
+            name = MagnetLink.declaredName(url) ?? (hash.count >= 8 ? tr("Magnet %1$@", String(hash.prefix(8))) : tr("Magnet download"))
+        } else {
+            name = P2PLink.displayName(url)
+        }
+        return name.replacingOccurrences(of: "/", with: "_")
+    }
+
+    /// What "Show in Finder" selects: the file or folder all the output is in, not the whole save folder.
+    nonisolated static func p2pLocation(_ files: [URL], in directory: URL) -> URL {
+        let base = directory.standardizedFileURL
+        let tops = Set(files.compactMap { file -> String? in
+            guard file.standardizedFileURL.path.hasPrefix(base.path + "/") else { return nil }
+            return file.standardizedFileURL.pathComponents.dropFirst(base.pathComponents.count).first
+        })
+        return tops.count == 1 ? base.appendingPathComponent(tops.first!) : directory
+    }
+
+    private func startP2P(_ url: String, engine: GopeedEngine, select: [Int], resolvedName: String) {
         let directory = saveDirectory()
         let id = UUID()
-        let name = P2PLink.displayName(url)
+        let name = Self.p2pName(url, resolvedName: resolvedName)
         jobStore.put(YunXJobRecord(id: id, kind: .p2p, name: name, saveDirectory: directory.path, p2pURL: url, selectFiles: select))
         runP2P(id: id, url: url, name: name, engine: engine, directory: directory, select: select, existing: "")
     }
@@ -1559,6 +1732,7 @@ final class YunXDownloadModel: ObservableObject {
         launch(id: id, name: name, directory: directory, usesSlot: false) { [weak self] id in
             try await self?.applyP2PSettings(engine)
             let task: String
+            var location = directory
             var reused = false
             if !existing.isEmpty, (try? await engine.taskStatus(existing)) != nil { reused = true }
             if reused {
@@ -1588,14 +1762,16 @@ final class YunXDownloadModel: ObservableObject {
                     }
                 }
                 // Gopeed wrote these, so `DownloadFinalizer.publish` never saw them.
-                for file in try await engine.taskOutputFiles(task) { DownloadQuarantine.mark(file) }
+                let files = try await engine.taskOutputFiles(task)
+                for file in files { DownloadQuarantine.mark(file) }
+                location = Self.p2pLocation(files, in: directory)
             } catch {
                 self?.jobStore.update(id) { $0.gopeedTask = "" }
                 await Self.retire(task, engine: engine, keepRunning: self?.p2pRunning(except: id) == true)
                 throw error
             }
             await Self.retire(task, engine: engine, keepRunning: self?.p2pRunning(except: id) == true)
-            return directory
+            return location
         }
     }
 
