@@ -83,14 +83,16 @@ private struct WindowLayoutCell: View {
                 Text(tr(layout.title)).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary).lineLimit(2)
                 Spacer(minLength: Theme.Space.xs)
                 WindowShortcutRecorder(layout: layout, shortcuts: shortcuts).fixedSize()
-                Button { shortcuts.remove(layout) } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Theme.textTertiary).glyphTarget()
+                // Once any layout has a shortcut every cell keeps this place, so the recorders line up.
+                if !shortcuts.bindings.isEmpty {
+                    Button { shortcuts.remove(layout) } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Theme.textTertiary).glyphTarget()
+                    }
+                    .buttonStyle(.plain).disabled(shortcuts.uncertain)
+                    .opacity(shortcuts.bindings[layout] == nil ? 0 : 1).allowsHitTesting(shortcuts.bindings[layout] != nil)
+                    .accessibilityHidden(shortcuts.bindings[layout] == nil)
+                    .help(tr("Remove shortcut")).accessibilityLabel(tr("Remove shortcut"))
                 }
-                .buttonStyle(.plain).disabled(shortcuts.uncertain)
-                // Keeps its place, so recorders line up whether or not there is something to remove.
-                .opacity(shortcuts.bindings[layout] == nil ? 0 : 1).allowsHitTesting(shortcuts.bindings[layout] != nil)
-                .accessibilityHidden(shortcuts.bindings[layout] == nil)
-                .help(tr("Remove shortcut")).accessibilityLabel(tr("Remove shortcut"))
             }
             if let issue = shortcuts.issues[layout] {
                 Text(issue).font(Theme.caption).foregroundStyle(Theme.caution).fixedSize(horizontal: false, vertical: true)
