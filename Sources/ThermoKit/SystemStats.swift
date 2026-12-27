@@ -23,6 +23,25 @@ package enum SystemStats {
         return Memory(usedBytes: used, totalBytes: ProcessInfo.processInfo.physicalMemory)
     }
 
+    /// For gauges that refresh every second or two: macOS works out purgeable space for each question, and the
+    /// answer hardly changes, so one is kept for a while. A failed read is not kept.
+    package final class RecentDisk: @unchecked Sendable {
+        private let lock = NSLock(), keep: TimeInterval, read: @Sendable () -> Disk?, uptime: @Sendable () -> TimeInterval
+        private var last: (disk: Disk, at: TimeInterval)?
+        package init(keep: TimeInterval = 15, read: @escaping @Sendable () -> Disk? = { SystemStats.disk() },
+                     uptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+            self.keep = keep; self.read = read; self.uptime = uptime
+        }
+        package func value() -> Disk? {
+            lock.lock(); defer { lock.unlock() }
+            let now = uptime()
+            if let last, now - last.at < keep { return last.disk }
+            last = read().map { ($0, now) }
+            return last?.disk
+        }
+    }
+    package static let recentDisk = RecentDisk()
+
     package static func disk() -> Disk? {
         let v = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
         guard let free = v?.volumeAvailableCapacityForImportantUsage, let total = v?.volumeTotalCapacity else { return nil }

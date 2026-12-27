@@ -83,7 +83,7 @@ final class TelemetryWorker:@unchecked Sendable {
         result.snapshot=snapshot
         if let snapshot {
             result.resources=configuration.demand.visible && surface == .overview
-            if result.resources{result.memory=SystemStats.memory();result.disk=SystemStats.disk()}
+            if result.resources{result.memory=SystemStats.memory();result.disk=SystemStats.recentDisk.value()}
             var averages=[Double](repeating:0,count:3)
             let load=getloadavg(&averages,3)>0 ? averages[0]/Double(max(1,ProcessInfo.processInfo.activeProcessorCount)):nil
             result.history = .init(time:snapshot.timestamp,cpu:snapshot.cpu,gpu:snapshot.gpu,fans:snapshot.fans.map(\.rpm),power:snapshot.systemPower,load:load)

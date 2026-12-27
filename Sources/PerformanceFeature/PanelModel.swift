@@ -28,7 +28,7 @@ private final class PanelReadingWorker: @unchecked Sendable {
             else {
                 let live = self.liveSampler.sample(metrics: [.cpuUsage, .download, .upload])
                 reading = .init(cpu: live.cpu, gpu: QuickLoad.gpuPercent(), memory: SystemStats.memory(),
-                                disk: SystemStats.disk(), download: live.download, upload: live.upload,
+                                disk: SystemStats.recentDisk.value(), download: live.download, upload: live.upload,
                                 batteryMinutes: PanelModel.batteryMinutes())
             }
             receive(cancellation.isCancelled ? nil : reading)
