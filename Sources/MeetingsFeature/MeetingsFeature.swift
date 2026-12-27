@@ -11,6 +11,7 @@ package enum MeetingsFeature {
         .init(manifest: BuiltinModuleManifests.meetings, runsInBackground: true,
               permissionDescriptions: ["Calendar access to find meeting links on this Mac."],
               ui: .init(sidebarLocations: [.workspace], hasMenuContent: true),
+              resolveLegacyPage: { $0 == "meetings" ? .init(BuiltinModuleManifests.meetings.id, "home") : nil },
               makeSession: { MeetingSession($0) })
     }
 }
@@ -116,10 +117,15 @@ struct Meeting {
             !$0.isAllDay && $0.status != .canceled && $0.startDate >= now.addingTimeInterval(-300) &&
             !($0.attendees ?? []).contains { $0.isCurrentUser && $0.participantStatus == .declined }
         }.sorted { $0.startDate < $1.startDate }
+        var recent: Meeting?
         next = nil
         for event in events {
             guard let url = Meeting.link(in: [event.url?.absoluteString, event.location, event.notes].compactMap({$0})) else { continue }
             let meeting = Meeting(title: event.title ?? tr("Meeting"), start: event.startDate, url: url)
+            if meeting.start < now {
+                recent = meeting
+                continue
+            }
             next = meeting
             let id = (event.eventIdentifier ?? "") + String(event.startDate.timeIntervalSince1970)
             let remaining = meeting.remaining(at: now)
@@ -133,6 +139,7 @@ struct Meeting {
             }
             break
         }
+        if next == nil { next = recent }
     }
     func shutdown() {
         timer?.invalidate()

@@ -38,7 +38,7 @@ enum WorkspaceArea: String, CaseIterable, Identifiable {
         case m.disk.id, m.space.id, m.apps.id, m.history.id: self = .maintenance
         case m.search.id, m.capture.id, m.browser.id, m.download.id, m.pdf.id, m.photoStudio.id, m.timeTracking.id: self = .workspace
         case m.agents.id, m.claude.id, m.plugins.id: self = .agents
-        case m.menuBar.id, m.cleanScreen.id, m.keepAwake.id, m.focus.id, m.lowLatency.id, m.batteryCare.id, m.windowLayouts.id: self = .utilities
+        case m.menuBar.id, m.cleanScreen.id, m.keepAwake.id, m.focus.id, m.lowLatency.id, m.batteryCare.id, m.windowLayouts.id, m.inputSource.id, m.meetings.id: self = .utilities
         default: self = .extensions
         }
     }

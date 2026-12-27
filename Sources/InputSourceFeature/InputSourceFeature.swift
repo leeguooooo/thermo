@@ -8,7 +8,9 @@ import ThermoL10n
 package enum InputSourceFeature {
     package static func registration() -> NativeFeatureDefinition {
         .init(manifest: BuiltinModuleManifests.inputSource, runsInBackground: true,
-              ui: .init(sidebarLocations: [.workspace]), makeSession: { InputSession($0) })
+              ui: .init(sidebarLocations: [.workspace]),
+              resolveLegacyPage: { $0 == "input-source" ? .init(BuiltinModuleManifests.inputSource.id, "home") : nil },
+              makeSession: { InputSession($0) })
     }
 }
 
