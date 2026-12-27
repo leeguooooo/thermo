@@ -502,6 +502,16 @@ public enum SpaceLens {
         return t
     }
 
+    /// Saved by a version before 1.5.81: slow to read and several times larger.
+    public static func cacheIsOutmoded(at url: URL = cacheURL) -> Bool {
+        guard directCacheLocation(url) else { return false }
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var start = [UInt8](repeating: 0, count: SpaceTreeArchive.magic.count)
+        return read(fd, &start, start.count) == start.count && start != SpaceTreeArchive.magic
+    }
+
     public static func save(_ tree: SpaceTree, to url: URL = cacheURL) {
         guard validCache(tree), directCacheLocation(url) else { return }
         var existing = stat()

@@ -118,7 +118,7 @@ final class SpaceLensModel: ObservableObject {
         loadingSaved = true
         let generation = scanGeneration, root = root, cache = cache
         work.run(priority: .userInitiated, onSkipped: { self.loadingSaved = false }) {
-            let saved = SpaceLens.cached(root: root, from: cache)
+            let saved = SpaceLens.cached(root: root, from: cache), outmoded = saved != nil && SpaceLens.cacheIsOutmoded(at: cache)
             await MainActor.run {
                 self.loadingSaved = false
                 guard self.tree == nil else { return }
@@ -126,6 +126,7 @@ final class SpaceLensModel: ObservableObject {
                     self.tree = saved
                     self.path = Self.nearestFolder(self.path, in: saved)
                     self.applyRemovals()
+                    if outmoded { self.saveTree() }
                     if self.wantsLastOpened { self.loadLastOpened() }
                 } else if self.wantsTree, !self.scanning { self.scan() }
             }

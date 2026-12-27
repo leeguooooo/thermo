@@ -131,6 +131,19 @@ final class SpaceLensModelTests: XCTestCase {
         XCTAssertTrue(SpaceLens.cached(root: root.path, from: cache)?.folder(root.appendingPathComponent("Downloads").path)?.children.contains { $0.path == restored.path } == true)
     }
 
+    @MainActor func testAMapSavedByAnEarlierVersionIsConvertedOnceItIsRead() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = root.appendingPathComponent("cache.json"), old = SpaceLens.scan(root.path)
+        try JSONEncoder().encode(old).write(to: cache)
+        XCTAssertTrue(SpaceLens.cacheIsOutmoded(at: cache))
+        let model = SpaceLensModel(services: FixtureSpaceServices(), root: root.path, cache: cache, backgroundCacheBytes: 0)
+        for _ in 0..<300 where SpaceLens.cacheIsOutmoded(at: cache) { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertFalse(SpaceLens.cacheIsOutmoded(at: cache))
+        XCTAssertEqual(SpaceLens.cached(root: root.path, from: cache)?.scanned, old.scanned); XCTAssertEqual(model.tree?.scanned, old.scanned)
+    }
+
     @MainActor func testRestoreInvalidationWithoutReopenDoesNotStartHiddenReplacementOrRepublishCache() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
