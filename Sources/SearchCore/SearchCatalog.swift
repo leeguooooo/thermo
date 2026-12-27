@@ -46,7 +46,11 @@ public enum ApplicationCatalog {
         }
         func table(for language: String) -> [String: Any]? {
             // A localization without its own table gives way to the next best one of the same language.
-            while let match = Bundle.preferredLocalizations(from: available, forPreferences: [language]).first, code(match) == code(language) {
+            // Foundation can return "en" for an empty list. Only try a real
+            // candidate, so every failed lookup shrinks the search space.
+            while !available.isEmpty,
+                  let match = Bundle.preferredLocalizations(from: available, forPreferences: [language]).first,
+                  available.contains(match), code(match) == code(language) {
                 if let table = tables[match] { return table }
                 if let url = bundle.url(forResource: "InfoPlist", withExtension: "strings", subdirectory: nil, localization: match),
                    let table = NSDictionary(contentsOf: url) as? [String: Any] { tables[match] = table; return table }

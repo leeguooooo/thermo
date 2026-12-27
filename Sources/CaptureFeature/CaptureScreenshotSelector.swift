@@ -740,18 +740,23 @@ final class SelectorView: NSView, NSTextFieldDelegate {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        // The view is flipped; draw the frozen frame upright.
-        context.saveGState()
-        context.translateBy(x: 0, y: bounds.height); context.scaleBy(x: 1, y: -1)
-        context.interpolationQuality = .high
-        context.draw(frozen.image, in: bounds)
-        context.restoreGState()
-
-        let dim = NSBezierPath(rect: bounds)
-        if let target { dim.append(NSBezierPath(rect: target)); dim.windingRule = .evenOdd }
-        NSColor.black.withAlphaComponent(0.4).setFill(); dim.fill()
-
+        func drawFrame() {
+            context.saveGState()
+            context.translateBy(x: 0, y: bounds.height); context.scaleBy(x: 1, y: -1)
+            context.interpolationQuality = .high
+            context.draw(frozen.image, in: bounds)
+            context.restoreGState()
+        }
+        drawFrame()
+        // Keep the dimming pass identical across frames. Even-odd paths can
+        // change rounding on entire scanlines outside the damaged rectangle.
+        NSColor.black.withAlphaComponent(0.4).setFill()
+        context.fill(bounds)
         if let target {
+            context.saveGState()
+            context.clip(to: target)
+            drawFrame()
+            context.restoreGState()
             let border = NSBezierPath(rect: target.insetBy(dx: 0.5, dy: 0.5))
             border.lineWidth = selection == nil ? 2 : 1.5
             NSColor.controlAccentColor.setStroke(); border.stroke()

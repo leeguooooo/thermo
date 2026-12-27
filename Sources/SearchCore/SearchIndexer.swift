@@ -262,7 +262,9 @@ public final class SearchIndexer: @unchecked Sendable {
         stateLock.unlock()
         onChange(true, nil)
         var messages: [String] = []
-        defer { onChange(false, messages.first) }
+        // Do not mark file errors as reported and then hide them behind
+        // unrelated application metadata warnings.
+        defer { onChange(false, messages.isEmpty ? nil : messages.joined(separator: "\n")) }
         do {
             let preferences = try store.preferences()
             var covered = true
@@ -271,14 +273,14 @@ public final class SearchIndexer: @unchecked Sendable {
                 let apps = ApplicationCatalog.scan(cancellation: cancellation)
                 try store.replaceApplications(apps.items, complete: apps.complete, unreadable: apps.unreadable)
                 if cancellation.isCancelled { return }
-                messages += unreported(apps.issues, from: "applications")
+                messages += unreported(apps.issues, from: "applications").prefix(1)
                 covered = apps.complete
                 onChange(true, nil)
             }
             for root in preferences.roots {
                 if cancellation.isCancelled { return }
                 if let own = changes?.within(root), !own.rescans.contains(root) {
-                    if !own.isEmpty { messages += try reconcile(own, in: root, preferences: preferences, cancellation: cancellation) }
+                    if !own.isEmpty { messages += try reconcile(own, in: root, preferences: preferences, cancellation: cancellation).prefix(1) }
                     continue
                 }
                 let generation = UUID().uuidString
@@ -286,7 +288,7 @@ public final class SearchIndexer: @unchecked Sendable {
                 try store.finishScan(root: root, generation: generation, complete: report.reconcilable && !cancellation.isCancelled, unreadable: report.unreadable)
                 if cancellation.isCancelled { return }
                 try store.markRoot(root, count: report.count, issue: report.issues.first, available: report.available, completed: report.complete)
-                messages += unreported(report.issues, from: root)
+                messages += unreported(report.issues, from: root).prefix(1)
                 covered = covered && report.reconcilable
             }
             if changes == nil, covered { try store.markKeysCurrent() }

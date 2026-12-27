@@ -402,6 +402,14 @@ final class SearchCoreTests: XCTestCase {
         XCTAssertEqual(ApplicationCatalog.localizedNames(of: loaded, languages: ["zh-Hans-CN", "ja-JP"]), ["中文名", "日本語名"])
         XCTAssertEqual(ApplicationCatalog.localizedNames(of: loaded, languages: ["de-DE"]), [])
     }
+    func testEnglishLookupStopsAfterExhaustingMissingTables() throws {
+        let app = try directory().appendingPathComponent("Plain.app")
+        try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents/Resources/en.lproj"), withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "test.plain", "CFBundleName": "Plain"], format: .xml, options: 0)
+            .write(to: app.appendingPathComponent("Contents/Info.plist"))
+        let loaded = try XCTUnwrap(Bundle(url: app))
+        XCTAssertEqual(ApplicationCatalog.localizedNames(of: loaded, languages: ["en-US", "en"]), [])
+    }
     func testKeysFromAnOlderVersionAreDerivedAgainForUnchangedFiles() throws {
         let dir = try directory(), items = [SearchItem(path: "/sample/音乐", name: "音乐", kind: .folder, modified: 1)]
         func scan(_ store: SearchStore) throws { try store.upsert(items, root: "/sample", generation: "scan"); try store.finishScan(root: "/sample", generation: "scan", complete: true) }
