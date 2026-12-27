@@ -20,6 +20,7 @@ import BrowserFeature
 import ToolsFeature
 import WebAppsFeature
 import MeetingsFeature
+import MouseFeature
 import InputSourceFeature
 import WindowLayoutsFeature
 import NativeFeatureAPI
@@ -39,7 +40,7 @@ struct BuiltinFeatureFactory:ShellFeatureFactory {
             DownloadFeature.registration(presentation:{DownloadHostPresentation(environment:environment())}),HistoryFeature.registration(services:{HistoryHostServices(environment:environment())}),
             ConnectionsFeature.registration(),DisplaysFeature.registration(),NetworkFeature.registration(),ClaudeFeature.registration(),CheckupFeature.registration(discovery:{environment().discovery},reading:{environment().telemetry.latest.snapshot},navigate:{route in _=environment().open(.init(route:route))}),
             PluginsFeature.registration(navigate:{route in _=environment().open(.init(route:route))}),
-            WindowLayoutsFeature.registration(),InputSourceFeature.registration(),MeetingsFeature.registration()]+WebAppsFeature.registrations()
+            WindowLayoutsFeature.registration(),InputSourceFeature.registration(),MeetingsFeature.registration(),MouseFeature.registration()]+WebAppsFeature.registrations()
         return .init(definitions:definitions,makeSearchAccess:search.makeAccess,makeCaptureControl:capture.makeControl,makeTools:ToolsFeature.makeAccess)
     }
 }

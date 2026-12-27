@@ -155,6 +155,10 @@ public enum BuiltinModuleManifests {
         symbol:"calendar",version:"1.0.0",launch:.prewarm,enabledByDefault:false,
         entries:[.init(id:"home",kind:.page,title:"Meeting reminders",symbol:"calendar",scene:"meetings"),
                  .init(id:"join",kind:.menuBarItem,title:"Upcoming meeting",symbol:"video",scene:"meetings-menu")])
+    public static let mouse=ModuleManifest(
+        id:"dev.thermo.mouse",name:"Mouse and trackpad",summary:"Adjust scrolling, pointer speed and side buttons.",
+        symbol:"computermouse",version:"1.0.0",launch:.prewarm,enabledByDefault:false,
+        entries:[.init(id:"home",kind:.page,title:"Mouse and trackpad",symbol:"computermouse",scene:"mouse")])
     public static let inputSource=ModuleManifest(
         id:"dev.thermo.input-source",name:"Input sources by app",summary:"Choose a keyboard or input method for each app.",
         symbol:"keyboard",version:"1.0.0",launch:.prewarm,enabledByDefault:false,
@@ -184,7 +188,7 @@ public enum BuiltinModuleManifests {
     public static let photoStudio=webApp("dev.thermo.photo-studio","Photo Studio","Layered image editing on this Mac; nothing is uploaded.","paintbrush","webapp:photo-studio")
     public static let timeTracking=webApp("dev.thermo.time-tracking","Time Tracking","Timesheets by client, project and task, stored on this Mac.","clock.badge.checkmark","webapp:time-tracking")
     public static let webApps=[pdf, photoStudio, timeTracking]
-    public static let all = [disk, search, capture, menuBar, performance, apps, space, browser, connections, displays, network, history, agents, checkup, plugins, claude, download, windowLayouts, inputSource, meetings] + tools + webApps
+    public static let all = [disk, search, capture, menuBar, performance, apps, space, browser, connections, displays, network, history, agents, checkup, plugins, claude, download, windowLayouts, inputSource, meetings, mouse] + tools + webApps
 }
 
 public enum ModulePreferences {
