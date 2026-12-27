@@ -5378,6 +5378,8 @@ let zhHans: [String: String] = [
     "Open System Settings": "打开系统设置",
     "Playing now": "正在播放",
     "Not playing": "未在播放",
+    "No sound yet": "没收到声音",
+    "Only silence has come from this app since its volume was changed. If you should be hearing it, press Reset.": "调过音量后，从这个 App 收到的一直是静音。如果它本该有声音，请点“重置”。",
     "Thermo may no longer process app sound. Every app is back to its normal volume.": "Thermo 已不能处理应用的声音，所有应用都恢复了正常音量。",
     "No sound came through, so every app is back to its normal volume. Check that Thermo is allowed to record system audio in System Settings.": "没有收到声音，所有应用都已恢复正常音量。请在系统设置中检查 Thermo 的系统录音权限。",
     "Could not change the volume of %1$@ on this output. It plays at its normal volume.": "在当前输出设备上无法调节 %1$@ 的音量，它会按正常音量播放。",

@@ -186,7 +186,13 @@ struct DisplaysPage: View {
             .frame(width: 24, height: 24).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(app.name).font(Theme.body).foregroundStyle(Theme.textPrimary).lineLimit(1).truncationMode(.middle).help(app.name)
-                Text(app.playing ? tr("Playing now") : tr("Not playing")).font(Theme.caption).foregroundStyle(app.playing ? Theme.good : Theme.textTertiary)
+                if model.quiet.contains(app.id), !volume.muted {
+                    Text(tr("No sound yet")).font(Theme.caption).foregroundStyle(Theme.caution)
+                        .help(tr("Only silence has come from this app since its volume was changed. If you should be hearing it, press Reset."))
+                        .accessibilityHint(tr("Only silence has come from this app since its volume was changed. If you should be hearing it, press Reset."))
+                } else {
+                    Text(app.playing ? tr("Playing now") : tr("Not playing")).font(Theme.caption).foregroundStyle(app.playing ? Theme.good : Theme.textTertiary)
+                }
             }
             .frame(width: 170, alignment: .leading)
             if model.canAdjustApps {

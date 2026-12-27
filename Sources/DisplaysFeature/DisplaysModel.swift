@@ -52,6 +52,9 @@ final class DisplaysModel: ObservableObject {
     @Published private(set) var sound: SoundSnapshot?
     /// Only apps the person changed.
     @Published private(set) var volumes: [String: AppVolume] = [:]
+    /// Changed apps that play while nothing but silence has reached their tap. Either the app really is silent or
+    /// its sound got lost; only the person listening can tell, so the page says so and changes nothing.
+    @Published private(set) var quiet = Set<String>()
     @Published private(set) var access: CaptureAccess = .unknown
     @Published private(set) var askingAccess = false
     @Published private(set) var readingDisplays = false
@@ -380,6 +383,7 @@ final class DisplaysModel: ObservableObject {
         bench.stop(id)
         live[id] = nil; tokens[id] = nil
         stalls.forget(id); silence.forget(id)
+        if quiet.contains(id) { quiet.remove(id) }
     }
 
     private func buildFailed(_ id: String, token: UUID, error: Error) {
@@ -403,9 +407,13 @@ final class DisplaysModel: ObservableObject {
     private func judge(_ health: [String: TapHealth]) {
         let now = services.now(), playing = Set((sound?.apps ?? []).filter(\.playing).map(\.id))
         stalls.keep(live.keys); silence.keep(live.keys)
+        var quiet = Set<String>()
+        defer { quiet.formIntersection(live.keys); if self.quiet != quiet { self.quiet = quiet } }
         for id in live.keys.sorted() {
             guard let state = health[id] else { continue }
-            if access == .unreadable, silence.stalled(id, cycles: state.heardSound ? state.cycles : 0, playing: playing.contains(id), now: now) {
+            let silent = silence.stalled(id, cycles: state.heardSound ? state.cycles : 0, playing: playing.contains(id), now: now)
+            if silent, !state.heardSound { quiet.insert(id) }
+            if access == .unreadable, silent {
                 agreed = false
                 resetApps()
                 actionError = tr("No sound came through, so every app is back to its normal volume. Check that Thermo is allowed to record system audio in System Settings.")

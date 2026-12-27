@@ -244,6 +244,25 @@ private final class TapLog: @unchecked Sendable {
         XCTAssertEqual(log.attempts.value, DisplaysModel.maximumTries); XCTAssertNotNil(m.actionError)
         await close(m)
     }
+    func testAnAppThatOnlySendsSilenceIsPointedOutAndLeftAlone() async {
+        let log = TapLog(), sound = FakeSound(Fixture.snapshot([Fixture.app("music", [1])])), m = model(.init(), sound, .init(.granted), log); await opened(m)
+        m.setVolume(0.5, app: "music"); await eventually("tap") { log.open.count == 1 }
+        func pass() async {
+            log.open.forEach { $0.cycles.edit { $0 += 100 } }
+            clock.edit { $0 += 2 }
+            let before = sound.reads.value
+            m.tick(); await eventually("checked") { sound.reads.value > before }
+            await m.work.finish()
+        }
+        for _ in 0..<4 { await pass() }
+        await eventually("pointed out") { m.quiet == ["music"] }
+        XCTAssertEqual(log.open.count, 1); XCTAssertEqual(m.volume("music").level, 0.5); XCTAssertNil(m.actionError)
+        log.open.forEach { $0.heard.value = true }
+        await pass(); await eventually("heard") { m.quiet.isEmpty }
+        m.reset("music"); await eventually("reset") { log.open.isEmpty }
+        XCTAssertTrue(m.quiet.isEmpty)
+        await close(m)
+    }
     func testLosingAccessRestoresEveryApp() async {
         let log = TapLog(), authority = FakeAuthority(.granted), m = model(.init(), .init(Fixture.snapshot([Fixture.app("a", [1]), Fixture.app("b", [2])])), authority, log); await opened(m)
         m.toggleMute("a"); m.setVolume(0.3, app: "b"); await eventually("taps") { log.open.count == 2 }
