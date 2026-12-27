@@ -21,10 +21,16 @@ import Foundation
               let ascii = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
               TISSelectInputSource(ascii) == noErr else { return }
         previous = current; selected = ascii
+        NotificationCenter.default.post(name: .init("dev.thermo.search.inputOverride"), object: true)
     }
 
     func panelDidHide() {
-        defer { previous = nil; selected = nil }
+        defer {
+            if previous != nil {
+                previous = nil; selected = nil
+                NotificationCenter.default.post(name: .init("dev.thermo.search.inputOverride"), object: false)
+            }
+        }
         guard let previous, let selected,
               let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
               Self.identifier(current) == Self.identifier(selected) else { return }

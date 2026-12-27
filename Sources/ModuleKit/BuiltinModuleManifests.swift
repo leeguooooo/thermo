@@ -150,6 +150,15 @@ public enum BuiltinModuleManifests {
         id:"dev.thermo.download",name:"YunX Download",summary:"Cloud and media downloads, account sign-in and reviewed media tool installation.",
         symbol:"arrow.down.circle",version:"1.0.0",launch:.prewarm,enabledByDefault:true,
         entries:[.init(id:"home",kind:.page,title:"YunX Download",symbol:"arrow.down.circle",scene:"yunx")])
+    public static let meetings=ModuleManifest(
+        id:"dev.thermo.meetings",name:"Meeting reminders",summary:"Show the next meeting and join it from the menu bar.",
+        symbol:"calendar",version:"1.0.0",launch:.prewarm,enabledByDefault:false,
+        entries:[.init(id:"home",kind:.page,title:"Meeting reminders",symbol:"calendar",scene:"meetings"),
+                 .init(id:"join",kind:.menuBarItem,title:"Upcoming meeting",symbol:"video",scene:"meetings-menu")])
+    public static let inputSource=ModuleManifest(
+        id:"dev.thermo.input-source",name:"Input sources by app",summary:"Choose a keyboard or input method for each app.",
+        symbol:"keyboard",version:"1.0.0",launch:.prewarm,enabledByDefault:false,
+        entries:[.init(id:"home",kind:.page,title:"Input sources by app",symbol:"keyboard",scene:"input-source")])
     public static let windowLayouts=ModuleManifest(
         id:"dev.thermo.window-layouts",name:"Window layouts",summary:"Moves and resizes the front window to halves, quarters, thirds or another display.",
         symbol:"rectangle.split.2x1",version:"1.0.0",launch:.prewarm,enabledByDefault:false,
@@ -175,7 +184,7 @@ public enum BuiltinModuleManifests {
     public static let photoStudio=webApp("dev.thermo.photo-studio","Photo Studio","Layered image editing on this Mac; nothing is uploaded.","paintbrush","webapp:photo-studio")
     public static let timeTracking=webApp("dev.thermo.time-tracking","Time Tracking","Timesheets by client, project and task, stored on this Mac.","clock.badge.checkmark","webapp:time-tracking")
     public static let webApps=[pdf, photoStudio, timeTracking]
-    public static let all = [disk, search, capture, menuBar, performance, apps, space, browser, connections, displays, network, history, agents, checkup, plugins, claude, download, windowLayouts] + tools + webApps
+    public static let all = [disk, search, capture, menuBar, performance, apps, space, browser, connections, displays, network, history, agents, checkup, plugins, claude, download, windowLayouts, inputSource, meetings] + tools + webApps
 }
 
 public enum ModulePreferences {

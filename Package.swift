@@ -107,6 +107,10 @@ let package = Package(
         .target(name: "DisplaysFeature", dependencies: ["NativeFeatureAPI", "ThermoUI", "ThermoL10n", "ModuleKit"], linkerSettings: [.linkedFramework("CoreAudio"), .linkedFramework("CoreGraphics"), .linkedFramework("IOKit")]),
         .target(name: "ConnectionsFeature", dependencies: ["NativeFeatureAPI", "ThermoUI", "ThermoL10n", "ModuleKit", "AgentCore"], linkerSettings: [.linkedFramework("CoreWLAN"), .linkedFramework("IOBluetooth"), .linkedFramework("CoreAudio"), .linkedFramework("AudioToolbox"), .linkedFramework("CoreLocation")]),
         // Arranges the front window through Accessibility; runs as the user.
+        .target(name: "MeetingsFeature", dependencies: ["NativeFeatureAPI", "ThermoL10n", "ModuleKit"]),
+        .testTarget(name: "MeetingsFeatureTests", dependencies: ["MeetingsFeature"]),
+        .target(name: "InputSourceFeature", dependencies: ["NativeFeatureAPI", "ThermoL10n", "ModuleKit"]),
+        .testTarget(name: "InputSourceFeatureTests", dependencies: ["InputSourceFeature"]),
         .target(name: "WindowLayoutsFeature", dependencies: ["NativeFeatureAPI", "HotkeyCore", "ThermoUI", "ThermoL10n", "ModuleKit"]),
         .target(name: "NetworkFeature", dependencies: ["NativeFeatureAPI", "ThermoUI", "ThermoL10n", "ModuleKit", "AgentCore", "AgentDoctor", "CleanKit"]),
         .target(name: "ThermoUI", dependencies: ["ThermoL10n"]),
@@ -139,7 +143,7 @@ let package = Package(
         .target(name:"ThermoShell",dependencies:["WasmHost","ModuleDevKit","SearchControlAPI","CaptureControlAPI","ToolsControlAPI","CaptureControlAdapter","ThermoKernel","SystemServicesAPI","NativeFeatureAPI","ThermoUI","ThermoL10n","ModuleKit","ModuleHost","ModuleKernelCore","ThermoKit","CleanKit","AgentCore","DocumentPreviewAPI","DocumentPreviewHost","HotkeyCore",.product(name:"Sparkle",package:"Sparkle")],
             linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("SwiftUI"), .linkedFramework("Charts"), .linkedFramework("AVKit"), .linkedFramework("WebKit"), .linkedFramework("Quartz"), .linkedFramework("CoreAudio"), .linkedFramework("AudioToolbox")]
         ),
-        .target(name:"ThermoComposition",dependencies:["ThermoShell","ModuleDevTesting","SearchControlAPI","CaptureControlAPI","SystemServicesAPI","NativeFeatureAPI","ModuleKit","CleanKit","ThermoL10n","PerformanceFeature","MenuBarFeature","CaptureFeature","SearchFeature","DiskFeature","AgentDiagnosticsFeature","SpaceFeature","AppsFeature","BrowserFeature","DownloadFeature","HistoryFeature","ConnectionsFeature","DisplaysFeature","NetworkFeature","ClaudeFeature","CheckupFeature","PluginsFeature","ToolsFeature","WebAppsFeature","WindowLayoutsFeature"]),
+        .target(name:"ThermoComposition",dependencies:["ThermoShell","ModuleDevTesting","SearchControlAPI","CaptureControlAPI","SystemServicesAPI","NativeFeatureAPI","ModuleKit","CleanKit","ThermoL10n","PerformanceFeature","MenuBarFeature","CaptureFeature","SearchFeature","DiskFeature","AgentDiagnosticsFeature","SpaceFeature","AppsFeature","BrowserFeature","DownloadFeature","HistoryFeature","ConnectionsFeature","DisplaysFeature","NetworkFeature","ClaudeFeature","CheckupFeature","PluginsFeature","ToolsFeature","WebAppsFeature","WindowLayoutsFeature","InputSourceFeature","MeetingsFeature"]),
         .executableTarget(name:"ThermoApp",dependencies:["ThermoComposition"]),
         .testTarget(name:"CaptureFeatureTests",dependencies:["CaptureControlAPI","CaptureFeature","NativeFeatureAPI","CaptureCore","CaptureScriptCore","HotkeyCore","ThermoUI","ThermoL10n","ModuleKit","AgentCore"]),
         .testTarget(name:"ThermoUITests",dependencies:["ThermoUI"]),

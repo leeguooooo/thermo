@@ -24,6 +24,8 @@ enum EverydayWords {
         Module.network.id + ":home": ["bandwidth", "traffic", "upload", "download speed", "网速", "流量", "上传", "下载速度"],
         Module.network.id + ":ports": ["localhost", "listening", "port in use", "占用端口", "端口占用", "监听"],
         Module.history.id + ":home": ["undo", "restore", "deleted", "log", "撤销", "恢复", "已删除", "日志"],
+        Module.inputSource.id + ":home": ["input method", "keyboard", "输入法", "键盘", "拼音"],
+        Module.meetings.id + ":home": ["calendar", "join meeting", "Zoom", "会议", "日历", "入会"],
         Module.windowLayouts.id + ":home": ["split screen", "tile", "snap", "half screen", "分屏", "半屏", "平铺", "窗口管理"]
     ]
     private static let byModule: [String: [String]] = [
