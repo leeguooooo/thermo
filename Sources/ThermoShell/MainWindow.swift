@@ -295,7 +295,7 @@ enum MainWindow {
     struct Host: View {
         @ObservedObject var state: State
         let models: ShellState
-        @State private var pendingVisit: WorkspaceDestination?
+        @SwiftUI.State private var pendingVisit: WorkspaceDestination?
         @AppStorage(L10n.defaultsKey) private var language = "system"
         var body: some View {
             let _ = L10n.apply(preference: language)

@@ -51,7 +51,10 @@ final class CaptureAVLayersTests:XCTestCase {
         var description=AudioStreamBasicDescription(mSampleRate:rate,mFormatID:kAudioFormatLinearPCM,mFormatFlags:kAudioFormatFlagIsFloat|kAudioFormatFlagIsPacked,mBytesPerPacket:UInt32(channels*4),mFramesPerPacket:1,mBytesPerFrame:UInt32(channels*4),mChannelsPerFrame:UInt32(channels),mBitsPerChannel:32,mReserved:0)
         var format:CMAudioFormatDescription?
         XCTAssertEqual(CMAudioFormatDescriptionCreate(allocator:kCFAllocatorDefault,asbd:&description,layoutSize:0,layout:nil,magicCookieSize:0,magicCookie:nil,extensions:nil,formatDescriptionOut:&format),noErr)
-        let values=(0..<count).flatMap { i in Array(repeating:Float(sin(Double(i)*2*Double.pi*frequency/rate)*amplitude),count:channels) }
+        let values: [Float] = (0..<count).flatMap { i -> [Float] in
+            let phase = Double(i) * 2 * Double.pi * frequency / rate
+            return Array(repeating: Float(sin(phase) * amplitude), count: channels)
+        }
         var block:CMBlockBuffer?
         XCTAssertEqual(CMBlockBufferCreateWithMemoryBlock(allocator:kCFAllocatorDefault,memoryBlock:nil,blockLength:values.count*4,blockAllocator:kCFAllocatorDefault,customBlockSource:nil,offsetToData:0,dataLength:values.count*4,flags:0,blockBufferOut:&block),noErr)
         let data=try XCTUnwrap(block)
