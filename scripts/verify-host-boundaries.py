@@ -35,7 +35,7 @@ def main():
     }
     features=['PerformanceFeature','MenuBarFeature','CaptureFeature','SearchFeature','DiskFeature',
               'AgentDiagnosticsFeature','SpaceFeature','AppsFeature','BrowserFeature','DownloadFeature',
-              'HistoryFeature','ConnectionsFeature','DisplaysFeature','NetworkFeature','ClaudeFeature','CheckupFeature','PluginsFeature','WindowLayoutsFeature']
+              'HistoryFeature','ConnectionsFeature','DisplaysFeature','NetworkFeature','ClaudeFeature','CheckupFeature','PluginsFeature','WindowLayoutsFeature','InputSourceFeature','MeetingsFeature']
     probes=[(host+'API',host,body,None) for host,body in positives.items()]
     probes += [(host+feature,host,'let hidden = '+feature+'.self',feature) for host in positives for feature in features]
     probes += [('PrivateFactory','ThermoComposition','let hidden = BuiltinFeatureFactory.self','BuiltinFeatureFactory'),

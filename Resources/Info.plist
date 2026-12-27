@@ -26,6 +26,8 @@
     <key>NSLocalNetworkUsageDescription</key><string>Thermo reads nearby devices' advertised model names on your local network to help identify paired computers with custom names.</string>
     <key>NSBonjourServices</key><array><string>_device-info._tcp</string></array>
     <key>NSBluetoothAlwaysUsageDescription</key><string>Thermo connects and disconnects your paired Bluetooth devices when you click Connect or Disconnect on the Connections page.</string>
+    <key>NSCalendarsUsageDescription</key><string>Thermo reads selected calendars locally to show your next meeting and its join link.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>Thermo reads selected calendars locally to show your next meeting and its join link. It does not modify events.</string>
     <key>NSCameraUsageDescription</key><string>Thermo records the camera only when you enable its camera layer and start an ordinary recording.</string>
     <key>NSMicrophoneUsageDescription</key><string>Thermo records the microphone only when you enable its microphone track and start an ordinary recording.</string>
     <key>NSAudioCaptureUsageDescription</key><string>Thermo changes the volume of single apps by playing their sound again at the level you set, only for apps you change on the Displays &amp; sound page. The sound is not saved or sent.</string>
