@@ -128,6 +128,20 @@ final class ArgumentTests: XCTestCase {
         XCTAssertEqual(Watch.contentRows(height: 24), 22)
     }
 
+    func testNapControlsValidateBeforeActing() throws {
+        XCTAssertEqual(try NapCommand.seconds("8h"), 28_800)
+        for invalid in ["", "-1h", "0m", "1", "5mo", "nan", "1.5d"] {
+            XCTAssertThrowsError(try NapCommand.seconds(invalid))
+        }
+        XCTAssertNoThrow(try CommandContract.validate(Args(["nap", "keep-awake", "--for", "8h", "--json"])))
+        XCTAssertThrowsError(try CommandContract.validate(Args(["nap","wake","bad","--for","1h"])))
+        XCTAssertThrowsError(try NapCommand.execute(["wake","bad"], duration: nil, json: true))
+        let missing = try NapCommand.execute(["wake", UUID().uuidString], duration: nil, json: true)
+        let reply = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(missing.utf8)) as? [String: Any])
+        XCTAssertEqual(reply["woken"] as? Bool, false)
+        XCTAssertEqual(reply["reason"] as? String, "not_found")
+    }
+
     func testAgentSettingsUseTheSameDefaultsKeysAsTheApp() throws {
         let protection = try XCTUnwrap(SettingsCommand.all.first { $0.key == "slowdown-protection" })
         XCTAssertEqual(protection.defaultsKey, "slowdownProtection")

@@ -107,6 +107,9 @@ struct App {
         case "space": try SpaceCommand(app: self).run(rest)
         case "memory": try MemoryCommand(app: self).run(rest)
         case "activity": try ComputeCommand(app: self).run(rest)
+        case "nap":
+            do { print(try NapCommand.execute(rest, duration: args.options["for"], json: args.has("json"))) }
+            catch { throw CLIError(error.localizedDescription) }
         case "pulse", "status": try PulseCommand(app: self).run(rest)
         case "tabs": try TabsCommand(app: self).run(rest)
         case "capture":try CaptureCommand(app:self).run(rest)

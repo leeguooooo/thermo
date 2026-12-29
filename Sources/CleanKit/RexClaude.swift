@@ -17,7 +17,7 @@ package struct RexClaude: Codable, Equatable, Sendable, Identifiable {
     local result={server=server.pid,blocks={}}
     for _,s in ipairs(assert(rex.call("session.list",{})).sessions or {}) do
       local view=assert(rex.call("session.attach",{session_id=s.session_id})).view
-      assert(view.active_window_id)
+      assert(view.active_window_id or #(view.windows or {}) == 0)
       for _,w in ipairs(view.windows or {}) do
         for _,layer in ipairs(w.layers or {}) do
           for _,b in ipairs(layer.blocks or {}) do

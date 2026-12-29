@@ -1,5 +1,12 @@
 // 日本語。本期只覆盖专注／休息计时和语言选择；其他键缺失时 tr() 回退英文。
 let ja: [String: String] = [
+    "Claude session preferences": "Claude セッションの設定",
+    "Session requested to stay awake": "セッションが休止しないよう要求しています",
+    "Sleep policy": "休止設定",
+    "Follow session": "セッションに従う",
+    "Always awake": "常に起動",
+    "Allow idle sleep": "待機中の休止を許可",
+    "Pause idle Claude sessions after 30 minutes. Incoming messages and switching tabs wake them. Your choice overrides the session request.": "30 分の待機後に休止します。メッセージの受信時やタブに戻った時に再開します。ユーザーの設定が優先されます。",
     "Sleep idle Claude sessions in Rex": "Rex の待機中の Claude を自動休止",
     "After 30 minutes idle, pause Claude in background tabs started directly by Rex. Switch back or wake one here. Connections may time out.": "Rex から直接起動した Claude が 30 分間待機している場合、背面のタブで一時停止します。タブに戻るか、ここで再開できます。通信がタイムアウトすることがあります。",
     "Rex unavailable. Sessions stay awake.": "Rex に接続できないため、セッションを休止しません。",
