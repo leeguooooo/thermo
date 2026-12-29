@@ -16,6 +16,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
       THERMO_BUILD_JOBS: "2"
+      THERMO_BUILD_STAGE: compile
       ARCHS: "arm64 x86_64"
       APPCAST_URL: https://app.leeguoo.com/thermo/appcast.xml
     steps:
@@ -32,8 +33,8 @@ jobs:
           echo "EVERYTHING_DIR=$RUNNER_TEMP/thermo-web-$GITHUB_RUN_ID" >> "$GITHUB_ENV"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git diff --exit-code
-      - name: Test browser diagnostics
-        run: nice -n 15 swift test --jobs 2 --filter 'BrowserFeatureTests|ChromeInspectorTests|ChromeUseDiagTests'
+      - name: Test browser diagnostics and session protection
+        run: nice -n 15 swift test --jobs 2 --filter 'BrowserFeatureTests|ChromeInspectorTests|ChromeUseDiagTests|ClaudeNapTests|SlowdownProtectionTests|ArgumentTests'
       - name: Assemble universal app and tools
         run: |
           set -eu
