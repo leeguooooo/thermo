@@ -264,6 +264,12 @@ thermo tabs forget UUID --yes   # 把这组暂存记录移到废纸篓，不动�
 
 菜单栏、概览、温度告警和 CLI 的“最高温度”取已命名传感器中的最高有效读数，包含存储、主板等分组。风扇曲线的 `max` 和过热安全保护仍以 CPU/GPU 温度为准。
 
+**自动防卡模式**默认关闭。在设置的提醒区开启，或运行 `thermo settings slowdown-protection on`。需要 Thermo 主程序运行且性能模块已启用。用 `thermo settings slowdown-protection off` 关闭。
+
+每 5 秒检查一次。连续两次 CPU 使用率达到 92%，或内存有压力且每秒换入换出合计达到 32 MiB，就降低同时繁忙的多个测试或编译进程的调度优先级。内存压力严重时直接进入保护状态。只处理当前用户的部分 pytest、Lua 测试、Swift、Clang 和 Rust 编译进程。不会暂停或结束进程，也不会修改并发参数。疑似残留的模拟器服务只提醒。
+
+连续三次 CPU 低于 80%、换页低于 16 MiB/s 且内存压力正常后，恢复本次调整的进程。关闭开关或正常退出也会尝试恢复。强制退出或崩溃时可能来不及恢复。
+
 `thermo settings slowdown-alerts on|off` 和 `thermo settings unnamed-sensors on|off` 与 App 使用同一组开关。`--yes` 等标志不接受 `=false`；需要确认时省略 `--yes`。
 
 ## 磁盘清理

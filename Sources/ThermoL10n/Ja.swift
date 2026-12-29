@@ -1,5 +1,9 @@
 // 日本語。本期只覆盖专注／休息计时和语言选择；其他键缺失时 tr() 回退英文。
 let ja: [String: String] = [
+    "Automatic slowdown protection": "自動負荷軽減",
+    "Temporarily lower the priority of busy parallel tests and compilers. Never pause or close sessions.": "高負荷の並列テストとコンパイルの優先度を一時的に下げます。セッションは停止も終了もしません。",
+    "Simulator services are busy": "シミュレータの負荷が高くなっています",
+    "The simulator launcher is missing. Check Simulator before closing any services.": "シミュレータの起動プロセスが見つかりません。サービスを終了する前に状態を確認してください。",
     "Sampling background tabs…": "バックグラウンドタブを計測中…",
     "No eligible pages. Check chrome-use 1.5.318 and extension 0.5.119.": "対象がありません。chrome-use 1.5.318 と拡張機能 0.5.119 を確認してください。",
     "Background tabs measured %1$@ · Sample %2$@": "バックグラウンド %1$@ 件 · 計測 %2$@ 回目",

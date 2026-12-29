@@ -129,6 +129,11 @@ final class ArgumentTests: XCTestCase {
     }
 
     func testAgentSettingsUseTheSameDefaultsKeysAsTheApp() throws {
+        let protection = try XCTUnwrap(SettingsCommand.all.first { $0.key == "slowdown-protection" })
+        XCTAssertEqual(protection.defaultsKey, "slowdownProtection")
+        XCTAssertEqual(protection.show(nil), "off")
+        XCTAssertEqual(protection.parse("on") as? Bool, true)
+        XCTAssertNil(protection.parse("maybe"))
         let slowdown = try XCTUnwrap(SettingsCommand.all.first { $0.key == "slowdown-alerts" })
         let unnamed = try XCTUnwrap(SettingsCommand.all.first { $0.key == "unnamed-sensors" })
         XCTAssertEqual(slowdown.defaultsKey, "slowdownAlerts")

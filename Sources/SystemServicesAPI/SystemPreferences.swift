@@ -19,6 +19,7 @@ package enum TitleMetric: String, CaseIterable, Identifiable {
 
 
 package enum Settings {
+    package static let slowdownProtection="slowdownProtection"
     package static let slowdownAlerts="slowdownAlerts"
     /// Off by default: left-behind tool processes are ended without asking once they add up.
     package static let autoEndLeftBehindTools="autoEndLeftBehindTools"

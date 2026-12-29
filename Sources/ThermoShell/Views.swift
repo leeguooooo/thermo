@@ -123,6 +123,7 @@ struct SettingsView: View {
     @ObservedObject var monitor: SystemPresentation
     @AppStorage(Settings.showInDock) private var showInDock = true
     @AppStorage(Settings.slowdownAlerts) private var slowdownAlerts = true
+    @AppStorage(Settings.slowdownProtection) private var slowdownProtection = false
     @AppStorage(Settings.autoEndLeftBehindTools) private var autoEndTools = false
     @ObservedObject var updates: Updates
     @ObservedObject private var notifications = NotificationAccess.shared
@@ -211,6 +212,11 @@ struct SettingsView: View {
             row(tr("Warn me before my Mac gets slow")) {
                 Toggle("", isOn: $slowdownAlerts)
                     .onChange(of: slowdownAlerts) { enabled in if enabled { notifications.request() } }
+            }
+            row(tr("Automatic slowdown protection")) {
+                Toggle("", isOn: $slowdownProtection)
+                    .help(tr("Temporarily lower the priority of busy parallel tests and compilers. Never pause or close sessions."))
+                    .onChange(of: slowdownProtection) { enabled in if enabled { notifications.request() } }
             }
             row(tr("End left-behind AI tool processes automatically")) {
                 Toggle("", isOn: $autoEndTools)

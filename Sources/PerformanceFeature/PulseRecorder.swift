@@ -34,6 +34,11 @@ final class PulseRecorder: ObservableObject {
     private let samplingAllowed: @Sendable () -> Bool
     private let readOnBattery: @Sendable () -> Bool
     private let sampler = PulseSampler()
+    private let protection = SlowdownProtection()
+    private let protectionQueue = DispatchQueue(label: "dev.thermo.app.protection", qos: .utility)
+    private var protectionTimer: DispatchSourceTimer?
+    private var terminationObserver: NSObjectProtocol?
+    private var lastSimulatorAlert = Date.distantPast
     /// Confined to `queue`; its previous pass turns CPU and disk counters into rates and busy streaks.
     private let slowdown = SlowdownSampler()
     private var alerts = SlowdownAlerts()
@@ -59,6 +64,9 @@ final class PulseRecorder: ObservableObject {
     @MainActor func start(readOnly:Bool = false) {
         guard samplingAllowed(), lifetime.current() == nil else { return }
         let token = lifetime.start();readOnlySession=readOnly
+        if !readOnly && readDiagnosis == nil && ProcessInfo.processInfo.environment["THERMO_DIAGNOSIS_FIXTURE"] == nil {
+            startProtection(token)
+        }
         queue.async {
             guard self.lifetime.accepts(token) else { return }
             self.memory = self.readHistory?() ?? self.history.records(since: Date().addingTimeInterval(-6 * 3600))
@@ -71,8 +79,47 @@ final class PulseRecorder: ObservableObject {
         }
     }
 
-    /// Cancel first, then drain the serial reader; an old publication cannot reach a new session.
-    @MainActor func beginStopping() { lifetime.stop() }
+    @MainActor private func startProtection(_ token: UUID) {
+        let timer = DispatchSource.makeTimerSource(queue: protectionQueue)
+        timer.schedule(deadline: .now(), repeating: 5, leeway: .seconds(1))
+        timer.setEventHandler { [weak self] in self?.protect(token) }
+        terminationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.beginStopping() }
+        }
+        protectionTimer = timer
+        timer.resume()
+    }
+
+    private func protect(_ token: UUID) {
+        func allowed() -> Bool {
+            lifetime.accepts(token) && samplingAllowed() &&
+            UserDefaults.standard.bool(forKey: Settings.slowdownProtection)
+        }
+        guard allowed() else { protection.reset(); return }
+        guard protection.poll(allowed: allowed), allowed(),
+              (UserDefaults.standard.object(forKey: Self.alertsKey) as? Bool ?? true),
+              Date().timeIntervalSince(lastSimulatorAlert) >= 900,
+              Bundle.main.bundleIdentifier != nil else { return }
+        lastSimulatorAlert = Date()
+        let content = UNMutableNotificationContent()
+        content.title = tr("Simulator services are busy")
+        content.body = tr("The simulator launcher is missing. Check Simulator before closing any services.")
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "thermo.slowdown.simulator", content: content, trigger: nil))
+    }
+
+    @MainActor func beginStopping() {
+        lifetime.stop()
+        protectionTimer?.cancel()
+        protectionTimer = nil
+        if let observer = terminationObserver {
+            NotificationCenter.default.removeObserver(observer)
+            terminationObserver = nil
+            protectionQueue.sync { protection.reset() }
+        }
+    }
+
     @MainActor func stop() async {
         beginStopping()
         await withCheckedContinuation { done in
