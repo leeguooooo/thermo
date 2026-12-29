@@ -459,7 +459,8 @@ setvbuf(stdout, nil, _IOFBF, 1 << 16)
 if ProcessInfo.processInfo.environment["THERMO_LANG"] == nil { L10n.override = .english }
 do {
     let argv = Array(CommandLine.arguments.dropFirst())
-    if argv == ["mcp"] { ModuleMCPServer.run() }
+    if argv == ["--claude-wake-guard"] { ClaudeWakeGuard.run() }
+    else if argv == ["mcp"] { ModuleMCPServer.run() }
     else if argv == ["--module-tool-request"] { try ModuleCLI.runChildRequest() }
     else if ModuleCLI.handles(argv) { try ModuleCLI.run(argv) }
     else { let args = try Args(argv); try App(args: args).run() }

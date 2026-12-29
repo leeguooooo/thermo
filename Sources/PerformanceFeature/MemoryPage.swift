@@ -54,6 +54,7 @@ struct MemoryPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 header.padding(.bottom, Theme.Space.s)
+                ClaudeNapCard()
                 if let b = model.breakdown {
                     if b.swapBlocked { swapBlockedBanner(b) }
                     pressureReview(b)

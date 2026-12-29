@@ -34,6 +34,12 @@ final class PulseRecorder: ObservableObject {
     private let samplingAllowed: @Sendable () -> Bool
     private let readOnBattery: @Sendable () -> Bool
     private let sampler = PulseSampler()
+    @Published private(set) var sleepingClaude: [ClaudeNap.Entry] = []
+    @Published private(set) var rexUnavailable = false
+    @Published private(set) var sleepAvailable = false
+    private let napQueue = DispatchQueue(label: "dev.thermo.app.claude-nap", qos: .utility)
+    private let naps = ClaudeNap(helper: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/thermo"))
+    private var napTimer: DispatchSourceTimer?
     private let protection = SlowdownProtection()
     private let protectionQueue = DispatchQueue(label: "dev.thermo.app.protection", qos: .utility)
     private var protectionTimer: DispatchSourceTimer?
@@ -79,7 +85,41 @@ final class PulseRecorder: ObservableObject {
         }
     }
 
+    @MainActor func wakeClaude(_ entry: ClaudeNap.Entry) {
+        napQueue.async { [weak self] in
+            guard let self else { return }
+            self.naps.wake(entry)
+            self.publishNaps()
+        }
+    }
+
+    private func publishNaps() {
+        let entries = naps.sleeping, unavailable = naps.unavailable
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.lifetime.current() != nil else { return }
+            self.rexUnavailable = unavailable
+            self.sleepingClaude = entries
+        }
+    }
+
     @MainActor private func startProtection(_ token: UUID) {
+        if readHistory == nil && FileManager.default.isExecutableFile(atPath:
+            Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/thermo").path) {
+            sleepAvailable = true
+            let check = DispatchSource.makeTimerSource(queue: napQueue)
+            check.schedule(deadline: .now(), repeating: 1, leeway: .milliseconds(150))
+            check.setEventHandler { [weak self] in
+                guard let self else { return }
+                let old = self.naps.sleeping, unavailable = self.naps.unavailable
+                self.naps.tick {
+                    self.lifetime.accepts(token) && self.samplingAllowed() &&
+                    UserDefaults.standard.bool(forKey: Settings.claudeNap)
+                }
+                if old != self.naps.sleeping || unavailable != self.naps.unavailable { self.publishNaps() }
+            }
+            napTimer = check
+            check.resume()
+        }
         let timer = DispatchSource.makeTimerSource(queue: protectionQueue)
         timer.schedule(deadline: .now(), repeating: 5, leeway: .seconds(1))
         timer.setEventHandler { [weak self] in self?.protect(token) }
@@ -111,6 +151,11 @@ final class PulseRecorder: ObservableObject {
 
     @MainActor func beginStopping() {
         lifetime.stop()
+        napTimer?.cancel()
+        napTimer = nil
+        sleepAvailable = false
+        napQueue.async { [naps] in naps.reset() }
+        sleepingClaude = []
         protectionTimer?.cancel()
         protectionTimer = nil
         if let observer = terminationObserver {
@@ -124,6 +169,7 @@ final class PulseRecorder: ObservableObject {
         beginStopping()
         await withCheckedContinuation { done in
             queue.async {
+                self.napQueue.sync { self.naps.reset() }
                 self.timer?.cancel(); self.timer = nil; self.interval = 0
                 self.memory = []
                 done.resume()

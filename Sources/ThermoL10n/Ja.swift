@@ -1,5 +1,10 @@
 // 日本語。本期只覆盖专注／休息计时和语言选择；其他键缺失时 tr() 回退英文。
 let ja: [String: String] = [
+    "Sleep idle Claude sessions in Rex": "Rex の待機中の Claude を自動休止",
+    "After 30 minutes idle, pause Claude in background tabs started directly by Rex. Switch back or wake one here. Connections may time out.": "Rex から直接起動した Claude が 30 分間待機している場合、背面のタブで一時停止します。タブに戻るか、ここで再開できます。通信がタイムアウトすることがあります。",
+    "Rex unavailable. Sessions stay awake.": "Rex に接続できないため、セッションを休止しません。",
+    "No sleeping sessions": "休止中のセッションはありません",
+    "Wake session": "再開",
     "Automatic slowdown protection": "自動負荷軽減",
     "Temporarily lower the priority of busy parallel tests and compilers. Never pause or close sessions.": "高負荷の並列テストとコンパイルの優先度を一時的に下げます。セッションは停止も終了もしません。",
     "Simulator services are busy": "シミュレータの負荷が高くなっています",
