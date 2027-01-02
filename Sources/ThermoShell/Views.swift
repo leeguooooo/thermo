@@ -52,6 +52,10 @@ struct PopoverView: View {
                         .buttonStyle(.plain).foregroundStyle(Theme.textSecondary).help(tr("Dismiss")).accessibilityLabel(tr("Dismiss"))
                 }
             }
+            if !renderingPreview, modules.isOn(BuiltinModuleManifests.menuBar.id) {
+                ShellState.shared.nativeFeatures.inlineSettings(.init(BuiltinModuleManifests.menuBar.id, "management"))
+                    .environment(\.featureRowCompact, true)
+            }
             if modules.isOn(BuiltinModuleManifests.performance.id) {
                 if let content = ShellState.shared.nativeFeatures.compactPanel(.init(BuiltinModuleManifests.performance.id,"overview")) { content }
                 if monitor.snapshot?.battery != nil || renderingPreview {

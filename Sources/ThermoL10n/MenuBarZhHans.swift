@@ -1,5 +1,7 @@
 // Menu bar management UI translations.
 let zhHansWithMenuBar = zhHans.merging([
+    "No matching icons": "没有匹配的图标",
+    "Could not open the menu. Right-click the icon to open the app or change its group.": "无法打开菜单。右键点图标可打开应用或更改分组。",
     "Drag apps between groups": "将应用拖到目标分组",
     "Drop apps here": "将应用拖到这里",
     "Not running": "未运行",

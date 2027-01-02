@@ -1,5 +1,17 @@
 // 日本語。本期只覆盖专注／休息计时和语言选择；其他键缺失时 tr() 回退英文。
 let ja: [String: String] = [
+    "No matching icons": "該当するアイコンがありません",
+    "Could not open the menu. Right-click the icon to open the app or change its group.": "メニューを開けません。アイコンを右クリックしてアプリを開くか、グループを変更してください。",
+    "Open app": "アプリを開く",
+    "Manage menu bar": "メニューバーを管理",
+    "Collapse groups": "グループを折りたたむ",
+    "Show hidden group": "非表示グループを表示",
+    "Search menu bar apps": "メニューバーのアプリを検索",
+    "Restore all icons": "すべてのアイコンを復元",
+    "Hidden": "非表示",
+    "Always hidden": "常に非表示",
+    "Visible": "表示",
+    "Accessibility access is required to discover menu bar apps.": "アプリを検出するにはアクセシビリティの許可が必要です。",
     "Claude session preferences": "Claude セッションの設定",
     "Session requested to stay awake": "セッションが休止しないよう要求しています",
     "Sleep policy": "休止設定",

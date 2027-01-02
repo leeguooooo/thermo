@@ -34,7 +34,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git diff --exit-code
       - name: Test browser diagnostics and session protection
-        run: nice -n 15 swift test --jobs 2 --filter 'BrowserFeatureTests|ChromeInspectorTests|ChromeUseDiagTests|ClaudeNapTests|SlowdownProtectionTests|ArgumentTests'
+        run: nice -n 15 swift test --jobs 2 --filter 'MenuBarFeatureTests|MenuBarCoreTests|PerformanceFeatureTests|BrowserFeatureTests|ChromeInspectorTests|ChromeUseDiagTests|ClaudeNapTests|SlowdownProtectionTests|ArgumentTests'
       - name: Assemble universal app and tools
         run: |
           set -eu

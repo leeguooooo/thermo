@@ -41,7 +41,9 @@ package enum MenuBarFeature {
         switch surface {
         case let .inlineSettings(ref):
             guard ref == .init(BuiltinModuleManifests.menuBar.id,"management") else{return nil}
-            return AnyView(HStack(spacing:Theme.Space.m){Image(systemName:"menubar.rectangle").frame(width:22).foregroundStyle(Theme.textSecondary);Text(tr("Manage menu bar")).font(Theme.body);Spacer();Button(tr("Open")){[weak self] in _=self?.activate(ref,navigation:.unavailable)}.buttonStyle(PillButtonStyle()).controlSize(.small)}.padding(.horizontal,Theme.Space.m).padding(.vertical,8))
+            return AnyView(MenuBarEntry(model: storedManager, close: closeHostMenuPanel) { [weak self] in
+                _ = self?.activate(ref, navigation: .unavailable)
+            })
         case let .renderPreview(ref):
             guard ref == .init(BuiltinModuleManifests.menuBar.id,"management") else{return nil}
             return AnyView(MenuBarManagerView(model:manager).frame(width:940,height:740))

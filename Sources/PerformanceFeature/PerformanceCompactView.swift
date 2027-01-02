@@ -2,6 +2,8 @@ import SystemServicesAPI
 import ThermoUI
 import AppKit
 import CleanKit
+import ModuleKit
+import NativeFeatureAPI
 import SwiftUI
 import ThermoKit
 import ThermoL10n
@@ -16,7 +18,14 @@ struct PerformanceCompactView: View {
         VStack(alignment: .leading, spacing: 8) {
             header
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                cpuCard; gpuCard; memoryCard; diskCard; networkCard; fanCard
+                tile(cpuCard, color: .cyan, destination: .compute(false))
+                tile(memoryCard, color: .mint, destination: .memory)
+                let disk = NativeFeatureRoute(BuiltinModuleManifests.disk.id, "overview")
+                let network = NativeFeatureRoute(BuiltinModuleManifests.network.id, "home")
+                tile(diskCard, color: .orange, destination: navigation.native.canAdmit(disk) ? .native(disk) : nil)
+                tile(networkCard, color: .blue, destination: navigation.native.canAdmit(network) ? .native(network) : nil)
+                tile(gpuCard, color: .purple, destination: .compute(true))
+                fanCard
             }
             if let battery = monitor.snapshot?.battery { batteryCard(battery) }
             programs
@@ -26,6 +35,18 @@ struct PerformanceCompactView: View {
             }
         }
     }
+    @ViewBuilder private func tile<Content: View>(_ card: Content, color: Color, destination: PerformanceDestination?) -> some View {
+        if let destination {
+            Button { navigation.open(destination) } label: {
+                card.overlay {
+                    LinearGradient(colors: [color.opacity(0.14), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius - 1))
+                        .allowsHitTesting(false)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        } else { card }
+    }
+
     // MARK: Header: how hot, why, and who
 
     var header: some View {
