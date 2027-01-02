@@ -136,6 +136,8 @@ struct SettingsView: View {
     @AppStorage(MenuBarPreferences.secondaryKey) private var menuSecondary = "none"
     @AppStorage(MenuBarPreferences.presentationKey) private var menuPresentation = "both"
     @AppStorage(MenuBarPreferences.layoutKey) private var menuLayout = "horizontal"
+    @AppStorage("thermo.panelStyle") private var panelStyle = "pane"
+    @AppStorage("thermo.animateOpening") private var animateOpening = true
     @AppStorage(MenuBarPreferences.leftKey) private var menuLeft = "panel"
     @AppStorage(MenuBarPreferences.rightKey) private var menuRight = "menu"
     @AppStorage(Settings.interval) private var interval = 2.0
@@ -343,6 +345,22 @@ struct SettingsView: View {
                     Text(tr("Horizontal")).tag("horizontal")
                     Text(tr("Two lines")).tag("stacked")
                 }.labelsHidden()
+            }
+            if #available(macOS 26, *), modules.isOn(BuiltinModuleManifests.menuBar.id), modules.isOn(BuiltinModuleManifests.performance.id) {
+                row(tr("Panel style")) {
+                    Picker(tr("Panel style"), selection: $panelStyle) {
+                        Text(tr("Glass pane")).tag("pane")
+                        Text(tr("Card deck")).tag("deck")
+                        Text(tr("Classic panel")).tag("classic")
+                    }.labelsHidden()
+                }
+                if panelStyle != "classic" {
+                    row(tr("Animate opening")) {
+                        Toggle(tr("Animate opening"), isOn: $animateOpening).labelsHidden()
+                    }
+                    Text(tr("Option-click for the classic panel. The network card checks connectivity with Apple. Speed tests only run on request."))
+                        .font(Theme.caption).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
             row(tr("Left click")) {
                 Picker(tr("Left click"), selection: $menuLeft) {

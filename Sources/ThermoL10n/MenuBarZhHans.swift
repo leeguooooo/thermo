@@ -1,5 +1,11 @@
 // Menu bar management UI translations.
 let zhHansWithMenuBar = zhHans.merging([
+    "Option-click for the classic panel. The network card checks connectivity with Apple. Speed tests only run on request.": "按住 Option 点开经典面板。网络卡片会访问 Apple 检查连通性，点测速按钮才会下载测试数据。",
+    "Animate opening": "打开动画",
+    "Classic panel": "经典面板",
+    "Card deck": "卡片堆",
+    "Glass pane": "玻璃面板",
+    "Panel style": "面板样式",
     "No matching icons": "没有匹配的图标",
     "Could not open the menu. Right-click the icon to open the app or change its group.": "无法打开菜单。右键点图标可打开应用或更改分组。",
     "Drag apps between groups": "将应用拖到目标分组",

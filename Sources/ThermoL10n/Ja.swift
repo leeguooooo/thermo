@@ -1,5 +1,11 @@
 // 日本語。本期只覆盖专注／休息计时和语言选择；其他键缺失时 tr() 回退英文。
 let ja: [String: String] = [
+    "Option-click for the classic panel. The network card checks connectivity with Apple. Speed tests only run on request.": "Option＋クリックで従来のパネルを表示。接続確認にはAppleを使用します。速度測定は手動です。",
+    "Animate opening": "開くときにアニメーション",
+    "Classic panel": "従来のパネル",
+    "Card deck": "カードデッキ",
+    "Glass pane": "ガラスパネル",
+    "Panel style": "パネルのスタイル",
     "No matching icons": "該当するアイコンがありません",
     "Could not open the menu. Right-click the icon to open the app or change its group.": "メニューを開けません。アイコンを右クリックしてアプリを開くか、グループを変更してください。",
     "Open app": "アプリを開く",

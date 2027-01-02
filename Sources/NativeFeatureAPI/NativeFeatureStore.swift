@@ -1,5 +1,10 @@
 import SwiftUI
 
+@MainActor package protocol StatusPanelProvider: AnyObject {
+    func togglePanel(anchor: CGPoint, screen: NSScreen, navigation: NativeNavigation, classic: @escaping () -> Void)
+    func dismissPanel()
+}
+
 /// Owns native session generations, never the concrete models inside them.
 /// ModuleCenter remains the one authority for persisted preferences and external CLI admission.
 @MainActor package final class NativeFeatureStore {
@@ -81,6 +86,17 @@ import SwiftUI
             return session
         }
     }
+    package func toggleStatusPanel(_ id: String, anchor: CGPoint, screen: NSScreen, classic: @escaping () -> Void) -> Bool {
+        guard let provider = admittedSession(id) as? StatusPanelProvider else { return false }
+        provider.togglePanel(anchor: anchor, screen: screen, navigation: scopedNavigation(id), classic: classic)
+        return true
+    }
+
+    package func dismissStatusPanel(_ id: String) {
+        guard case let .live(live) = states[id] else { return }
+        (live.session as? StatusPanelProvider)?.dismissPanel()
+    }
+
     /// Called for a real window. Returned views observe private feature state, never this store.
     package func windowUI(selection:NativeFeatureRoute?,locations:Set<NativeSidebarLocation>)->NativeWindowUI {
         let catalog=self.catalog

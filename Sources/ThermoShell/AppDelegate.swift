@@ -341,6 +341,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
             statusItem.menu = nil
             return
         }
+        if #available(macOS 26, *), !panelVisible,
+           !NSEvent.modifierFlags.contains(.option),
+           (UserDefaults.standard.string(forKey: "thermo.panelStyle") ?? "pane") != "classic",
+           ModuleCenter.shared.isOn(BuiltinModuleManifests.performance.id),
+           ModuleCenter.shared.isOn(BuiltinModuleManifests.menuBar.id) {
+            let hidden = statusItemHidden()
+            let screen = panelScreen(hidden: hidden)
+            let x = hidden ? screen.frame.midX : (statusItem.button?.window?.frame.midX ?? screen.frame.midX)
+            if ShellState.shared.nativeFeatures.toggleStatusPanel(BuiltinModuleManifests.menuBar.id,
+                anchor: CGPoint(x: x, y: screen.frame.maxY), screen: screen, classic: { [weak self] in self?.showPanel() }) { return }
+        }
+        ShellState.shared.nativeFeatures.dismissStatusPanel(BuiltinModuleManifests.menuBar.id)
         // Only a panel the user can see counts as open; a stale "shown" state would turn this click
         // into a close of an invisible panel, so nothing appears.
         if panelVisible { popover.performClose(nil) } else { showPanel() }
@@ -352,6 +364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
     }
 
     func closeMenuPanel() {
+        ShellState.shared.nativeFeatures.dismissStatusPanel(BuiltinModuleManifests.menuBar.id)
         if popover.isShown { popover.performClose(nil) }
     }
 

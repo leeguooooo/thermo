@@ -106,6 +106,33 @@ struct MenuBarMovePlan: Identifiable {
     private var retiring=false
     private let discover:@Sendable ()->[ManagedMenuBarApp]
     private let capabilityAvailable:@MainActor ()->Bool
+    private var temporary: String?
+    private var returnTask: Task<Void, Never>?
+    private func endTemporaryReveal() {
+        returnTask?.cancel()
+        returnTask = nil
+        temporary = nil
+    }
+
+    /// Only the chosen app is lent back to macOS. Never change the saved grouping
+    /// or allow a pending timer to undo Restore All, a newer gesture or shutdown.
+    @discardableResult func revealTemporarily(_ bundle: String, duration: UInt64 = 15_000_000_000) -> Bool {
+        guard featureOn, enabled, !sleeping, !retiring, !terminating, state == .applied,
+              sections.hiddenBundles(reveal: reveal).contains(bundle), readRunningBundles().contains(bundle) else { return false }
+        endTemporaryReveal()
+        temporary = bundle
+        apply()
+        guard enabled else { endTemporaryReveal(); return false }
+        returnTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: duration) } catch { return }
+            guard let self, self.temporary == bundle else { return }
+            self.endTemporaryReveal()
+            guard self.featureOn, self.enabled, !self.sleeping, !self.retiring, !self.terminating else { return }
+            self.apply()
+        }
+        return true
+    }
+
     private var panelOpen = false
     private(set) var sleeping = false
     private var terminating = false
@@ -178,6 +205,7 @@ struct MenuBarMovePlan: Identifiable {
         guard featureOn else{if !value{recovery.restoreAll()};return}
         guard value else {
             autoCollapse.cancel()
+            endTemporaryReveal()
             enabled = false; defaults.set(false, forKey: Self.enabledKey)
             reveal = .all; controller.restore(); stopObserving()
             updateShortcutEligibility()
@@ -229,6 +257,7 @@ struct MenuBarMovePlan: Identifiable {
     private func saveSections(_ next: MenuBarSections) -> Bool {
         do {
             try store.write(next)
+            endTemporaryReveal()
             sections = next
             apply()
             updateAutoCollapse()
@@ -258,6 +287,7 @@ struct MenuBarMovePlan: Identifiable {
 
     func setReveal(_ reveal: MenuBarReveal) {
         guard featureOn, enabled else { return }
+        endTemporaryReveal()
         self.reveal = reveal
         error = nil
         apply()
@@ -267,6 +297,7 @@ struct MenuBarMovePlan: Identifiable {
 
     func restoreAll() {
         guard recovery.isCurrent(self) else{return}
+        endTemporaryReveal()
         // Emergency recovery also works with disabled management or lost trust.
         error = settingsReadable ? nil : error
         reveal = .all
@@ -275,7 +306,7 @@ struct MenuBarMovePlan: Identifiable {
         if featureOn,panelOpen { refresh() }
     }
 
-    func prepareRecovery(){autoCollapse.cancel();reveal = .all}
+    func prepareRecovery(){endTemporaryReveal();autoCollapse.cancel();reveal = .all}
 
     func setAutoCollapseDelay(_ delay: MenuBarAutoCollapseDelay) {
         guard featureOn else{return}
@@ -308,6 +339,7 @@ struct MenuBarMovePlan: Identifiable {
         self.state = state
         if case let .failed(message) = state {
             autoCollapse.cancel()
+            endTemporaryReveal()
             error = message
             enabled = false
             if featureOn,!terminating{defaults.set(false, forKey: Self.enabledKey)}
@@ -358,6 +390,7 @@ struct MenuBarMovePlan: Identifiable {
 
     func shutdown() {
         guard recovery.isCurrent(self) else{return}
+        endTemporaryReveal()
         terminating=true;retiring=true
         autoCollapse.cancel();enabled=false;reveal = .all
         invalidateDiscovery();stopObserving();recovery.shutdown()
@@ -366,6 +399,7 @@ struct MenuBarMovePlan: Identifiable {
     /// Restore native visibility before retiring shortcuts or persisting the module switch.
     func stopFeature() throws {
         autoCollapse.cancel()
+        endTemporaryReveal()
         reveal = .all
         invalidateDiscovery()
         controller.restore()
@@ -385,6 +419,7 @@ struct MenuBarMovePlan: Identifiable {
         guard enabled, !sleeping, trusted, available else {
             autoCollapse.cancel()
             if enabled && !trusted {
+                endTemporaryReveal()
                 enabled = false; defaults.set(false, forKey: Self.enabledKey); stopObserving()
                 error = tr("Accessibility access was removed. Menu bar management has stopped.")
             }
@@ -397,7 +432,9 @@ struct MenuBarMovePlan: Identifiable {
         }
         running = readRunningBundles()
         applied = running
-        controller.apply(sections.configuration(running: running, ownBundle: ownBundle, reveal: reveal))
+        var effective = sections
+        if let temporary { effective.assign(temporary, to: .visible) }
+        controller.apply(effective.configuration(running: running, ownBundle: ownBundle, reveal: reveal))
     }
 
     private func rebuildApps() {
@@ -460,6 +497,7 @@ struct MenuBarMovePlan: Identifiable {
     /// icons or restart discovery during that interval.
     func handleWorkspaceNotification(_ name: Notification.Name) {
         if name == NSWorkspace.willSleepNotification {
+            endTemporaryReveal()
             sleeping = true
             autoCollapse.cancel()
             invalidateDiscovery()
